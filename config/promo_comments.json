@@ -1,0 +1,40 @@
+{
+  "_help": [
+    "Change offers here, no code needed. A template is used only when every {word} in it is filled in under 'values' for that niche.",
+    "Until you add a link, the 'no_offer' comments are used, so an empty offer is never posted.",
+    "'disclosure' is always added in front of an offer: UK and US rules say affiliate links must be marked as ads.",
+    "Links in Shorts comments cannot be tapped (YouTube rule), so keep them short or point people to the link on your channel page.",
+    "'cta_text' is the badge shown in the last 3 seconds. 'cta_text_offer' is used instead when an offer is filled in."
+  ],
+  "enabled": true,
+  "disclosure": "#ad",
+  "niches": {
+    "football": {
+      "cta_text": "👇 WHICH WAS BEST?",
+      "cta_text_offer": "👇 CHECK THE COMMENTS",
+      "values": {"offer": "", "link": ""},
+      "templates": [
+        "⚽ {offer} 👉 {link}",
+        "Football fans, this one is for you: {offer} {link}"
+      ],
+      "no_offer": ["Which one was the best? Drop the number 👇", "Rate this 1 to 10 ⚽👇"]
+    },
+    "streamers": {
+      "cta_text": "👇 WHICH WAS FUNNIEST?",
+      "cta_text_offer": "👇 CHECK THE COMMENTS",
+      "values": {"offer": "", "link": ""},
+      "templates": [
+        "🎮 {offer} 👉 {link}",
+        "If you like streams, try this: {offer} {link}"
+      ],
+      "no_offer": ["Which one was the funniest? 😂👇", "Who should I clip next? 👇"]
+    },
+    "mixed": {
+      "cta_text": "👇 WHICH ONE WINS?",
+      "cta_text_offer": "👇 CHECK THE COMMENTS",
+      "values": {"offer": "", "link": ""},
+      "templates": ["🔥 {offer} 👉 {link}"],
+      "no_offer": ["Which one wins? 👇", "Drop your top 1 👇"]
+    }
+  }
+}

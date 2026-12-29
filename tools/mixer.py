@@ -1,0 +1,94 @@
+"""Sound: speech at -14 LUFS, music at -26 under speech and -16 in the gaps, effects on their exact frame, whole clip at -14 LUFS."""
+import json, re, subprocess
+from pathlib import Path
+import numpy as np
+import beat_map
+
+ROOT = Path(__file__).resolve().parent.parent; AUDIO = ROOT / "assets/audio"; SR = 48000
+db = lambda x: 10 ** (x / 20)
+
+def read(src, start=None, dur=None, speed=1.0):
+    cmd = ["ffmpeg", "-v", "error"] + (["-ss", f"{start:.4f}", "-t", f"{dur:.4f}"] if start is not None else [])
+    cmd += ["-i", str(src), "-vn"] + (["-af", f"atempo={speed}"] if abs(speed - 1) > .001 else []) + ["-ac", "2", "-ar", str(SR), "-f", "f32le", "-"]
+    return np.frombuffer(subprocess.run(cmd, check=True, capture_output=True).stdout, np.float32).reshape(-1, 2).copy()
+
+def lufs(x):
+    if len(x) < SR * .5: x = np.tile(x, (int(SR * .5 / max(1, len(x))) + 1, 1))
+    o = subprocess.run(["ffmpeg", "-hide_banner", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-af", "ebur128", "-f", "null", "-"], input=x.astype(np.float32).tobytes(), capture_output=True).stderr.decode("utf8", "ignore")
+    v = re.findall(r"I:\s+(-?[\d.]+|-inf) LUFS", o); return float(v[-1]) if v and v[-1] != "-inf" else -70.0
+
+def pick(anchor, total, want="auto"):
+    """Track whose main drop can land on the anchor time. Returns (path, beat info, track time at clip time 0)."""
+    if want and want != "auto":
+        p = Path(want) if Path(want).is_absolute() else ROOT / want
+        if not p.exists(): p = AUDIO / "music_tension" / Path(want).name
+        opts = [p]
+    else: opts = [q for q in sorted((AUDIO / "music_tension").iterdir()) if q.suffix in (".mp3", ".ogg", ".wav", ".m4a")]
+    best = None
+    for p in opts:
+        b = beat_map.beats(p); drops = [d["t"] for d in b["drops"]]
+        for d in drops or [None]:
+            if d is None: at = min(b["downbeats"] or [0], key=lambda q: abs(q - anchor)); rank = 6
+            else: at = d; rank = (0 if d == b["drop_time"] else 1.5) + (0 if d >= anchor else 2 + (anchor - d) / 10)
+            rank += 2 * (1 - b["steady"]) + (1 if b["duration"] - at < total - anchor else 0)
+            if best is None or rank < best[0]: best = (rank, p, b, at - anchor)
+    return best[1:]
+
+def beat_grid(b, m0, total, key="beat_times"):
+    """Beat times on the clip's own clock; before the track starts, the grid is continued backwards."""
+    t = np.array(b[key]) - m0; step = 60 / b["bpm"] * (4 if key == "downbeats" else 1)
+    if len(t) == 0: return np.arange(0, total, step)
+    if t[0] > 0: t = np.concatenate([np.arange(t[0] - step, 0, -step)[::-1], t])
+    return t[(t >= 0) & (t <= total)]
+
+def envelope(active, up, down):
+    """Smooth a 0/1 signal at 100 steps a second; up and down are times in seconds."""
+    y = np.zeros(len(active)); v = 0.0
+    for i, a in enumerate(active): v += (a - v) * (1 - np.exp(-.01 / (up if a > v else down))); y[i] = v
+    return y
+
+def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, music_db=(-26, -16)):
+    N = int(total * SR); voice = np.zeros((N, 2), np.float32); f = int(.006 * SR); r = np.linspace(0, 1, f)[:, None]; groups = {}
+    for p in pieces:
+        if p["kind"] == "freeze": continue
+        v = read(p["src"], p["a"] - p["offset"], p["b"] - p["a"], p["speed"]); i = int(p["at"] * SR); v = v[:max(0, min(N - i, int(p["n"] / p["fps"] * SR)))]
+        if len(v) < 2 * f: continue
+        v[:f] *= r; v[-f:] *= r[::-1]; groups.setdefault(p["seg"], []).append((i, v))
+    for g in groups.values():                                        # every source is brought to the same speech level
+        k = db(np.clip(-14 - lufs(np.concatenate([v for _, v in g])), -20, 16))
+        for i, v in g: voice[i:i + len(v)] += v * k
+    n = int(total * 100) + 1; act = np.zeros(n)
+    for w in words: act[max(0, int(w["s"] * 100) - 8):int(w["e"] * 100) + 12] = 1
+    if not words:
+        e = np.sqrt((voice[:N // 480 * 480].reshape(-1, 960) ** 2).mean(1)); act[:len(e)] = e[:n] > .06
+    gap = np.flatnonzero(np.diff(np.concatenate([[1], act, [1]])));                   # short breaths are not gaps
+    for a, b in zip(gap[::2], gap[1::2]):
+        if b - a < 35: act[a:b] = 1
+    talk = np.interp(np.arange(N) / SR * 100, np.arange(n), envelope(act, .04, .22)); out = voice.copy()
+    if music:
+        path, b, m0 = music; m = read(path); bar = 240 / b["bpm"]; L = int(max(1, len(m) / SR // bar) * bar * SR) if len(m) / SR > bar else len(m)
+        idx = np.arange(N) + int(round(m0 * SR)); inside = (idx >= 0) & (idx < len(m)); m = m[np.where(inside, np.clip(idx, 0, len(m) - 1), idx % L)]
+        m *= db(music_db[1] - lufs(m)) * db((music_db[0] - music_db[1]) * talk)[:, None]; fo = int(min(.7, total / 5) * SR); m[-fo:] *= np.linspace(1, 0, fo)[:, None]
+        if cutout: a, c = int(cutout[0] * SR), int(cutout[1] * SR); q = int(.02 * SR); m[a:c] = 0; m[max(0, a - q):a] *= np.linspace(1, 0, len(m[max(0, a - q):a]))[:, None]
+        if music_drop is not None: j = int(music_drop * SR); q = min(SR // 8, N - j); m[j:j + q] *= np.linspace(1, .12, q)[:, None]; m[j + q:] *= .12
+        out += m
+    lib = json.loads((AUDIO / "library.json").read_text(encoding="utf-8")); used = {}; log = []
+    for at, name, level in sorted(cues):
+        if name not in lib: raise SystemExit(f"Unknown sound '{name}'. Available: {', '.join(sorted(lib))}")
+        o = lib[name][used.get(name, 0) % len(lib[name])]; used[name] = used.get(name, 0) + 1
+        x = read(AUDIO / o["file"]); x *= db(level) / max(1e-4, np.abs(x).max()); hit = o["hit"]
+        if name == "riser_1s": k = int((hit - .8) * SR); x = x[k:]; x[:f] *= r; hit = .8     # starts exactly 0.8 s before its peak
+        i = int(round((at - hit) * SR))
+        if i < 0: x = x[-i:]; i = 0
+        x = x[:max(0, N - i)]; out[i:i + len(x)] += x * db(-3 * talk[i:i + len(x)])[:, None]; log.append((round(at, 2), o["file"].split("/")[-1]))
+    return out, log
+
+def finish(x, wav):
+    """Static gain plus a peak limiter, repeated until the whole clip measures -14 LUFS."""
+    g = db(np.clip(-14 - lufs(x), -20, 20))
+    for _ in range(4):
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-af", "alimiter=limit=0.75:attack=4:release=60:level=false", "-c:a", "pcm_s16le", str(wav)], input=(x * g).astype(np.float32).tobytes(), check=True)
+        l = lufs(read(wav))
+        if abs(l + 14) < .3: break
+        g *= db(np.clip(-14 - l, -4, 4))
+    return l

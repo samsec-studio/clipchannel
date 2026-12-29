@@ -1,0 +1,78 @@
+"""Fetches only the parts of a stream that the plans need, renders them, then deletes the parts. Used by vod_miner.py --slices."""
+import concurrent.futures as cf, difflib, json, re, shutil, subprocess, sys, time
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent; TMP = ROOT / "temp/slices"; PAD = 2
+
+def fetch(url, a, b, yt, height=1440):
+    vid = re.search(r"(?:v=|youtu\.be/|live/|shorts/)([\w-]{11})", url)[1]; a, b = max(0, a - PAD), b + PAD; a = int(a); b = int(b + .99); f = TMP / f"{vid}_{a}_{b}_hd.mp4"; TMP.mkdir(parents=True, exist_ok=True)
+    for g in TMP.glob(f"{vid}_*_hd.mp4"):                                   # a part we already have may cover this one
+        x, y = map(int, g.stem[12:-3].split("_"))
+        if x <= max(0, a + PAD - .5) and x <= a + 1 and y >= b - 1: return g, x
+    if shutil.disk_usage(ROOT).free < 5e9: sys.exit("Less than 5 GB free on this disk, so I stopped before downloading.")
+    if not f.exists():
+        t = time.time()
+        import fastslice
+        try: fastslice.fetch(url, a, b, f, height)
+        except (RuntimeError, subprocess.CalledProcessError, OSError, IndexError) as x: f.unlink(missing_ok=True); print(f"  part {a:.0f}-{b:.0f} s: using yt-dlp's slower way ({str(x)[:120]})", flush=True)
+        for wait in () if f.exists() else (150, 240, 400):                  # YouTube sometimes stops sending: give up on that try and ask again
+            c, o = yt("-f", f"bestvideo[height>=1080][height<={height}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height>=1080]+bestaudio/best", "--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts", "--merge-output-format", "mp4", "-o", str(f), url, "--downloader-args", "ffmpeg_i:-rw_timeout 25000000", timeout=wait)
+            if f.exists(): break
+            f.with_name(f.name + ".part").unlink(missing_ok=True); print(f"  part {a:.0f}-{b:.0f} s: trying again", flush=True)
+        if not f.exists(): sys.exit(f"Could not download {a:.0f}-{b:.0f} s:\n" + o[-900:])
+        print(f"fetched {a:.0f}-{b:.0f} s: {f.stat().st_size / 1e6:.1f} MB in {time.time() - t:.0f}s", flush=True)
+    return f, a
+
+norm = lambda w: re.sub(r"[^a-z0-9$]", "", w.lower())
+def words(f):
+    """Words of a part: YouTube's captions know the words better, the speech model here knows the times better, so use both."""
+    j = ROOT / f"work/{f.stem}.json"; vid, a, b = re.match(r"(.{11})_(\d+)_(\d+)", f.stem).groups(); yt = ROOT / f"temp/captions/{vid}.json"
+    if not j.exists(): subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
+    d = json.loads(j.read_text(encoding="utf-8"))
+    if d.get("merged") or not yt.exists(): return
+    W = [w for s in d["segments"] for w in s["words"]]; Y = [{**w, "s": max(0, w["s"] - int(a) - .15), "e": 0} for s in json.loads(yt.read_text(encoding="utf-8"))["segments"] for w in s["words"] if int(a) <= w["s"] < int(b) and norm(w["w"])]
+    if len(Y) < .5 * len(W): return                                        # captions missing here: keep the local words
+    for m in difflib.SequenceMatcher(None, [norm(w["w"]) for w in Y], [norm(w["w"]) for w in W], autojunk=False).get_matching_blocks():
+        for k in range(m.size):
+            y, w = Y[m.a + k], W[m.b + k]
+            if abs(y["s"] - w["s"]) < .7: y["s"], y["e"] = w["s"], w["e"]
+    for i, y in enumerate(Y):                                              # keep the order, close the gaps
+        if i and y["s"] <= Y[i - 1]["s"]: y["s"] = Y[i - 1]["s"] + .06
+    for i, y in enumerate(Y): n = Y[i + 1]["s"] if i + 1 < len(Y) else y["s"] + .5; y["e"] = round(max(y["s"] + .05, min(n, y["e"] if y["e"] > y["s"] else y["s"] + .5)), 3); y["s"] = round(y["s"], 3)
+    j.write_text(json.dumps({**d, "merged": True, "local": d["segments"], "segments": [{"start": Y[0]["s"], "end": Y[-1]["e"], "text": " ".join(w["w"] for w in Y), "words": Y}]}, ensure_ascii=False), encoding="utf-8")
+
+def expand(p):
+    """A rank can be told in parts ("parts": [[start, end], [start, end, speed]]): dead air between them is left out. Each part becomes its own segment of the same rank."""
+    out = []
+    for s in p["segments"]:
+        if not s.get("parts"): out.append(s); continue
+        for i, q in enumerate(s["parts"]):
+            k = {**{x: y for x, y in s.items() if x not in ("parts", "climax_time")}, "start_time": q[0], "end_time": q[1]}
+            if len(q) > 2: k["speed_ramp"] = [*s.get("speed_ramp", []), {"start": q[0], "end": q[1], "speed": q[2]}]
+            if i: k["transition"] = s.get("inner_transition", "cut")
+            if s.get("climax_time") is not None and q[0] <= s["climax_time"] < q[1]: k["climax_time"] = s["climax_time"]
+            out.append(k)
+    return {**p, "segments": out}
+
+def fetch_all(jobs, yt, height=1440):
+    """jobs: [(url, start, end)]. Parts that are close together are downloaded as one. Returns [(file, offset)] in the same order."""
+    G = []
+    for i in sorted(range(len(jobs)), key=lambda i: jobs[i][:2]):
+        u, a, b = jobs[i]
+        if G and G[-1][0] == u and a - G[-1][2] < 7: G[-1][2] = max(G[-1][2], b); G[-1][3].append(i)
+        else: G.append([u, a, b, [i]])
+    with cf.ThreadPoolExecutor(2) as ex: got = list(ex.map(lambda g: fetch(g[0], g[1], g[2], yt, height), G))
+    out = [None] * len(jobs)
+    for g, (f, o) in zip(G, got):
+        words(f)
+        for i in g[3]: out[i] = (f, o)
+    return out
+
+def run(plans, yt, keep=False, preview=False):
+    for x in plans:
+        x = Path(x); p = expand(json.loads(x.read_text(encoding="utf-8"))); rank = "rank" in p["segments"][0]; s0, s1 = ("start_time", "end_time") if rank else ("start", "end"); need = []
+        got = fetch_all([(s.get("source_url") or p["source_url"], s[s0], s[s1]) for s in p["segments"]], yt, p.get("height", 1440))
+        for s, (f, off) in zip(p["segments"], got): s["source"], s["offset"] = str(f), off; need.append(f)
+        r = ROOT / f"work/{x.stem}.json"; r = r.with_name(x.stem + ".resolved.json"); r.write_text(json.dumps(p, ensure_ascii=False), encoding="utf-8")
+        subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(r), "--mode", "ranking" if rank else "clip", *(["--preview"] if preview else [])], cwd=ROOT, check=True)
+        if not keep:
+            for f in set(need): f.unlink(missing_ok=True)

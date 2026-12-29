@@ -1,0 +1,17 @@
+Copyright (c) 2026 — All Rights Reserved.
+
+This software and its configuration files are proprietary. No permission is
+granted to copy, modify, distribute, sublicense, sell or use them, in whole or
+in part, in any form, without prior written consent from the author.
+
+Publishing this repository does not grant a licence. (GitHub's own Terms of
+Service still let GitHub users view and fork public repositories on GitHub.)
+
+The software is provided "as is", without warranty of any kind.
+
+Third-party files are NOT covered by this notice. They keep their own licences:
+- Fonts in assets/fonts/: SIL Open Font License (see the licence files there)
+- Sounds in assets/audio/: CC0, except the files made by tools/generate_core_sfx.py
+  (sources are listed in README.md)
+- Models in tools/models/: from the OpenCV Zoo (YuNet) and Google MediaPipe,
+  under their own open-source licences

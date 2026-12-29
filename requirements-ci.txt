@@ -1,0 +1,14 @@
+# Used only by GitHub Actions (Linux). Same versions as the laptop. mediapipe is installed separately without its extras.
+faster-whisper==1.2.1
+ctranslate2==4.9.5
+onnxruntime==1.32.0
+av==19.1.0
+opencv-python-headless==5.1.0.95
+numpy==2.6.0
+pillow==13.0.0
+absl-py==2.5.1
+flatbuffers==25.12.19
+certifi
+# YouTube changes often, so these two are always the newest
+yt-dlp
+yt-dlp-ejs

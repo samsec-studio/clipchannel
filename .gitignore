@@ -1,0 +1,46 @@
+# logins and secrets: never upload these
+credentials/
+*cookies*.txt
+client_secret*.json
+token*.json
+.env
+.env.*
+*.pem
+*.key
+
+# video and sound: never upload footage
+*.mp4
+*.mkv
+*.mov
+*.webm
+*.m4a
+*.wav
+*.mp3
+# the bundled free (CC0) sound effects and music are the exception: the editor needs them
+!assets/audio/**/*.wav
+!assets/audio/**/*.mp3
+
+# made again on every machine, or private to this PC
+.venv/
+.venv312/
+node_modules/
+temp/
+work/
+output/
+source/
+clips/
+reference_clips/
+state/
+plans/auto_*
+plans/train/
+__pycache__/
+.claude/
+NEXT_STEPS.md
+
+# too big for GitHub, or only for this Windows PC
+tools/models/whisper-base/
+tools/models/hub/
+tools/models/models--*/
+tools/models/.locks/
+tools/models/CACHEDIR.TAG
+tools/runtime/

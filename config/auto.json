@@ -1,0 +1,11 @@
+{
+  "post_times_uk": [
+    "12:00",
+    "17:00",
+    "20:30"
+  ],
+  "page": "",
+  "streams_to_check": 4,
+  "newest_days": 21,
+  "fps": 60
+}

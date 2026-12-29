@@ -1,0 +1,23 @@
+# One pattern per line. A moment whose words match any of these is never used by the automatic mode.
+n[i1]gg
+\bf[a@]gg?(ot|s)?\b
+\bretard
+\btrann(y|ies)\b
+\bch[i1]nk
+\bkikes?\b
+\bspics?\b
+\bching chong
+\brap(e|ed|ist)\b
+\bsuicide
+\bkill (yo)?ur ?self
+\bkms\b
+\bmolest
+\bped(o|ophile)
+\bunderage
+\bterroris
+\bhitler
+\bn[a@]zi
+\bporn
+\bonlyfans
+\bgambl
+\bcasino

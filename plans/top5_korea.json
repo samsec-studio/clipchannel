@@ -1,0 +1,99 @@
+{
+ "hook_title": "TOP 5 SPEED IN KOREA 💀",
+ "music": "auto",
+ "source_url": "https://www.youtube.com/watch?v=A9_aOWaeCt8",
+ "out": "output/top5_korea.mp4",
+ "segments": [
+  {
+   "rank": 5,
+   "rank_label": "MOVIE ACTING FAIL",
+   "source_url": "https://www.youtube.com/watch?v=A9_aOWaeCt8",
+   "start_time": 12526.4,
+   "end_time": 12534.6,
+   "hype_words": {
+    "redo": "red"
+   },
+   "punch": [
+    12529.4
+   ],
+   "shake": [
+    12529.4
+   ],
+   "tension": 0.4
+  },
+  {
+   "rank": 4,
+   "rank_label": "$100 SURPRISE",
+   "source_url": "https://www.youtube.com/watch?v=A9_aOWaeCt8",
+   "start_time": 1684.0,
+   "end_time": 1692.3,
+   "hype_words": {
+    "wait": "red",
+    "$100": "green"
+   },
+   "punch": [
+    1686.4
+   ],
+   "shake": [
+    1684.9
+   ],
+   "tension": 0.5
+  },
+  {
+   "rank": 3,
+   "rank_label": "SPEED DATE PANIC",
+   "source_url": "https://www.youtube.com/watch?v=A9_aOWaeCt8",
+   "start_time": 19576.0,
+   "end_time": 19586.9,
+   "hype_words": {
+    "speed": "yellow",
+    "date": "red"
+   },
+   "punch": [
+    19579.6
+   ],
+   "shake": [
+    19579.8
+   ],
+   "tension": 0.6
+  },
+  {
+   "rank": 2,
+   "rank_label": "KIDS VS SPEED",
+   "source_url": "https://www.youtube.com/watch?v=A9_aOWaeCt8",
+   "start_time": 16104.4,
+   "end_time": 16115.4,
+   "hype_words": {
+    "kids": "red",
+    "lift": "green",
+    "sweet": "yellow"
+   },
+   "punch": [
+    16106.1
+   ],
+   "shake": [
+    16106.3
+   ],
+   "tension": 0.7
+  },
+  {
+   "rank": 1,
+   "rank_label": "BATHROOM EMERGENCY",
+   "source_url": "https://www.youtube.com/watch?v=A9_aOWaeCt8",
+   "start_time": 15477.7,
+   "end_time": 15489.9,
+   "climax_time": 15485.6,
+   "hype_words": {
+    "help": "red",
+    "hurry": "red",
+    "pee": "green"
+   },
+   "punch": [
+    15481.8,
+    15485.6
+   ],
+   "tension": 1.0
+  }
+ ],
+ "cta_text": "👇 WHICH WAS FUNNIEST?"
+}

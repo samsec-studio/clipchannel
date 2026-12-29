@@ -1,0 +1,306 @@
+{
+ "whoosh": [
+  {
+   "file": "sfx_transitions/whoosh-medium-hard.wav",
+   "hit": 0.201,
+   "length": 0.55,
+   "about": "A strong rush of air with a bright crack at its peak and weight behind it."
+  },
+  {
+   "file": "sfx_transitions/whoosh-air-1.wav",
+   "hit": 0.337,
+   "length": 0.914,
+   "about": "Real air rushing past, about a second long, peaking a third of a second in."
+  },
+  {
+   "file": "sfx_transitions/whoosh-medium-medium.wav",
+   "hit": 0.209,
+   "length": 0.517,
+   "about": "A balanced swish of air: a clear rise, a defined peak and a smooth fade."
+  },
+  {
+   "file": "sfx_transitions/whoosh-air-3.wav",
+   "hit": 0.384,
+   "length": 0.805,
+   "about": "Real air rushing past, about a second long, peaking a third of a second in."
+  }
+ ],
+ "whoosh_fast": [
+  {
+   "file": "sfx_transitions/whoosh_fast.wav",
+   "hit": 0.115,
+   "length": 0.25,
+   "about": "Home-made fast air whoosh"
+  },
+  {
+   "file": "sfx_transitions/whoosh-fast-hard.wav",
+   "hit": 0.092,
+   "length": 0.252,
+   "about": "A fast, crisp whip of air with a bright edge and a little push behind it."
+  },
+  {
+   "file": "sfx_transitions/whoosh-fast-medium.wav",
+   "hit": 0.096,
+   "length": 0.252,
+   "about": "A quick, clean swish of air with a defined middle."
+  }
+ ],
+ "whoosh_slow": [
+  {
+   "file": "sfx_transitions/whoosh-slow-hard.wav",
+   "hit": 0.403,
+   "length": 1.016,
+   "about": "A big, slow rush of air: a deep swell, a bright peak and a long tail."
+  }
+ ],
+ "suck_in": [
+  {
+   "file": "sfx_risers/reverse-whoosh-medium-strong.wav",
+   "hit": 0.682,
+   "length": 0.836,
+   "about": "A strong, bright reverse whoosh: air drawn in, building to a sudden stop."
+  },
+  {
+   "file": "sfx_risers/reverse-whoosh-long-strong.wav",
+   "hit": 1.165,
+   "length": 1.358,
+   "about": "A long strong, bright reverse whoosh: air drawn in, building to a sudden stop."
+  }
+ ],
+ "impact": [
+  {
+   "file": "sfx_impacts/boom-hit-medium.wav",
+   "hit": 0.038,
+   "length": 1.301,
+   "about": "A deep, rounded boom with a warm hall."
+  },
+  {
+   "file": "sfx_impacts/impact-deep-hard.wav",
+   "hit": 0.01,
+   "length": 1.205,
+   "about": "A deep, hard hit: a crisp crack over a heavy, rumbling low end."
+  }
+ ],
+ "boom": [
+  {
+   "file": "sfx_impacts/boom-hit-strong.wav",
+   "hit": 0.047,
+   "length": 1.693,
+   "about": "A big, deep boom that fills the room."
+  }
+ ],
+ "bass_drop": [
+  {
+   "file": "sfx_impacts/bass-sub-drop-medium.wav",
+   "hit": 0.021,
+   "length": 2.154,
+   "about": "A sub drop of about two seconds: deep and falling, felt more than heard."
+  },
+  {
+   "file": "sfx_impacts/bass-sub-drop-long.wav",
+   "hit": 0.021,
+   "length": 3.909,
+   "about": "A long sub drop of about four seconds, sinking slowly away."
+  }
+ ],
+ "riser": [
+  {
+   "file": "sfx_risers/riser-2s-strong.wav",
+   "hit": 1.978,
+   "length": 2.195,
+   "about": "A 2-second strong, bright rise that builds to its peak at the end."
+  }
+ ],
+ "riser_long": [
+  {
+   "file": "sfx_risers/riser-4s-strong.wav",
+   "hit": 3.977,
+   "length": 4.191,
+   "about": "A 4-second strong, bright rise that builds to its peak at the end."
+  }
+ ],
+ "riser_short": [
+  {
+   "file": "sfx_risers/riser-1s-strong.wav",
+   "hit": 0.984,
+   "length": 1.216,
+   "about": "A 1-second strong, bright rise that builds to its peak at the end."
+  }
+ ],
+ "cinematic": [
+  {
+   "file": "sfx_impacts/cinematic-drum-big.wav",
+   "hit": 0.011,
+   "length": 2.178,
+   "about": "A giant drum struck hard: the crack of the stick and a big, deep boom."
+  },
+  {
+   "file": "sfx_impacts/cinematic-drum-massive.wav",
+   "hit": 0.034,
+   "length": 3.335,
+   "about": "A colossal drum hit: a crack, then a huge boom sinking into a vast hall."
+  },
+  {
+   "file": "sfx_impacts/cinematic-metal-big.wav",
+   "hit": 0.03,
+   "length": 2.115,
+   "about": "A big metal hit: a deep clang of steel ringing on."
+  },
+  {
+   "file": "sfx_impacts/cinematic-metal-massive.wav",
+   "hit": 0.015,
+   "length": 3.22,
+   "about": "A massive metal hit: a great steel beam struck, its clang ringing into a vast hall."
+  },
+  {
+   "file": "sfx_impacts/cinematic-slam-big.wav",
+   "hit": 0.011,
+   "length": 2.225,
+   "about": "A big slam: a heavy wooden door crashing shut in a hall."
+  },
+  {
+   "file": "sfx_impacts/cinematic-slam-massive.wav",
+   "hit": 0.084,
+   "length": 3.143,
+   "about": "A massive slam: a huge door crashing shut, its frame rattling, the hall booming."
+  }
+ ],
+ "glitch": [
+  {
+   "file": "sfx_transitions/glitch_hit.wav",
+   "hit": 0.005,
+   "length": 0.15,
+   "about": "Home-made bit-crushed burst"
+  },
+  {
+   "file": "sfx_transitions/digital-glitch-clear.wav",
+   "hit": 0.018,
+   "length": 0.24,
+   "about": "A crisp little glitch, stepping in pitch."
+  },
+  {
+   "file": "sfx_transitions/digital-glitch-subtle.wav",
+   "hit": 0.02,
+   "length": 0.164,
+   "about": "A gentle, clean stutter."
+  }
+ ],
+ "pop": [
+  {
+   "file": "sfx_misc/pop-medium-bubble.wav",
+   "hit": 0.011,
+   "length": 0.126,
+   "about": "A clean bubble plip with a small one after it."
+  },
+  {
+   "file": "sfx_misc/pop-large-bubble.wav",
+   "hit": 0.011,
+   "length": 0.208,
+   "about": "A deep, round bubble bloop."
+  }
+ ],
+ "ding": [
+  {
+   "file": "sfx_misc/tone-ding-high.wav",
+   "hit": 0,
+   "length": 0.812,
+   "about": "A small bell's clear ding (E, high)."
+  }
+ ],
+ "shutter": [
+  {
+   "file": "sfx_transitions/mechanical-shutter-heavy.wav",
+   "hit": 0.01,
+   "length": 0.184,
+   "about": "A camera's mirror and shutter: a fuller, slower ka-chunk."
+  }
+ ],
+ "punch": [
+  {
+   "file": "sfx_impacts/hit-punch-heavy-1.wav",
+   "hit": 0.019,
+   "length": 0.649,
+   "about": "A heavy body blow: a strong, punchy hit."
+  },
+  {
+   "file": "sfx_impacts/hit-punch-heavy-3.wav",
+   "hit": 0.012,
+   "length": 0.458,
+   "about": "A heavy body blow: a strong, punchy hit."
+  }
+ ],
+ "glass": [
+  {
+   "file": "sfx_impacts/hit-glass-heavy-2.wav",
+   "hit": 0,
+   "length": 0.429,
+   "about": "A hard knock on thick glass."
+  }
+ ],
+ "money": [
+  {
+   "file": "sfx_misc/money-card-tap.wav",
+   "hit": 0.113,
+   "length": 0.274,
+   "about": "A contactless card tapped on a reader, and its beep."
+  },
+  {
+   "file": "sfx_misc/money-coin-drop.wav",
+   "hit": 0.01,
+   "length": 0.681,
+   "about": "A coin dropped on a table: it rings, bounces and rattles flat."
+  },
+  {
+   "file": "sfx_misc/money-coin-spin.wav",
+   "hit": 1.672,
+   "length": 2.065,
+   "about": "A coin spinning on a table, rattling faster until it lies still."
+  }
+ ],
+ "clock": [
+  {
+   "file": "sfx_misc/time-clock.wav",
+   "hit": 0,
+   "length": 3.037,
+   "about": "A clock ticking: tick, tock, once a second."
+  },
+  {
+   "file": "sfx_misc/time-clock-fast.wav",
+   "hit": 0,
+   "length": 2.534,
+   "about": "Fast, urgent ticking: twice a second."
+  }
+ ],
+ "alarm": [
+  {
+   "file": "sfx_misc/time-alarm.wav",
+   "hit": 0,
+   "length": 2.314,
+   "about": "An alarm clock ringing: a hammer rattling between two bells."
+  }
+ ],
+ "sub_drop": [
+  {
+   "file": "sfx_impacts/sub_drop.wav",
+   "hit": 0.012,
+   "length": 1.3,
+   "about": "Home-made 808 pitch drop, 80 to 32 Hz"
+  }
+ ],
+ "riser_1s": [
+  {
+   "file": "sfx_risers/riser_1s.wav",
+   "hit": 0.985,
+   "length": 1.0,
+   "about": "Home-made riser that peaks at its end"
+  }
+ ],
+ "record_stop": [
+  {
+   "file": "sfx_impacts/record_stop.wav",
+   "hit": 0,
+   "length": 0.35,
+   "about": "Home-made tape stop for awkward or roast moments"
+  }
+ ]
+}
