@@ -71,7 +71,7 @@ Cuts, punches, shakes and flashes move to the nearest beat when one is within 0.
 
 ## Quality
 - Parts are downloaded in 1080p or 1440p, 60 frames. `"height": 1080` saves data. Output is 1080x1920, 60 frames; `"fps": 30` halves the work.
-- `make_clip.py plan.json --preview` also saves a small 480p copy. `--seconds 8` renders only the first 8 seconds.
+- `--seconds 8` renders only the first 8 seconds. No small copy is made: check the real file.
 
 ## Presets, story rules and checks
 - `"preset"`: `streamer_hype`, `football_aura` or `cinematic_drama` (pace, shake, music level, colour). `--style NAME` on the command line does the same.
@@ -90,3 +90,9 @@ Cuts, punches, shakes and flashes move to the nearest beat when one is within 0.
 Caption: 8-11 words, all lowercase, at most one emoji and only at the end, no filler (`caption_linter.py`).
 Quiet before the action (up to 0.4 s) and the tail of the shot before are trimmed, and the clip ends 0.3 s after the punch; `"auto_trim": false` keeps your times.
 `"force_subtitles": true` adds word captions for talk-heavy clips. `"keep_whole": true` shows another person's post uncropped, so their mark stays.
+
+## Extra keys
+- `"reaction_pip": true` — a small card with the coming reaction for the first 1.4 s (only when the climax is after 4 s).
+- `"debate_tag": "ARGUE IN COMMENTS 👇"` — a pill in the last 2 seconds.
+- `"style": "wasted_trilogy", "clips": [three wasted_meme plans]` — three captioned clips back to back.
+- `python global_twin.py plans/x.json --lang es|pt` — a translated copy (it first lists the texts for you to fill in).

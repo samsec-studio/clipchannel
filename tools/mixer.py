@@ -23,7 +23,10 @@ def pick(anchor, total, want="auto"):
         p = Path(want) if Path(want).is_absolute() else ROOT / want
         if not p.exists(): p = AUDIO / "music_tension" / Path(want).name
         opts = [p]
-    else: opts = [q for q in sorted((AUDIO / "music_tension").iterdir()) if q.suffix in (".mp3", ".ogg", ".wav", ".m4a")]
+    else:
+        for folder in ("trending", "harvested/phonk_hype", "harvested/high_tension", "music_tension"):                      # your own current tracks first, else the free ones
+            opts = [q for q in sorted((AUDIO / folder).glob("*")) if q.suffix in (".mp3", ".ogg", ".wav", ".m4a")]
+            if opts: break
     best = None
     for p in opts:
         b = beat_map.beats(p); drops = [d["t"] for d in b["drops"]]
@@ -83,13 +86,14 @@ def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, mu
         x = x[:max(0, N - i)]; out[i:i + len(x)] += x * db(-3 * talk[i:i + len(x)])[:, None]; log.append((round(at, 2), o["file"].split("/")[-1]))
     return out, log
 
-def finish(x, wav):
-    """Loop fade, static gain plus a peak limiter, repeated until the whole clip measures -14 LUFS."""
-    import branding
-    x = branding.fade(x, SR)
+def finish(x, wav, head=True, tail=True, limit=.75):
+    """Loop fade, static gain plus a peak limiter, repeated until the whole clip measures -14 LUFS. head/tail: off where this is only a part of a longer video."""
+    import branding, sponsor
+    x = branding.fade(x, SR, head, tail)
+    if tail: x = sponsor.audio(x, SR)
     g = db(np.clip(-14 - lufs(x), -20, 20))
     for _ in range(4):
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-af", "alimiter=limit=0.75:attack=4:release=60:level=false", "-c:a", "pcm_s16le", str(wav)], input=(x * g).astype(np.float32).tobytes(), check=True)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-af", f"alimiter=limit={limit}:attack=4:release=60:level=false", "-c:a", "pcm_s16le", str(wav)], input=(x * g).astype(np.float32).tobytes(), check=True)
         l = lufs(read(wav))
         if abs(l + 14) < .3: break
         g *= db(np.clip(-14 - l, -4, 4))

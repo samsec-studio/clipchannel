@@ -1,0 +1,39 @@
+name: Harvest sounds
+on:
+  schedule:
+    - cron: "17 5 * * 1"      # Mondays, but it does nothing until the repository variable SOUND_HARVEST is "on"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: harvest-sounds
+  cancel-in-progress: false
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+jobs:
+  harvest-sounds:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.SOUND_HARVEST == 'on' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup          # also brings back the library saved by earlier runs
+      - name: Write the logins
+        env:
+          YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+        run: python tools/ci_secrets.py
+      - name: Fetch ten new sounds
+        run: python sound_harvester.py --yes --count 10
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            assets/audio/harvested
+            assets/audio/audio_manifest.json
+          key: sounds-${{ github.run_id }}
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp

@@ -67,7 +67,30 @@ def analyse(p):
             "downbeats": [T(x) for x in beats[phase::4]], "onsets": [T(x) for x in sorted(ons)], "drops": [{"t": T(q), "db": round(float(j), 1)} for q, j in sorted(drops)],
             "drop_time": T(max(drops, key=lambda x: x[1])[0]) if drops else None}
 
+def kicks(p):
+    """Kick-drum hits as [(seconds, strength)]: sudden rises below 160 Hz."""
+    y = load(p); S = spectrum(y / (np.abs(y).max() + 1e-9)); f = np.fft.rfftfreq(WIN, 1 / SR)
+    low = np.log1p(20 * S[:, (f >= 35) & (f < 160)]); d = np.maximum(0, np.diff(low, axis=0, prepend=low[:1])).mean(1)
+    d = np.maximum(0, d - smooth(d, int(FPS) | 1)); d /= d.std() + 1e-9; got = []
+    for i in np.argsort(-d):
+        if d[i] < 1.5: break
+        if all(abs(i - j) > FPS * .25 for j in got): got.append(i)
+    return [(round(float(i / FPS), 3), round(float(d[i]), 2)) for i in sorted(got)]
+
 MUSIC = ROOT / "assets/audio/music_tension"
+def hits(p, gap=1.0, most=24):
+    """Sharp loud transients (punches, shots, crashes) as [(seconds, strength in dB)], in time order."""
+    y = load(p); n = SR // 100; k = len(y) // n
+    if k < 30: return []
+    d = np.diff(y[:k * n], prepend=0.0)                                       # a simple high pass: cracks and thuds, not the rumble
+    e = 20 * np.log10(np.sqrt((d.reshape(k, n) ** 2).mean(1)) + 1e-5); cs = np.concatenate([[0], np.cumsum(e)])
+    rise = np.zeros(k); rise[10:] = e[10:] - (cs[10:k] - cs[:k - 10]) / 10    # against the tenth of a second before
+    loud = e > np.percentile(e, 60); got = []
+    for i in np.argsort(-rise):
+        if rise[i] < 8 or len(got) >= most: break
+        if loud[i] and all(abs(i - j) >= gap * 100 for j, _ in got): got.append((i, rise[i]))
+    return [(round(float(i / 100), 2), round(float(v), 1)) for i, v in sorted(got)]
+
 def beats(p):
     p = Path(p); c = p.with_suffix(p.suffix + ".beats.json")
     if c.exists() and c.stat().st_mtime >= p.stat().st_mtime: return json.loads(c.read_text())

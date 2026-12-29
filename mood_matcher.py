@@ -7,7 +7,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 import beat_map
 TAGS = ROOT / "config/music_tags.json"; DIRS = ["assets/audio/music_tension", "assets/audio/music"]
-WANT = {"cinematic_drama": {"bpm": (75, 105), "bright": "dark/warm", "bass": "any"}, "football_aura": {"bpm": (130, 155), "bright": "any", "bass": "heavy"}, "streamer_hype": {"bpm": (130, 155), "bright": "any", "bass": "heavy"}}
+OWN, OWN_TAGS = "assets/audio/trending", ROOT / "temp/trending_tags.json"      # your own tracks: their names stay out of the public repository
+WANT = {"cinematic_drama": {"bpm": (75, 105), "bright": "dark/warm", "bass": "any"}, "football_aura": {"bpm": (130, 155), "bright": "any", "bass": "heavy"}, "streamer_hype": {"bpm": (130, 155), "bright": "any", "bass": "heavy"}, "action_cinema": {"bpm": (130, 155), "bright": "any", "bass": "heavy"}}
 
 def tag(p):
     b = beat_map.beats(p); y = beat_map.load(p); S = beat_map.spectrum(y / (np.abs(y).max() + 1e-9)); f = np.fft.rfftfreq(beat_map.WIN, 1 / beat_map.SR); P = (S ** 2).sum(0)
@@ -15,10 +16,13 @@ def tag(p):
     return {"file": p.relative_to(ROOT).as_posix(), "bpm": b["bpm"], "spectral_centroid": round(c), "bright": "dark/warm" if c < 1400 else "bright", "bass_share": round(low, 3), "bass": "heavy" if low > .35 else "light", "drop_time": b["drop_time"], "duration": b["duration"]}
 
 def library(again=False):
-    have = {t["file"]: t for t in json.loads(TAGS.read_text(encoding="utf-8"))} if TAGS.exists() and not again else {}
-    files = [p for d in DIRS if (ROOT / d).exists() for p in sorted((ROOT / d).iterdir()) if p.suffix in (".mp3", ".ogg", ".wav", ".m4a")]
-    out = [have.get(p.relative_to(ROOT).as_posix()) or tag(p) for p in files]
-    if [t["file"] for t in out] != list(have): TAGS.write_text(json.dumps(out, indent=1), encoding="utf-8")
+    out = []
+    for dirs, store in ((DIRS, TAGS), ([OWN], OWN_TAGS)):
+        have = {t["file"]: t for t in json.loads(store.read_text(encoding="utf-8"))} if store.exists() and not again else {}
+        files = [p for d in dirs if (ROOT / d).exists() for p in sorted((ROOT / d).iterdir()) if p.suffix in (".mp3", ".ogg", ".wav", ".m4a")]
+        got = [have.get(p.relative_to(ROOT).as_posix()) or tag(p) for p in files]
+        if [t["file"] for t in got] != list(have): store.parent.mkdir(exist_ok=True); store.write_text(json.dumps(got, indent=1), encoding="utf-8")
+        out += got
     return out
 
 def fit(t, w):
@@ -26,11 +30,37 @@ def fit(t, w):
     lo, hi = w["bpm"]; off = min(max(0, lo - b, b - hi) for b in (t["bpm"], t["bpm"] * 2, t["bpm"] / 2))
     return off / 10 + (w["bright"] != "any" and t["bright"] != w["bright"]) + (w["bass"] != "any" and t["bass"] != w["bass"])
 
-def choose(preset, quiet=True):
+MOODS = {"streamer_hype": ("phonk_hype", "high_tension"), "football_aura": ("phonk_hype", "high_tension"), "cinematic_drama": ("emotional_slowed", "high_tension"), "action_cinema": ("high_tension", "phonk_hype")}
+
+def harvested(preset, anchor=None, total=None):
+    """The best sound of the style's moods from sound_harvester.py, or None. With the climax time, one whose drop can land on it comes first."""
+    f = ROOT / "assets/audio/audio_manifest.json"
+    if not f.exists(): return None
+    T = [(k, t) for k, t in json.loads(f.read_text(encoding="utf-8"))["tracks"].items() if t["mood"] in MOODS.get(preset, ()) and (ROOT / k).exists()]
+    def rank(q):
+        t = q[1]; d = t["drop_timestamp"]; w = WANT.get(preset); r = MOODS[preset].index(t["mood"]) * .5
+        if anchor is not None: r += (0 if d >= anchor else 2 + (anchor - d) / 10) + (2 if total and t["duration"] - d < total - anchor else 0)
+        if w: lo, hi = w["bpm"]; r += min(max(0, lo - b, b - hi) for b in (t["bpm"], t["bpm"] * 2, t["bpm"] / 2)) / 20
+        return r
+    return str(ROOT / min(T, key=rank)[0]) if T else None
+
+def tagged():
+    """{file: mood} for linked sounds, whose mood is a preset name."""
+    f = ROOT / "assets/audio/audio_manifest.json"
+    T = json.loads(f.read_text(encoding="utf-8"))["tracks"] if f.exists() else {}
+    return {k: t["mood"] for k, t in T.items() if k.startswith(OWN + "/") and (ROOT / k).exists()}
+
+def choose(preset, quiet=True, anchor=None, total=None):
     """Path of the best track for a style, or None when there is no preference."""
-    w = WANT.get(preset); L = library()
+    T = tagged(); mine = sorted(k for k, mood in T.items() if mood == preset)
+    if mine: print("music: your linked sound for this style (someone else's music: a platform can mute or claim the video)"); return str(ROOT / mine[0])
+    w = WANT.get(preset); L = [t for t in library() if t["file"] not in T]
+    if not any(t["file"].startswith(OWN + "/") for t in L):                  # your own tracks still come first
+        got = harvested(preset, anchor, total)
+        if got: print("music: a harvested sound (someone else's music: a platform can mute or claim the video)"); return got
     if not w or not L: return None
-    best = min(L, key=lambda t: fit(t, w))
+    own = [t for t in L if t["file"].startswith(OWN + "/")]; best = min(own or L, key=lambda t: fit(t, w))
+    if own: print(f"music: your track {Path(best['file']).name} (a commercial song can be muted or claimed, and is not for sponsored posts)")
     if not quiet and fit(best, w) > 0: print(f"music: no track is really right for {preset} ({w['bpm'][0]}-{w['bpm'][1]} BPM, {w['bright']}, bass {w['bass']}); closest is {Path(best['file']).name}")
     return str(ROOT / best["file"])
 

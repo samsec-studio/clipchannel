@@ -7,5 +7,6 @@
   "page": "",
   "streams_to_check": 4,
   "newest_days": 21,
-  "fps": 60
+  "fps": 60,
+  "forms": {"single": [12, 18], "compilation": [32, 42]}
 }

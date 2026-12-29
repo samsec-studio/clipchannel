@@ -10,7 +10,7 @@ def cpp_runtime():
     dll = ROOT / "tools/runtime/msvcp140.dll"
     if WINDOWS and dll.exists(): ctypes.WinDLL(str(dll))
 
-def encoder(w=1080, h=1920, quality=20):
+def encoder(w=1080, h=1920, quality=18):
     """Intel graphics chip on the laptop (keeps the processor free), libx264 everywhere else. CLIP_ENCODER=x264 forces the second."""
     if WINDOWS and os.environ.get("CLIP_ENCODER") != "x264":
         try: subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=s={w}x{h}:d=0.2", "-c:v", "h264_qsv", "-f", "null", "-"], check=True, capture_output=True); return ["-c:v", "h264_qsv", "-global_quality", str(quality), "-preset", "faster", "-pix_fmt", "nv12"]

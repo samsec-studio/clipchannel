@@ -53,7 +53,7 @@ def check(f, quiet=False):
     ass = ROOT / f"work/{q['ass']}" if q.get("ass") else None
     with ThreadPoolExecutor(3) as ex:
         a, b, c, d = ex.submit(sharpness, f, w, h, dur), ex.submit(loudness, f), ex.submit(still, f, dur), ex.submit(caption_boxes, ass, dur) if ass and ass.exists() else None; (lap, fine), (lufs, peak), (hold, at, black), boxes = a.result(), b.result(), c.result(), d.result() if d else None
-    add("size", f"{w}x{h}", (w, h) == (1080, 1920), "1080x1920"); add("frames per second", round(fps, 1), fps >= 29, "30 or 60")
+    add("size", f"{w}x{h}", (w, h) == (1080, 1920), "1080x1920"); film = q.get("preset") in ("action_cinema", "cinematic_drama"); add("frames per second", round(fps, 1), fps >= (23.9 if film else 29), "24, 30 or 60" if film else "30 or 60")
     add("sharpness (Laplacian)", round(lap, 1), lap >= SHARP_WARN, f"{SHARP_WARN}+", lap >= SHARP_FAIL); add("real detail (not enlarged)", round(fine, 2), fine >= FINE_WARN, f"{FINE_WARN}+", fine >= FINE_FAIL)
     if q.get("source_height"): add("source footage", f"{q['source_height']}p", q["source_height"] >= 1080, "1080p or more")
     add("loudness", f"{lufs} LUFS", lufs is not None and abs(lufs + 14) <= 1, "-14 +/- 1"); add("true peak", f"{peak} dBTP", peak is not None and peak <= -1, "-1 or lower")
@@ -62,12 +62,16 @@ def check(f, quiet=False):
         X0, Y0, X1, Y1 = min(o[1] for o in boxes), min(o[2] for o in boxes), max(o[3] for o in boxes), max(o[4] for o in boxes); out = [o for o in boxes if o[1] < SAFE[0] - .002 or o[3] > SAFE[1] + .002 or o[2] < SAFE[2] or o[4] > SAFE[3]]
         add("captions in the safe area", f"x {100 * X0:.0f}-{100 * X1:.0f}%, y {100 * Y0:.0f}-{100 * Y1:.0f}%" + (f", {len(out)} moments outside, first {out[0][0]:.1f}s" if out else ""), not out, "x 8-92%, y 15-82%")
         hit = [(o[0], u["name"]) for o in boxes for u in q.get("ui", []) if u["from"] <= o[0] < u["to"] and o[1] < u["box"][2] and o[3] > u["box"][0] and o[2] < u["box"][3] and o[4] > u["box"][1]]; add("captions over other graphics", f"{len(hit)} moments" + (f", first {hit[0][0]:.1f}s ({hit[0][1]})" if hit else ""), not hit, "0")
-    if q.get("preset") == "streamer_hype" or q.get("subtitles"): add("kinetic captions", f"{len(boxes or [])} frames with words", bool(boxes), "present")
+    if q:
+        import sponsor
+        used = [u["name"] for u in q.get("ui", []) if sponsor.overlaps(u["box"])] + (["captions"] if any(sponsor.overlaps(o[1:5]) for o in boxes or []) else [])
+        add("sponsor slot clear", ", ".join(used) or "empty", not used, "x 75-95%, y 18-35% empty", True)
+    if q.get("preset") in ("streamer_hype", "football_aura") or q.get("subtitles"): add("kinetic captions", f"{len(boxes or [])} frames with words", bool(boxes), "present")
     if q.get("story"):
         for s in q["story"]:
             p = s.get("phases")
             if not p and s["ok"]: continue                              # silent scenes and meme clips have no three-part story to judge
-            add(f"story {s['story']}", " / ".join(f"{x:.1f}" for x in p) + "s" if p else "no speech", s["ok"], "3-4 / 3-5 / 1-1.5s", q.get("gate") == "warn")
+            add(f"story {s['story']}", " / ".join(f"{x:.1f}" for x in p) + "s" if p else (s.get("why") or ["no speech"])[0], s["ok"], "3-4 / 3-5 / 1-1.5s", q.get("gate") == "warn")
         add("cuts inside words", str(len(q.get("edge_problems", []))) + (f": {q['edge_problems'][0]}" if q.get("edge_problems") else ""), not q.get("edge_problems"), "0", q.get("gate") == "warn")
     n = {k: sum(r["result"] == k for r in R) for k in ("pass", "warn", "FAIL")}; o = {"file": str(f), "score": round(100 * (n["pass"] + .5 * n["warn"]) / len(R)), "passed": not n["FAIL"], "checks": R, "seconds": round(dur, 1)}
     (ROOT / "state/qa").mkdir(parents=True, exist_ok=True); (ROOT / f"state/qa/{f.stem}.json").write_text(json.dumps(o, ensure_ascii=False, indent=1), encoding="utf-8")

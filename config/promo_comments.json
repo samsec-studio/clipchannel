@@ -8,6 +8,7 @@
   ],
   "enabled": true,
   "disclosure": "#ad",
+  "sponsor": {"enabled": false, "sponsor_logo": "assets/sponsors/logo.png", "sponsor_audio": "", "audio_at": "end", "audio_db": -10},
   "aliases": {
     "football": "football_aura",
     "streamers": "streamer_hype",

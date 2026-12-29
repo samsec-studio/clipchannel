@@ -1,0 +1,66 @@
+name: Trend Sniper
+on:
+  schedule:
+    - cron: "3 * * * *"        # hourly, but it does nothing until the repository variable TREND_SNIPER is "on"
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: trend-sniper
+  cancel-in-progress: false
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+jobs:
+  look:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.TREND_SNIPER == 'on' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      found: ${{ steps.radar.outputs.found }}
+      who: ${{ steps.radar.outputs.who }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Write the Reddit login
+        env:
+          REDDIT_COOKIES_TXT: ${{ secrets.REDDIT_COOKIES_TXT }}
+        run: python3 tools/ci_secrets.py
+      - name: Look for posts that are taking off
+        id: radar
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python3 trend_radar.py
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp
+  render:                       # only when an urgent post names a streamer we clip from their own stream
+    needs: look
+    if: needs.look.outputs.found == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      HF_HUB_DISABLE_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Write the logins
+        env:
+          YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+        run: python tools/ci_secrets.py
+      - name: Make one fast clip and send it
+        env:
+          WHO: ${{ needs.look.outputs.who }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python auto_ranker.py --ci --niche streamers --who "$WHO" --single --no-scout
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp work output state

@@ -1,0 +1,38 @@
+name: channel_action
+# The experimental movie-scene channel, kept apart from the three app channels. It only runs by hand, has no upload
+# login, and sends one preview to Telegram for you to judge.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: channel-action
+  cancel-in-progress: false
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  HF_HUB_DISABLE_TELEMETRY: "1"
+  AUTO_PUBLISH: "false"
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Write the logins
+        env:
+          YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+        run: python tools/ci_secrets.py
+      - name: Make one action preview and send it
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python auto_director.py --style action_cinema --yes --send
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp work output state

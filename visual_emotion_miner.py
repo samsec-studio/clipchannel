@@ -63,7 +63,7 @@ def plan(src, W_, total, preset):
     first = len(S); used = 0
     for i, w in enumerate(sorted(peaks, key=lambda w: w["t"])):
         if used + cut > 7: break
-        a, b = fit(w["t"] + .6, cut); S.append({"start": a, "end": b, "focus": w["face_x"] or .5, "transition": "cut", "exposures": [a + .01], "mute": i > 0}); used += cut
+        a, b = fit(w["t"] + .6, cut); S.append({"start": a, "end": b, "focus": w["face_x"] or .5, "transition": "cut", "mute": i > 0}); used += cut
     if len(S) == first: raise SystemExit("The video is too short or too quiet to build a montage from.")
     return {"preset": preset, "style": "hype", "music": "auto", "gate": "off", "captions": False, "flashes": [], "punch": "off", "shake": "off", "climax_time": S[first]["start"] + .05, "climax_seg": first, "source": str(Path(src).resolve()), "fps": 30, "segments": S}
 

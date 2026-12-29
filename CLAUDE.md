@@ -1,6 +1,6 @@
 # Clip Channel: how to work here
 
-Free, local tools only. No paid services, no AI keys, no heavy packages. Ask before installing anything. Read PLAN_FORMAT.md before writing a plan.
+Free tools only. No paid services, no heavy packages. An AI key is optional (see "AI brain"); everything works without one. Ask before installing anything. Read PLAN_FORMAT.md before writing a plan.
 
 ## From a long stream
 1. `.venv\Scripts\python vod_miner.py "URL"` reads captions, chapters, replay heatmap and comments (a few MB) and writes `temp/candidates.json`.
@@ -10,20 +10,20 @@ Free, local tools only. No paid services, no AI keys, no heavy packages. Ask bef
 ## From a local file
 1. `tools\transcribe.py source\x.mp4`, then `tools\extract_signals.py source\x.mp4`.
 2. Read both `work/x.txt` and `work/x.signals.json`. The best moments have a signal and a funny line close together. `laugh?` is a hint, not proof.
-3. Write the plan, then `tools\make_clip.py plans\x.json` (`--seconds 8` for a quick look, `--preview` for an extra small copy).
+3. Write the plan, then `tools\make_clip.py plans\x.json` (`--seconds 8` for a quick look).
 
 ## Editing rules
 - Only the streamer's own voice. No voiceover.
 - Strongest moment in the first 2 seconds. Cut dead air. End right after the laugh.
 - One climax per clip. No sound effect on top of a punchline.
 - YouTube captions make mistakes: check names and swear words, and correct them with `fix`.
-- Leave out words that sound like slurs, copyrighted songs and match footage.
+- Leave out words that sound like slurs.
 - Look at frames of every finished clip before giving it to the user.
 
 ## Research
 1. `scout_viral.py --niche football|streamers|mixed` shows which moments are going viral (numbers only).
 2. `viral_radar.py` finds them in the streamer's own stream. If the post has no useful caption, look at its cover and pass the words: `viral_radar.py --words "sepak takraw"`.
-3. Cut the moment from the original stream. Do not download other people's edits to repost them, and do not hide or crop out their watermarks. No match footage.
+3. Cut the moment from the original stream. Do not download other people's edits to repost them, and do not hide or crop out their watermarks.
 
 ## Automatic mode
 `auto_ranker.py` does everything alone (`--dry-run` shows the picks first). Its choices come from word scores, so a plan written by hand after reading the transcript is better. Setup: `GITHUB_CLOUD_SETUP.md`. Offers and comments: `config/promo_comments.json`; offers always carry the "#ad" mark. Never print or commit anything from `credentials/`.
@@ -32,12 +32,43 @@ Free, local tools only. No paid services, no AI keys, no heavy packages. Ask bef
 Colour and editing presets in `tools/style.py` are locked (user, 2026-12-29). No trainer, profiler or checker may change them or the colour tables; `role_model_trainer.py` only reports pacing. Change them only when the user asks.
 The frame is always filled edge to edge (no blurred bars). Invented in-between frames (`minterpolate`) are only for still close-ups in `cinematic_drama`.
 
+The user changed two things on 2026-12-29: beat flashes are a 12% warm-white pulse of two frames (no colour tint), and the watermark sits upper right (x 76%, y 14%, 26%). In a two-person scene, `focus` can be a list of [source time, x] shots.
+A ranking is framed at 100-102% zoom, never more: do not zoom further to dodge the leaderboard. `football_aura` never blinks: no white bursts or beat flicker, one soft push-in on the climax (`pulse` in the preset). `cinematic_drama` and `action_cinema` may stay at 24 fps.
+`action_cinema` is a sharp cinema frame on pure black (y 26-76%, `frame` in the preset) with a bold white capital hook above it; never a tight 9:16 crop. `football_aura` carries a bold hook at y 13% (`hook_banner` in the plan; say only what the footage shows).
+Tests are the real 1080x1920 file (CRF 18, source 1080p or better): no small preview copies. `tools/notify.py` lowers only the bit rate when a file is over Telegram's limit.
+
 ## Captions for wasted_meme
-Deadpan group-chat voice: 8-11 words, all lowercase, one emoji at the end, no filler. No subtitles unless the plan says `"force_subtitles": true`. One punch on the peak; needs a 1080p source.
+Deadpan group-chat voice: 8-11 words, all lowercase, one emoji at the end, no filler. No subtitles unless the plan says `"force_subtitles": true`. Layout (user, 2026-12-29): ONE meme per video, 10-18 s, on pure black 1080x1920; white bold lowercase caption 50 px above the video's top edge, never above y 8% (user, 2026-12-29); the whole video centred at y 24-78%, never cropped or zoomed; handle small grey in the bottom black area. Needs a 1080p source; light contrast and sharpness grade. `wasted_trilogy` is off (a plan needs `"allow_trilogy": true`).
 Watch the frames first, then write the caption yourself: three drafts, pick the sharpest, check it with `caption_linter.py`. The built-in drafts are only a fallback.
 
 ## Apps and branding
 Only Doomroast (streamer_hype, wasted_meme, top5), Lumacue (football_aura, cinematic_drama) and NEARR (couples_meme): `config/promo_comments.json`. Offers keep the "#ad" mark. Watermark and loop fade: `config/branding.json`. Auto-posting stays off until the user says otherwise.
 
+## Training phase (user, 2026-12-29)
+`PROMO_CTA_ENABLED=false` (the default): no app pill and no comment pill on any video until the user says launch. `football_aura` and `streamer_hype` always have 2-3 word kinetic captions; a plan cannot switch them off.
+
 ## Other people's videos
-Reddit, TikTok and YouTube finds are for research. Download one for posting only when the owner said yes (`reddit_scout.py --get URL --permission "..."`). Reddit refuses anonymous programs: use its app login or the user's own cookies (`credentials/reddit_cookies.txt`, else Chrome), and keep the program's honest User-Agent; do not disguise requests as a browser. Instagram and Reddit logins are picked by `ytdlp()` in `tools/common.py`.
+Reddit, TikTok and YouTube finds are for research. Download one for posting only when the owner said yes (`reddit_scout.py --get URL --permission "..."`). Reddit refuses this program (`.json` 403, `.rss` 404, tested 2026-12-29), so without its app login `reddit_scout.py` reads the Pullpush public archive: months behind, so never call its posts trending. For pages from Reddit itself use its app login, saved pages or the user's own cookies (`credentials/reddit_cookies.txt`, else Chrome), and keep the program's honest User-Agent; do not disguise requests as a browser. Instagram and Reddit logins are picked by `ytdlp()` in `tools/common.py`.
+
+## Goal and lengths (user, 2026-12-29)
+The goal is views, shares and watch time for brand promos and app funnels, not ad revenue. Sports highlights, film / K-drama / anime scenes and streamer clips are allowed as sources; say once that rights holders can still mute or remove them.
+Single clips 12-18 s (`wasted_meme` 10-18 s), a Top 5 up to about 55 s. No rank is cut before its action or punchline ends: the builder holds to the next clean speech pause plus 1.8 s (`"buffer": 0` on a segment keeps an end you checked on frames). Rank by views per hour and shares.
+
+## AI brain (optional)
+`OPENAI_API_KEY` first (`gpt-5.4-mini`, else `gpt-4o-mini`), then `GEMINI_API_KEY`, then `GROQ_API_KEY`, then the built-in rules. Keys go in `.env` (never committed) or GitHub secrets. Transcript lines are sent to the provider, and with OpenAI the contact sheet too (`VISION_CHECK=off` stops that). The AI only suggests: captions still pass `caption_linter.py` and timestamps the story gate.
+
+## Vision director
+`visual_director.py` looks before cutting: a time-stamped frame grid (`work/*_story_grid.jpg`) goes to OpenAI, else Gemini. Under 72/100 on what is visible is passed over; it picks setup, climax, end and close-ups and writes the line from the frames. Used by `kdrama_velocity`, `action_cinema` and meme plans (a link picked by hand is only warned about); not by the stream Top 5. No key, no answer or `VISION_CHECK=off`: the audio and motion director decides.
+
+## Slots and sounds
+Upper right (x 75-95%, y 18-35%) stays empty for a sponsor (`tools/sponsor.py`, off by default). The user's own tracks go in `assets/audio/trending/`; that folder and `assets/sponsors/` are never committed.
+
+## Cloud
+`--cloud-quality` is on by itself in GitHub Actions. The tournament renders six singles per channel and keeps two. The hourly sniper stays off until the repository variable `TREND_SNIPER` is `on`. Logs of a public repository are public: print no titles, quotes or logins there.
+No file-hash jitter or other tricks to get past a platform's duplicate check.
+
+## Drama edits (kdrama_velocity, user, 2026-12-29)
+`auto_director.py --style kdrama_velocity` lists scenes for both accounts (revenge and badass to lumacue, romance to nearr; a link is routed by its title, or use `--channel`); `--yes` downloads short sections only (never full episodes), edits and checks. Sources: `config/sources.json`. Renderer: `tools/kdrama.py`. Act 1 runs to the song's drop with a glowing title at y 54%; Act 2 is 6-8 different camera angles cut on kicks; the title is on screen in Act 1 only; 0.6 s fade out; queries are fight, confrontation, entrance and emotional scenes; typewriter watermark (LUMACUE / NEARR) at y 78%; the grade string in `GRADE` is the user's own. Look at the frames: skip a source with any burned-in mark or subtitles, and never crop one away. Nothing is uploaded from it. Studios own the footage and the songs are other people's: say once that posts can be muted, blocked or struck.
+
+## Action scenes (channel_action)
+`auto_director.py --style action_cinema` lists scenes; `--yes` downloads one 38 s section and edits 16 s of it. This is a separate experimental channel: never put it on the three app channels, never add an app pill or comment to it, and never upload it automatically. Videos with a logo burned into a corner are passed over (user's sources are fine only without one): do not crop a mark away to get around that. Studios can block or strike these clips, and a YouTube termination can reach the owner's other channels too.

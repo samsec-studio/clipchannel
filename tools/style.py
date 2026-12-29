@@ -9,8 +9,9 @@ LUMA = np.float32([.299, .587, .114]); BANDS = {"red": (0, 16), "amber": (36, 18
 
 START = {   # LOCKED. render: how the editor behaves. grade: direct colour changes on top of the normal look.
     "streamer_hype": {"render": {"punch_every": 3.2, "cut_every": 2.6, "step": .13, "shakes_per_10s": 1.0, "flashes": True, "music_db": [-26, -16], "vignette": 0, "hold_speed": 1.0, "transitions": ["whip", "flash", "vblur", "whip"]}, "grade": {}},
-    "football_aura": {"render": {"punch_every": 5.0, "cut_every": 4.0, "step": .09, "shakes_per_10s": .5, "flashes": False, "music_db": [-23, -13], "vignette": -.15, "hold_speed": .8, "transitions": ["flash", "vblur", "flash", "whip"]}, "grade": {"contrast": 1.02, "sat": .86, "red": .9, "cyan": 1.2}},
-    "cinematic_drama": {"render": {"punch_every": 7.0, "cut_every": 6.0, "step": .06, "shakes_per_10s": .2, "flashes": False, "music_db": [-24, -14], "vignette": 0, "hold_speed": .85, "transitions": ["vblur", "zoom", "vblur", "zoom"]}, "grade": {"contrast": 1.06, "sat": .78, "amber": 1.08, "crush": .01}}}
+    "football_aura": {"render": {"punch_every": 5.0, "cut_every": 4.0, "step": .09, "shakes_per_10s": .5, "flashes": False, "music_db": [-23, -13], "vignette": -.15, "hold_speed": .8, "pulse": .05, "limit": .66, "transitions": ["vblur", "whip", "vblur", "whip"]}, "grade": {"contrast": 1.02, "sat": .86, "red": .9, "cyan": 1.2}},
+    "cinematic_drama": {"render": {"punch_every": 7.0, "cut_every": 6.0, "step": .06, "shakes_per_10s": .2, "flashes": False, "music_db": [-24, -14], "vignette": 0, "hold_speed": .85, "transitions": ["vblur", "zoom", "vblur", "zoom"]}, "grade": {"contrast": 1.06, "sat": .78, "amber": 1.08, "crush": .01}},
+    "action_cinema": {"render": {"punch_every": 99, "cut_every": 4.0, "step": .05, "shakes_per_10s": 1.0, "flashes": False, "music_db": [-22, -12], "vignette": 0, "hold_speed": 1.0, "frame": [.26, .76], "limit": .66, "transitions": ["whip", "vblur", "zoom", "whip"]}, "grade": {"contrast": 1.14, "crush": .015, "sat": 1.04, "amber": 1.14, "cyan": 1.18, "teal": .06, "orange": .045}}}
 
 def data(): return json.loads(FILE.read_text(encoding="utf-8")) if FILE.exists() else {"references": {}, "presets": {}}
 def load(name):
@@ -38,7 +39,10 @@ def apply(c, g):
     """Colour changes on float RGB pixels: contrast, sat, crush (darker shadows), and red / amber / cyan strength."""
     l = (c @ LUMA)[..., None]; h, _ = _hue(c); s = g.get("sat", 1) * np.ones_like(h)
     for b in BANDS: s = s * (1 + (g.get(b, 1) - 1) * _near(h, b))
-    p = g.get("pivot", .36); n = np.clip(p + (l - p) * g.get("contrast", 1) - g.get("crush", 0) * (1 - l) ** 4, 0, 1); return np.clip(n + (c - l) * s[..., None], 0, 1)
+    p = g.get("pivot", .36); n = np.clip(p + (l - p) * g.get("contrast", 1) - g.get("crush", 0) * (1 - l) ** 4, 0, 1); out = n + (c - l) * s[..., None]
+    if g.get("teal") or g.get("orange"):                                      # cinema split: shadows towards teal, lit skin towards orange
+        out = out + g.get("teal", 0) * (1 - l) ** 2 * np.float32([-1, .45, .65]) + g.get("orange", 0) * 4 * l * (1 - l) * np.float32([.9, .2, -.9])
+    return np.clip(out, 0, 1)
 
 def lut(g, base="hype2.cube"):
     """The normal look plus the changes g, as one colour table, so rendering is not slower. Returns the name for ffmpeg."""

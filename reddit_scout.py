@@ -4,10 +4,10 @@
    python reddit_scout.py --get URL --permission "u/name said yes on 30 Dec"      one post you may use -> download + wasted_meme plan
    python reddit_scout.py --check Unexpected funnyvideos                            does Reddit answer right now?
 Three ways to get the lists, tried in this order:
-  1. credentials/reddit.json {"client_id": "...", "client_secret": "..."} (Reddit's official app login)
-  2. result pages you saved as temp/reddit/<anything>.json from your own browser
-  3. reddit.com/.../.json, openly naming this program, with your own Reddit login when there is one: credentials/reddit_cookies.txt
-     (Netscape format), or else what this program can read from Chrome on this PC. Refused (403) = it stops asking.
+  1. credentials/reddit.json {"client_id": "...", "client_secret": "..."} (Reddit's official app login): live numbers
+  2. Pullpush (api.pullpush.io), a public archive of Reddit run by others. No login or cookies. It gives real scores, lengths and video
+     links, but it runs months behind (newest post 13 Oct when tried on 29 Dec 2026) and is often slow. So: all-time top, not today's.
+  3. result pages you saved as temp/reddit/<anything>.json from your own browser, when the other two give nothing
 It does not disguise itself as a browser, and nothing found here is downloaded or posted by itself: the videos belong to the people who made them."""
 import argparse, base64, http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
@@ -15,12 +15,13 @@ ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 from common import LOGINS, saved, site, ytdlp
 AGENT = "windows:clip-scout:1.0 (personal research, post details only)"
 SAVED, LOGIN = ROOT / "temp/reddit", ROOT / "credentials/reddit.json"
+PULLPUSH = "https://api.pullpush.io/reddit/search/submission/?"
 
 def config(): return json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))
 def address(sub, period, limit, host="https://reddit.com", ext=".json"): return f"{host}/r/{sub}/top{'/' + ext if ext else ''}?t={period}&limit={limit}"
-def fetch(url, headers, jar=None):
+def fetch(url, headers, jar=None, timeout=30):
     opener = urllib.request.build_opener(*([urllib.request.HTTPCookieProcessor(jar)] if jar is not None else []))
-    with opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json", **headers}), timeout=30) as r: return json.loads(r.read())
+    with opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json", **headers}), timeout=timeout) as r: return json.loads(r.read())
 
 def patient(url, jar):
     """One request; on "too many requests" wait as long as Reddit says (60s at most) and try once more."""
@@ -30,6 +31,25 @@ def patient(url, jar):
         try: wait = int(x.headers.get("Retry-After") or 10)
         except ValueError: wait = 10
         time.sleep(min(wait, 60)); return fetch(url, {}, jar)
+
+def pullpush(**query):
+    """Posts from the Pullpush archive. A slow or busy answer is asked for once more."""
+    url = PULLPUSH + urllib.parse.urlencode(query)
+    for i in range(2):
+        try: return fetch(url, {}, timeout=90)["data"]
+        except urllib.error.HTTPError as x:
+            if i or x.code not in (429, 500, 502, 503, 504): raise
+        except OSError:
+            if i: raise
+        time.sleep(10)
+
+def why(x): return f"HTTP {x.code}" if getattr(x, "code", None) else type(x).__name__
+
+def video_of(d):
+    """(Reddit's video details, its https://v.redd.it/<id> address or None)."""
+    v = ((d.get("secure_media") or d.get("media") or {}) or {}).get("reddit_video") or {}
+    m = re.match(r"https://v\.redd\.it/\w+", v.get("fallback_url") or d.get("url") or "")
+    return v, m[0] if m else None
 
 def browser_login():
     """(your Reddit cookies or None, where they came from). Only reddit.com cookies are kept, and none is ever printed or copied to disk."""
@@ -49,15 +69,14 @@ def browser_login():
     return jar, f"{source}, {'signed in' if any(k.name == 'reddit_session' for k in jar) else 'NOT signed in'}"
 
 def check(subs):
-    """Ask for each subreddit once and say what came back."""
-    jar, source = browser_login(); print(f"Login: {source}")
+    """Ask Pullpush for each subreddit's newest posts once and say what came back, and how old it is."""
     for i, s in enumerate(subs):
-        if i: time.sleep(1.5)
+        if i: time.sleep(5)
         try:
-            C = [q["data"] for q in patient(address(s, "week", 25), jar)["data"]["children"]]
-            print(f"r/{s}: clean JSON, {len(C)} posts, {sum(bool(d.get('is_video')) for d in C)} Reddit videos")
-        except urllib.error.HTTPError as x: print(f"r/{s}: refused, HTTP {x.code}")
-        except (OSError, ValueError, KeyError, TypeError) as x: print(f"r/{s}: no clean JSON ({type(x).__name__})")
+            P = pullpush(subreddit=s, size=25, sort="desc", sort_type="created_utc")
+            new = time.strftime("%Y-%m-%d", time.gmtime(max((float(d["created_utc"]) for d in P), default=0)))
+            print(f"r/{s}: {len(P)} posts, {sum(bool(d.get('is_video')) for d in P)} Reddit videos, newest from {new}")
+        except (OSError, ValueError, KeyError, TypeError) as x: print(f"r/{s}: Pullpush gave no answer ({why(x)})")
 
 def login():
     """Header for Reddit's official app access, or None."""
@@ -80,35 +99,41 @@ def top_comments(pid, head, n=5):
 def subreddits(c, category): return c["niches"].get(category, {}).get("subreddits") or c["reddit_subreddits"]
 
 def listings(c, head, category="wasted_meme"):
-    """Yields (where it came from, Reddit listing)."""
-    subs, daily = subreddits(c, category), c["reddit"].get("also_daily", []); wanted = [(s, p) for s in subs for p in (["week", "day"] if s in daily else ["week"])]
-    saved = sorted(SAVED.glob("*.json")) if SAVED.exists() else []
+    """Yields (where it came from, a listing in Reddit's shape): the official app login, or else Pullpush's all-time top."""
+    subs = subreddits(c, category)
     if head:
-        for s, p in wanted: time.sleep(1.5); yield f"r/{s} {p}", fetch(address(s, p, 30, "https://oauth.reddit.com", ""), head)
-    elif saved:
-        for f in saved: yield f.name, json.loads(f.read_text(encoding="utf-8-sig"))
-    else:
-        jar, source = browser_login(); print(f"Reddit login: {source}", flush=True)
-        for i, (s, p) in enumerate(wanted):
-            if i: time.sleep(1.5)
-            try: yield f"r/{s} {p}", patient(address(s, p, 25), jar)
-            except urllib.error.HTTPError as x:
-                print(f"Reddit refused the request (HTTP {x.code}), so I stopped asking. Use --links, or add credentials/reddit_cookies.txt or reddit.json.", flush=True); return
-            except OSError as x: print(f"r/{s}: no answer ({x})")
+        daily = c["reddit"].get("also_daily", [])
+        for s, p in [(s, p) for s in subs for p in (["week", "day"] if s in daily else ["week"])]: time.sleep(1.5); yield f"r/{s} {p}", fetch(address(s, p, 30, "https://oauth.reddit.com", ""), head)
+        return
+    failed = 0
+    for i, s in enumerate(subs):
+        if i: time.sleep(5)
+        try: P = pullpush(subreddit=s, size=100, sort="desc", sort_type="score")
+        except (OSError, ValueError, KeyError) as x:
+            failed += 1; print(f"r/{s}: Pullpush gave no answer ({why(x)})", flush=True)
+            if failed >= 3: print("Three in a row, so I stopped asking.", flush=True); return
+            continue
+        failed = 0; yield f"r/{s} all-time", {"data": {"children": [{"data": d} for d in P]}}
+
+def saved_pages():
+    for f in sorted(SAVED.glob("*.json")) if SAVED.exists() else []: yield f.name, json.loads(f.read_text(encoding="utf-8-sig"))
 
 def posts(category="wasted_meme"):
     """Native Reddit videos that are short and popular, best first."""
     c = config(); r = c["reddit"]; out = {}
+    def sources(head):
+        yield from listings(c, head, category)
+        if not out: yield from saved_pages()
     try:
         head = login()
         wanted = {s.lower() for s in subreddits(c, category)}
-        for name, data in listings(c, head, category):
+        for name, data in sources(head):
             n = 0
             for d in (q["data"] for q in data.get("data", {}).get("children", [])):
                 v = ((d.get("secure_media") or d.get("media") or {}) or {}).get("reddit_video") or {}
-                if d.get("subreddit", "").lower() not in wanted or not d.get("is_video") or d.get("over_18") or not r["min_seconds"] <= v.get("duration", 0) <= r["max_seconds"] or d.get("score", 0) < r["min_score"]: continue
-                h = max((time.time() - d["created_utc"]) / 3600, 1); s, k = d["score"], d.get("num_comments", 0); n += 1
-                out[d["id"]] = {"platform": "Reddit", "id": d["id"], "title": d["title"][:140], "url": "https://www.reddit.com" + d["permalink"], "creator": "u/" + d.get("author", "?"), "subreddit": d["subreddit"], "views": s, "likes": s, "comments": k, "duration": v["duration"], "height": v.get("height"), "posted": d["created_utc"], "hours_old": round(h, 1), "views_per_hour": round(s / h, 1), "score": round(s / h * (1 + k / max(s, 1) * 5), 1), "exact": True, "description": "", "cover": d.get("thumbnail"), "niche": "wasted_meme"}
+                if d.get("subreddit", "").lower() not in wanted or not d.get("is_video") or d.get("over_18") or d.get("removed_by_category") or not r["min_seconds"] <= v.get("duration", 0) <= r["max_seconds"] or d.get("score", 0) < r["min_score"]: continue
+                h = max((time.time() - float(d["created_utc"])) / 3600, 1); s, k = d["score"], d.get("num_comments", 0); n += 1
+                out[d["id"]] = {"platform": "Reddit", "id": d["id"], "title": d["title"][:140], "url": "https://www.reddit.com" + d["permalink"], "creator": "u/" + d.get("author", "?"), "subreddit": d["subreddit"], "views": s, "likes": s, "comments": k, "shares": d.get("num_crossposts", 0), "duration": v["duration"], "height": v.get("height"), "posted": float(d["created_utc"]), "video": video_of(d)[1], "hours_old": round(h, 1), "views_per_hour": round(s / h, 1), "score": round(s / h * d.get("upvote_ratio", 1) * (1 + 30 * d.get("num_crossposts", 0) / max(s, 1)), 1), "exact": True, "description": "", "cover": d.get("thumbnail"), "niche": "wasted_meme"}
             print(f"reddit  {name}: {n} fit", flush=True)
         for q in sorted(out.values(), key=lambda q: -q["score"])[:10]: q["top_comments"] = top_comments(q["id"], head)      # only for the leaders
     except (OSError, ValueError, KeyError) as x: print(f"Reddit could not be read: {x}")
@@ -116,18 +141,30 @@ def posts(category="wasted_meme"):
 
 def get(url, permission, category="wasted_meme"):
     """Download one post that may be used, and write its plan."""
-    import caption_linter, subprocess
+    import subprocess
     if not permission or len(permission.strip()) < 8: sys.exit('This is someone else\'s video. Ask them first, then pass --permission "who said yes, and when". Your own videos: --permission "my own video".')
     m = re.search(r"/comments/(\w+)", url)
     if not m: sys.exit("That is not a Reddit post address.")
+    try: post = next(iter(pullpush(ids=m[1])), None)
+    except (OSError, ValueError, KeyError) as x: post = None; print(f"Pullpush gave no details for this post ({why(x)}).")
+    if post and post.get("over_18"): sys.exit("That post is marked adults only, so nothing was downloaded.")
     src = ROOT / f"source/reddit_{m[1]}.mp4"; src.parent.mkdir(exist_ok=True)
-    c, o, e = ytdlp("-f", "bestvideo[height>=1080]+bestaudio/best[height>=1080]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src), url, timeout=180, cookies=False)      # a Reddit address: ytdlp adds the Reddit login itself
+    how = ("--user-agent", AGENT, "-f", "bestvideo[height>=1080]+bestaudio/best[height>=1080]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src))
+    c, o, e = ytdlp(*how, url, timeout=180, cookies=False)      # a Reddit address: ytdlp adds the Reddit login itself
+    video = video_of(post)[1] if post else None
+    if not src.exists() and video: c, o, e = ytdlp(*how, video + "/DASHPlaylist.mpd", timeout=180, cookies=False)      # picture and sound (Reddit's "fallback" link has no sound)
     if not src.exists(): sys.exit("The download did not work: " + (e.strip().splitlines() or ["?"])[-1][:300])
     info = src.with_suffix(".info.json"); i = json.loads(info.read_text(encoding="utf-8")) if info.exists() else {}
+    if (i.get("age_limit") or 0) >= 18: src.unlink(); info.unlink(missing_ok=True); sys.exit("That post is marked adults only, so I deleted the download.")
+    title, who = (post["title"], "u/" + post.get("author", "?")) if post else (i.get("title", ""), i.get("uploader"))
     subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(src)], cwd=ROOT, capture_output=True)
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)], capture_output=True, text=True).stdout or 0)
-    comments = top_comments(m[1], login()); pick, drafts = caption_linter.best(i.get("title", ""), comments, "couples" if category == "couples_meme" else None)
-    plan = ROOT / f"plans/meme_reddit_{m[1]}.json"; plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "keep_whole": True, "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_title": i.get("title", ""), "top_comments": comments, "source_url": url, "credit": i.get("uploader"), "permission": permission.strip(), "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    comments = top_comments(m[1], login()); import auto_director; pick, drafts = auto_director.best_caption(title, comments, "couples" if category == "couples_meme" else None)
+    import visual_director
+    seen = visual_director.judge(src, title, category, title=title)
+    if seen and seen["line"]: pick, drafts = seen["line"], [{"text": seen["line"]}, *drafts]
+    if seen and not seen["passed"]: print(f"Note: little happens on screen ({seen['score']}/100). You may want another clip.")
+    plan = ROOT / f"plans/meme_reddit_{m[1]}.json"; plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "keep_whole": True, "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_title": title, "top_comments": comments, "source_url": url, "credit": who, "permission": permission.strip(), "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"Saved {src.name} ({dur:.0f}s) and {plan.name}. Read the caption (it is only a draft), then: python tools/make_clip.py plans/{plan.name}")
 
 if __name__ == "__main__":
@@ -140,5 +177,5 @@ if __name__ == "__main__":
     elif a.check: check(a.check)
     else:
         P = posts(a.category)
-        for i, k in enumerate(P[:a.show], 1): print(f"{i:2d}. {k['views_per_hour']:,.0f} upvotes/h  {k['views']:,} upvotes  {k['comments']:,} comments  {k['duration']}s  r/{k['subreddit']}  {k['creator']}  {k['title'][:80]}  {k['url']}")
+        for i, k in enumerate(P[:a.show], 1): print(f"{i:2d}. {time.strftime('%Y-%m-%d', time.gmtime(k['posted']))}  {k['views']:,} upvotes  {k['comments']:,} comments  {k['duration']}s  r/{k['subreddit']}  {k['creator']}  {k['title'][:80]}  {k['url']}")
         print(f"\n{len(P)} posts fit.")

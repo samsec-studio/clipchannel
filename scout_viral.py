@@ -21,7 +21,10 @@ def ask(args, wait, cookies=True):
 GATE = threading.Semaphore(2)                              # TikTok answers "too many requests" when asked faster
 def pull(job):
     kind, name, src, limit, chrome, _ = job; base = ["--flat-playlist", "--playlist-end", limit]
-    if kind == "youtube": return kind, name, *ask([*base, "--extractor-args", "youtubetab:approximate_date", src], 60)
+    if kind == "youtube":
+        y = [*base, "--extractor-args", "youtubetab:approximate_date", src]; got, err = ask(y, 60)
+        if not got: time.sleep(3); got, err = ask(y, 60, cookies=False)      # a stale cookie file can be the reason
+        return kind, name, got, err
     base += ["--extractor-retries", "1", "--retries", "1"] + (["--cookies-from-browser", "chrome"] if chrome else [])
     with GATE:
         got, err = ask([*base, src], 40, cookies=False)
@@ -31,9 +34,9 @@ def pull(job):
 def row(d, exact):
     n, v, l = d.get("duration") or 0, d.get("view_count") or 0, d.get("like_count"); ts = d.get("timestamp")
     if not v or not ts: return None
-    h = max(1, (time.time() - ts) / 3600); url = d.get("webpage_url") or d.get("url") or ""
+    h = max(1, (time.time() - ts) / 3600); shares = d.get("repost_count") or 0; url = d.get("webpage_url") or d.get("url") or ""
     return {"platform": "TikTok" if "tiktok" in url else "YouTube", "id": d.get("id"), "title": " ".join((d.get("title") or "").split())[:140], "url": url, "creator": d.get("uploader") or d.get("channel"), "views": v, "likes": l, "duration": n, "posted": ts, "hours_old": round(h, 1),
-            "views_per_hour": round(v / h, 1), "score": round(v / h * (1 + (l or 0) / v * 10), 1), "exact": exact, "description": (d.get("description") or "")[:300], "cover": next((t["url"] for t in d.get("thumbnails") or [] if t.get("url")), d.get("thumbnail"))}
+            "views_per_hour": round(v / h, 1), "shares": shares, "score": round(v / h * (1 + (l or 0) / v * 10 + shares / v * 30), 1), "exact": exact, "description": (d.get("description") or "")[:300], "cover": next((t["url"] for t in d.get("thumbnails") or [] if t.get("url")), d.get("thumbnail"))}
 
 def fits(n, name, r):
     """Accounts like Overtime post every sport: in the football niche keep only football."""
@@ -42,12 +45,14 @@ def fits(n, name, r):
     if n.get("never_with_words") and re.search(n["never_with_words"], t, re.I): return False
     return not n.get("only_with_words") or name in n.get("always_ok", []) or bool(re.search(n["only_with_words"], t, re.I))
 
+HEALTH = {}                                                 # what each source gave in the last run, for resilient_scout.py
 def scout(topic=None, limit=30, only=None, show=15, niche="mixed"):
     c = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8")); t0 = time.time(); lo, hi = c["duration_limits"]["min_seconds"], c["duration_limits"]["max_seconds"]; jobs = []; pool = {}; N = {k: {**v, "_ours": [q["words"] for q in c.get("original_streams", [])]} for k, v in c["niches"].items() if niche == k or niche == "mixed" and k not in ("wasted_meme", "couples_meme")}
     if only != "tiktok": jobs += [("youtube", q, "https://www.youtube.com/results?search_query=" + quote_plus(q) + v.get("youtube_filter", WEEK), min(limit, 25), False, k) for k, v in N.items() for q in ([topic + " #shorts"] if topic else v["youtube_queries"])]
     if only != "youtube" and not topic: jobs += [("tiktok", n, f"https://www.tiktok.com/@{n}", limit, c.get("use_chrome_cookies"), k) for k, v in N.items() for n in dict.fromkeys(re.sub(r".*@", "", p).strip("/ ") for p in v["tiktok_profiles"])]
     with cf.ThreadPoolExecutor(6) as ex:
         for job, (kind, name, got, err) in zip(jobs, ex.map(pull, jobs)):
+            HEALTH[f"{kind} {name}"] = {"ok": bool(got), "items": len(got), **({} if got else {"error": err})}
             rows = [r for r in (row(d, kind == "tiktok") for d in got) if r and N[job[5]].get("min_seconds", lo) <= r["duration"] <= N[job[5]].get("max_seconds", hi) and (kind == "tiktok" or r["hours_old"] < 24 * N[job[5]].get("max_age_days", 9)) and r["views"] >= N[job[5]].get("min_views", 0) and fits(N[job[5]], name, r)]; print(f"{job[5]:10s}{kind:8s}{name}: {len(got)} videos, {len(rows)} fit" + (f"  PROBLEM: {err}" if err else ""), flush=True)
             for r in rows: pool.setdefault(r["id"], {**r, "niche": job[5]})
         check = sorted((r for r in pool.values() if r["platform"] == "YouTube"), key=lambda q: -q["score"])[:8]               # the list only says "3 days ago": get exact time and likes for the leaders
@@ -63,7 +68,7 @@ def scout(topic=None, limit=30, only=None, show=15, niche="mixed"):
         else: keep.append((x, w))
     keep = [k for k, _ in keep]; n = c.get("keep", 15); top = keep[:n]   # TikTok numbers are far bigger, so always keep the best 5 of each site as well
     for p in ("TikTok", "YouTube", "Reddit"): top += [k for k in [x for x in keep if x["platform"] == p][:5] if k not in top]
-    (ROOT / "temp").mkdir(exist_ok=True); (ROOT / "temp/viral_all.json").write_text(json.dumps(pool, ensure_ascii=False), encoding="utf-8"); (ROOT / "temp/viral_pool.json").write_text(json.dumps(top, ensure_ascii=False, indent=1), encoding="utf-8")
+    (ROOT / "temp").mkdir(exist_ok=True); (ROOT / "temp/viral_all.json").write_text(json.dumps(pool, ensure_ascii=False), encoding="utf-8"); import trend_radar; (ROOT / "temp/viral_pool.json").write_text(json.dumps(trend_radar.keep_urgent(top), ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\n{len(pool)} different videos of {lo}-{hi}s, {len(top)} saved ({time.time() - t0:.0f}s). '~' = date is approximate:")
     for i, k in enumerate(top, 1):
         if i <= show or i > n: print(f"{i:2d}. {'' if k['exact'] else '~'}{k['views_per_hour']:,.0f}/h  {k['views']:,} views  {k['likes'] if k['likes'] is not None else '?'} likes  {k['duration']:.0f}s  {k['hours_old'] / 24:.1f} days  {k['niche']}  {k['platform']}  {k['creator']}  {k['title'][:80]}  {k['url']}")

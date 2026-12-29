@@ -33,9 +33,14 @@ clips/
 reference_clips/
 state/
 plans/auto_*
+plans/ab_*
+plans/twins/
 plans/train/
 plans/visual_*
 plans/meme_reddit_*
+# edit plans written by the director: they hold this PC's own file paths
+plans/action_*
+plans/kdrama_*
 __pycache__/
 .claude/
 NEXT_STEPS.md
@@ -47,3 +52,16 @@ tools/models/models--*/
 tools/models/.locks/
 tools/models/CACHEDIR.TAG
 tools/runtime/
+
+# music you added yourself and sponsor files: never publish
+assets/audio/trending/*
+!assets/audio/trending/README.md
+assets/sponsors/*
+!assets/sponsors/README.md
+
+# the blank template is safe to commit
+!.env.example
+
+# downloaded music is other people's work: never publish it or its names
+assets/audio/harvested/
+# audio_manifest.json is tracked (names, links and beat times only; no sound)

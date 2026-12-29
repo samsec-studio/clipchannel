@@ -23,10 +23,33 @@ def warp(img, s=1.0, dx=0.0, dy=0.0):
     if abs(s - 1) < 1e-3 and abs(dx) < .3 and abs(dy) < .3: return img
     return cv2.warpAffine(img, np.float32([[s, 0, W / 2 * (1 - s) + dx], [0, s, H * .42 * (1 - s) + dy]]), (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
-def reframe(f, cx, z=1.0, dx=0.0, dy=0.0):
-    """Crop to 9:16 around cx, zoom and move, all in one resampling step."""
-    h, w = f.shape[:2]; cw = min(w, h * 9 / 16); x = np.clip((.5 if cx is None else cx) * w - cw / 2, 0, w - cw); k = max(W / cw, H / h) * z     # always edge to edge, never bars
-    return cv2.warpAffine(f, np.float32([[k, 0, W / 2 - (x + cw / 2) * k + dx], [0, k, H * .42 - .42 * h * k + dy]]), (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
+def reframe(f, cx, z=1.0, dx=0.0, dy=0.0, ss=1, size=None):
+    """Crop to 9:16 (or to `size`, width and height) around cx, zoom and move, all in one Lanczos resampling step."""
+    W, H = size or (globals()["W"], globals()["H"]); h, w = f.shape[:2]; cw = min(w, h * W / H); x = np.clip((.5 if cx is None else cx) * w - cw / 2, 0, w - cw); k = max(W / cw, H / h) * z     # always edge to edge, never bars
+    out = cv2.warpAffine(f, np.float32([[k, 0, W / 2 - (x + cw / 2) * k + dx], [0, k, H * .42 - .42 * h * k + dy]]) * ss, (W * ss, H * ss), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
+    return cv2.resize(out, (W, H), interpolation=cv2.INTER_AREA) if ss > 1 else out      # drawn ss times larger, then averaged down
+
+def banner(text, top=.13, size=60, width=940):
+    """A hook in bold white capitals, two lines at most, for the upper margin. Returns (picture, centre y, box as shares of the screen)."""
+    from PIL import Image, ImageDraw, ImageFilter
+    icons = [c for c in "".join(EMO.findall(text)) if c not in "\ufe0f\u200d"][:2]; words = EMO.sub("", text).upper().split()
+    while True:
+        f = _font(size); ew = (size + 6) * len(icons) + (14 if icons else 0)
+        lines = [words]
+        if f.getlength(" ".join(words)) + ew > width and len(words) > 1:
+            cut = min(range(1, len(words)), key=lambda i: max(f.getlength(" ".join(words[:i])), f.getlength(" ".join(words[i:])) + ew)); lines = [words[:cut], words[cut:]]
+        wide = [f.getlength(" ".join(q)) + (ew if i == len(lines) - 1 else 0) for i, q in enumerate(lines)]
+        if max(wide) <= width or size <= 44: break
+        size -= 2
+    lh = int(size * 1.22); pad = 30; im = Image.new("RGBA", (int(max(wide)) + 2 * pad, lh * len(lines) + 2 * pad))
+    def draw(on, colour, lift):
+        for i, q in enumerate(lines): on.text(((im.width - wide[i]) / 2, pad + lh * i + lh / 2 + lift), " ".join(q), font=f, fill=colour, anchor="lm")
+    shade = Image.new("RGBA", im.size); draw(ImageDraw.Draw(shade), (0, 0, 0, 255), 4); im.alpha_composite(shade.filter(ImageFilter.GaussianBlur(7))); im.alpha_composite(shade.filter(ImageFilter.GaussianBlur(3)))
+    draw(ImageDraw.Draw(im), (255, 255, 255, 255), 0)
+    x = (im.width - wide[-1]) / 2 + f.getlength(" ".join(lines[-1])) + 14
+    for c in icons: e = emoji_image(c, size); im.alpha_composite(e, (int(x), int(pad + lh * (len(lines) - .5) - e.height / 2))); x += size + 6
+    y0 = top * H - pad; cy = y0 + im.height / 2
+    return cv2.cvtColor(np.array(im), cv2.COLOR_RGBA2BGRA), cy, [(W - max(wide)) / 2 / W, top, (W + max(wide)) / 2 / W, (top * H + lh * len(lines)) / H]
 
 def drift(t):
     """Handheld feel: always moving, never more than 4 px."""
@@ -55,11 +78,9 @@ def transition(img, kind, d):
         for _ in range(7): y = int(r.integers(0, H - 130)); hh = int(r.integers(20, 130)); img[y:y + hh] = np.roll(img[y:y + hh], int(r.integers(-150, 150)), 1)
     return img
 
-def flash(img, t, flashes, peak=.84):
-    for q, c in flashes:
-        d = t - q
-        if -.02 <= d < .5:
-            k = peak if d < .16 * peak / .84 else peak * max(0, 1 - (d - .16 * peak / .84) / .34) ** 1.6; r, g, b = rgb(c); img = cv2.addWeighted(img, 1 - k, np.full_like(img, (b, g, r)), k, 0)
+def flash(img, t, flashes, fps=30):
+    """A short warm-white lift on a beat: 12%, two frames. No colour tint, so the grade stays clean."""
+    if any(-.5 / fps <= t - q < 1.5 / fps for q, _ in flashes): return cv2.addWeighted(img, .88, np.full_like(img, (235, 246, 255)), .12, 0)
     return img
 
 class Vignette:
@@ -117,12 +138,12 @@ class Badge:
     """Call to action for the last seconds: dark glass pill with a slow, small pulse."""
     def __init__(s, text, at, end, y=1190):
         from PIL import Image, ImageDraw, ImageFont
-        s.at, s.end, s.y = at, end, y; m = EMO.match(text.strip()); icon, text = (m[0].replace("\u200d", "")[:2], text.strip()[m.end():]) if m else ("", text); text = EMO.sub("", text).strip().upper(); size = 50
+        s.at, s.end, s.y = at, end, y; t = text.strip(); m = EMO.match(t); z = None if m else re.search(EMO.pattern + "$", t); icon = (m or z)[0].replace("\u200d", "")[:2] if m or z else ""; text = EMO.sub("", t).strip().upper(); size = 50     # the emoji may lead or end the line
         while size > 26 and ImageFont.truetype(str(BLACK), size).getlength(text) > (720 if icon else 800): size -= 2
         f = ImageFont.truetype(str(BLACK), size); tw = int(f.getlength(text)); iw = 84 if icon else 0; w, h = tw + iw + 100, 118; k = 3; big = Image.new("L", (w * k, h * k)); ImageDraw.Draw(big).rounded_rectangle((0, 0, w * k - 1, h * k - 1), h * k // 2, fill=255); s.shape = np.array(big.resize((w, h), Image.LANCZOS)).astype(np.float32) / 255
         rim = Image.new("RGBA", (w * k, h * k)); ImageDraw.Draw(rim).rounded_rectangle((4, 4, w * k - 5, h * k - 5), h * k // 2, outline=(255, 255, 255, 120), width=7); im = rim.resize((w, h), Image.LANCZOS)
-        if icon: e = Image.new("RGBA", (180, 180)); ImageDraw.Draw(e).text((90, 90), icon, font=ImageFont.truetype(str(EMOJI), 109), embedded_color=True, anchor="mm"); e = e.crop(e.getbbox()); e.thumbnail((66, 66)); im.alpha_composite(e, (42, (h - e.height) // 2))
-        ImageDraw.Draw(im).text((50 + iw, h // 2 - 1), text, font=f, fill=(255, 255, 255, 255), anchor="lm"); s.im = bgra(im)
+        if icon: e = Image.new("RGBA", (180, 180)); ImageDraw.Draw(e).text((90, 90), icon, font=ImageFont.truetype(str(EMOJI), 109), embedded_color=True, anchor="mm"); e = e.crop(e.getbbox()); e.thumbnail((66, 66)); im.alpha_composite(e, (50 + tw + 16 if z else 42, (h - e.height) // 2))
+        ImageDraw.Draw(im).text((50 + (0 if z else iw), h // 2 - 1), text, font=f, fill=(255, 255, 255, 255), anchor="lm"); s.im = bgra(im)
     def draw(s, img, t):
         if not s.at <= t < s.end: return
         d = t - s.at; k = min(1, d / .22); f = (.85 + .15 * k) * (1 + .022 * np.sin(2 * np.pi * 1.1 * d)); e = scaled(s.im, f); m = cv2.resize(s.shape, (e.shape[1], e.shape[0]))[:, :, None]; h, w = m.shape[:2]; x, y = int(W / 2 - w / 2), int(s.y - h / 2)

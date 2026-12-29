@@ -53,3 +53,16 @@ Right-click `tools/schedule_on_this_pc.ps1` > Run with PowerShell. It adds three
 - Accounts and searches: `config/sources.json`
 - Comments, offers and the badge text: `config/promo_comments.json`
 - Words that must never appear: `config/blocked_words.txt`
+
+## Part 3: the tournament and the trend sniper
+The daily workflow renders six moments for `channel_doomroast` (streamers) and `channel_lumacue` (football), keeps the best two of each, and only finds posts for `channel_nearr` (couples posts are other people's: ask the owner first). Extra secrets:
+
+| Name | What to paste |
+|---|---|
+| `ARTIFACT_KEY` | needed: any long random text. It locks the videos while they pass between jobs |
+| `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` | optional: from @BotFather; winners and alerts are sent to this chat |
+| `YT_TOKEN_DOOMROAST`, `YT_TOKEN_LUMACUE` | only for uploading: each channel's `token.json` |
+
+Without Telegram or an upload, the finished videos are thrown away with the machine.
+The **Trend Sniper** runs hourly but does nothing until you add the repository variable `TREND_SNIPER` = `on` (Settings > Secrets and variables > Actions > Variables).
+GitHub's terms do not allow using Actions for work that is not about the repository's software, and a video farm can get an account suspended. YouTube and Reddit also often refuse GitHub's computers.

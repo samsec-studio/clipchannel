@@ -1,5 +1,7 @@
 """Makes one finished Short from start to end, without questions. Clips come only from the streamers' own streams, never from other people's edits.
-   python auto_ranker.py [--niche football|streamers|mixed|rotate] [--auto-schedule] [--ci] [--dry-run] [--no-scout] [--url STREAM] [--preview]
+   python auto_ranker.py [--niche football|streamers|mixed|rotate] [--auto-schedule] [--ci] [--dry-run] [--no-scout] [--url STREAM] [--preview] [--ab] [--who NAME] [--single]
+--who, --single  one short clip from that streamer only (used by the hourly trend sniper)
+--ab             also render the two opening variants of the best moment (ab_hook_engine.py)
 --ci             for a machine without a person: no questions, a report at the end, and every temporary file is removed
 --auto-schedule  upload to YouTube and publish at the next free time in config/auto.json (needs credentials/token.json)
 --dry-run        choose the moments and stop before downloading any video"""
@@ -7,14 +9,14 @@ import argparse, json, os, re, shutil, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools")); TEMP = ROOT / "temp"
-import auto_director as director, promo, slices, viral_radar as radar, vod_miner, youtube_scheduler as yts
+import ab_hook_engine, resilient_scout, vision_critic, notify, outlier_multiplier, auto_director as director, promo, slices, viral_radar as radar, vod_miner, youtube_scheduler as yts
 NICHES = ["streamers", "football", "mixed"]
 
 def check(f, plan):
     """A last look before anything is uploaded. Returns a list of problems."""
     bad = []; q = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout); d = float(q["format"]["duration"]); v = next((s for s in q["streams"] if s["codec_type"] == "video"), {})
     if (v.get("width"), v.get("height")) != (1080, 1920): bad.append(f"size is {v.get('width')}x{v.get('height')}")
-    if not 20 <= d <= 90: bad.append(f"length is {d:.0f}s")
+    if not 10 <= d <= 90: bad.append(f"length is {d:.0f}s")
     if not any(s["codec_type"] == "audio" for s in q["streams"]): bad.append("no sound")
     e = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(f), "-vf", "fps=4,scale=180:-1,blackdetect=d=1:pix_th=0.06,freezedetect=n=0.001:d=3", "-af", "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True).stderr.decode("utf-8", "replace"); black = sum(float(x) for x in re.findall(r"black_duration:([\d.]+)", e)); lufs = re.findall(r"I:\s+(-?[\d.]+) LUFS", e)
     if black > .1 * d: bad.append(f"{black:.0f}s of black picture")
@@ -26,8 +28,7 @@ def check(f, plan):
 
 def viral_words(niche, scout):
     if scout:
-        try: import scout_viral; scout_viral.scout(niche="mixed" if niche == "mixed" else niche, show=10)
-        except Exception as x: print(f"The viral search failed, going on without it: {x}")            # helpful, not needed
+        resilient_scout.run(niche)                                          # helpful, not needed: it never stops the run
     f = TEMP / "viral_all.json"; return {w for p in (json.loads(f.read_text(encoding="utf-8"))[:60] if f.exists() else []) for w in radar.keywords(f"{p['title']} {p['description']}")}
 
 def next_niche(used):
@@ -36,8 +37,11 @@ def next_niche(used):
     return max(NICHES, key=lambda n: (w.get(n, w.get(alias.get(n), 1.0)) / (1 + sum(m.endswith("_" + n) for m in made)), -NICHES.index(n)))
 
 def make(a):
-    h = yts.history(); used = h.setdefault("used", []); cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")); niche = a.niche if a.niche != "rotate" else next_niche(used); print(f"niche: {niche}")
-    words = viral_words(niche, not a.no_scout); S = radar.streams()
+    h = yts.history(); used = h.setdefault("used", []); cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")); follow = outlier_multiplier.pending(h) if a.niche == "rotate" and not a.url else None
+    niche = follow["niche"] if follow and follow["niche"] in NICHES else a.niche if a.niche != "rotate" else next_niche(used); print(f"niche: {niche}" + (" (follow-up to a breakout)" if follow else ""))
+    words = viral_words(niche, not a.no_scout) | set(follow["words"] if follow else ()); S = radar.streams()
+    if follow and follow.get("who"): S = [s for s in S if s["who"] == follow["who"]] or S
+    if a.who: S = [s for s in S if s["who"] == a.who] or S
     if a.url: vid = re.search(r"(?:v=|youtu\.be/|live/)([\w-]{11})", a.url)[1]; S = [s for s in S if s["id"] == vid] or [{"id": vid, "who": "Speed", "full": "IShowSpeed", "title": "", "posted": time.time() - 86400 * 30}]
     else: S = [s for s in S if s["posted"] > time.time() - cfg["newest_days"] * 86400]
     if not S: raise RuntimeError("No streams could be read. YouTube may be blocking this machine: refresh the YT_COOKIES_TXT secret.")
@@ -48,28 +52,35 @@ def make(a):
             ms = director.moments(g[i:i + step], niche, used, words, want + 2)
             if len(ms) >= want: break
         if len(ms) >= want: break
-    if len(ms) < want:
+    if not ms:
         if niche == "football" and a.ci: print("Not enough football moments in the newest streams, making a streamers Top 5 this time."); a.niche = "streamers"; a.no_scout = True; return make(a)
-        raise RuntimeError(f"Only {len(ms)} new moments found, {want} needed.")
-    for m in ms: print(f"  {m['score']:5.1f}  {m['who']} {radar.hms(m['start'])}  {m['text'][:110]}")
+        raise RuntimeError("No new moments found in the newest streams.")
+    for m in [] if os.environ.get("GITHUB_ACTIONS") else ms: print(f"  {m['score']:5.1f}  {m['who']} {radar.hms(m['start'])}  {m['text'][:110]}")
     if a.dry_run: return None
-    files = slices.fetch_all([(m["url"], m["start"], m["end"]) for m in ms], vod_miner.yt); name = f"auto_{datetime.now():%Y%m%d_%H%M}_{niche}"; out = f"output/{name}.mp4"; r = director.plan(ms, files, niche, out, promo.badge(niche), want)
-    if not r: raise RuntimeError("Not enough complete stories in the downloaded parts.")
+    files = slices.fetch_all([(m["url"], m["start"], m["end"]) for m in ms], vod_miner.yt); name = f"auto_{datetime.now():%Y%m%d_%H%M}_{niche}"; out = f"output/{name}.mp4"; r = director.plan(ms, files, niche, out, promo.badge(niche), 1 if a.single else want)
+    if not r: raise RuntimeError("No complete story in the downloaded parts.")
     plan, used_ms, meta = r; plan["fps"] = cfg.get("fps", 60); (ROOT / "plans").mkdir(exist_ok=True); p = ROOT / f"plans/{name}.json"; p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8"); (ROOT / "output").mkdir(exist_ok=True)
-    subprocess.run([sys.executable, "tools/make_clip.py", str(p), "--mode", "ranking", *(["--preview"] if a.preview else [])], cwd=ROOT, check=True); f = ROOT / out; bad = check(f, name); (ROOT / f"output/{name}.txt").write_text(f"{meta['title']}\n\n{meta['description']}\n\nTags: {', '.join(meta['tags'])}\n", encoding="utf-8")
+    subprocess.run([sys.executable, "tools/make_clip.py", str(p), *(["--mode", "ranking"] if "hook_title" in plan else []), *(["--preview"] if a.preview else [])], cwd=ROOT, check=True, stdout=subprocess.DEVNULL if os.environ.get("GITHUB_ACTIONS") else None)
+    if a.ab and plan.get("viral_score", 100) >= ab_hook_engine.THRESHOLD:
+        for q, _ in ab_hook_engine.variants(plan, name): subprocess.run([sys.executable, "tools/make_clip.py", str(q), *(["--preview"] if a.preview else [])], cwd=ROOT, check=True)
+    f = ROOT / out; critic = vision_critic.gate(p, f, ["--mode", "ranking"] if "hook_title" in plan else []); bad = check(f, name) + critic["problems"]; (ROOT / f"output/{name}.txt").write_text(f"{meta['title']}\n\n{meta['description']}\n\nTags: {', '.join(meta['tags'])}\n", encoding="utf-8")
     if not a.keep:
         for x, _ in files: Path(x).unlink(missing_ok=True)
     if bad: raise RuntimeError("The finished video did not pass the check, so it was not uploaded: " + "; ".join(bad))
-    h = yts.history(); h.setdefault("used", []).extend({"video": m["video"], "start": m["start"], "end": m["end"], "made": name} for m in used_ms); yts.save(h); v = None
+    h = yts.history(); h.setdefault("used", []).extend({"video": m["video"], "start": m["start"], "end": m["end"], "made": name} for m in used_ms)
+    if a.ci and notify.ready(): notify.video(f, meta["title"])
+    for q in h.get("followups", []): q["done"] = q["done"] or bool(follow and q["video_id"] == follow["video_id"])
+    yts.save(h); v = None
     if a.auto_schedule:
-        if yts.TOKEN.exists(): v = yts.upload(f, meta["title"], meta["description"], meta["tags"], "next", niche, True, {"file": name})
+        if yts.TOKEN.exists(): v = yts.upload(f, meta["title"], meta["description"], meta["tags"], "next", niche, True, {"file": name, "who": director.names(used_ms)})
         elif a.ci: print("No YouTube login here, so the video was only saved.")
         else: raise RuntimeError("No credentials/token.json: run 'python youtube_scheduler.py login' first.")
     return {"file": out, "title": meta["title"], "niche": niche, "uploaded": v and f"https://youtu.be/{v['youtube_id']}", "public": v and v["publish_at"]}
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--niche", choices=[*NICHES, "rotate"], default="rotate"); ap.add_argument("--url")
-    for q in ("ci", "auto-schedule", "dry-run", "no-scout", "preview", "keep"): ap.add_argument("--" + q, action="store_true")
+    ap.add_argument("--who")
+    for q in ("ci", "auto-schedule", "dry-run", "no-scout", "preview", "keep", "ab", "single"): ap.add_argument("--" + q, action="store_true")
     a = ap.parse_args(); TEMP.mkdir(exist_ok=True)
     if sys.stdout is None: sys.stdout = sys.stderr = open(TEMP / "auto_log.txt", "a", encoding="utf-8", buffering=1)          # started by the Windows timer, without a window
     else: sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)

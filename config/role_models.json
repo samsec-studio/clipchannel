@@ -1,6 +1,30 @@
 {
- "_help": "Channels to learn the editing style from (numbers only are kept). Add TikTok profiles, YouTube .../shorts pages or Instagram profile links. The starters are the public accounts your scout already watches: check you like how they edit.",
- "streamer_hype": ["https://www.tiktok.com/@ishowspeed", "https://www.youtube.com/@IShowSpeed/shorts", ""],
- "football_aura": ["https://www.tiktok.com/@overtime", ""],
- "cinematic_drama": ["", ""]
+ "_help": "Channels to learn pacing from (numbers only are kept, colours stay locked). wasted_meme also covers wasted_trilogy, streamer_hype covers top5, cinematic_drama covers couples_meme. TikTok, YouTube .../shorts or Instagram links.",
+ "wasted_meme": [
+  "https://www.tiktok.com/@wasted",
+  "https://www.tiktok.com/@pubity",
+  "https://www.tiktok.com/@memezar",
+  "https://www.tiktok.com/@daquan"
+ ],
+ "streamer_hype": [
+  "https://www.tiktok.com/@ishowspeed",
+  "https://www.youtube.com/@IShowSpeed/shorts",
+  "https://www.tiktok.com/@speedyupdates",
+  "https://www.tiktok.com/@ampclips",
+  "https://www.tiktok.com/@top5clips",
+  "https://www.tiktok.com/@clipzy"
+ ],
+ "football_aura": [
+  "https://www.tiktok.com/@overtime",
+  "https://www.tiktok.com/@433",
+  "https://www.tiktok.com/@brfootball",
+  "https://www.tiktok.com/@ohmygoal",
+  "https://www.tiktok.com/@visubal"
+ ],
+ "cinematic_drama": [
+  "https://www.tiktok.com/@netflixkr",
+  "https://www.tiktok.com/@filmthusiast",
+  "https://www.tiktok.com/@relationshipmemes",
+  "https://www.tiktok.com/@kdrama.edits"
+ ]
 }

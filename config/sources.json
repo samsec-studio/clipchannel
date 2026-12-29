@@ -2,7 +2,17 @@
   "use_chrome_cookies": false,
   "duration_limits": {
     "min_seconds": 8,
-    "max_seconds": 35
+    "max_seconds": 42
+  },
+  "trend_radar": {
+    "subreddits": [
+      "LivestreamFail",
+      "soccer",
+      "Unexpected"
+    ],
+    "min_upvotes": 500,
+    "within_minutes": 60,
+    "comments_per_minute": 3
   },
   "niches": {
     "football": {
@@ -128,5 +138,100 @@
     "also_daily": [
       "LivestreamFail"
     ]
+  },
+  "action_movies": {
+    "_help": "Official scene uploads only. Videos with a logo burned into a corner are passed over, so Movieclips-style channels will mostly be skipped.",
+    "section_seconds": 38,
+    "queries": [
+      "john wick fight scene 4k",
+      "extraction fight scene 4k",
+      "the raid fight scene 4k",
+      "best action movie scene 4k",
+      "movieclips fight scene",
+      "boxoffice movie scenes action",
+      "flashback fm action scene"
+    ],
+    "subreddits": [
+      "CineShots",
+      "MovieDetails"
+    ]
+  },
+  "kdrama_velocity": {
+    "_help": "Fight, confrontation, entrance and emotional scenes, official uploads first; never full episodes. Only short sections are downloaded. A section with a mark in a corner is skipped.",
+    "section_seconds": 30,
+    "max_minutes": 20,
+    "official_channels": {
+      "Netflix K-Content": "https://www.youtube.com/@NetflixKContent",
+      "tvN drama": "https://www.youtube.com/@tvNDRAMA_official",
+      "SBS Drama": "https://www.youtube.com/@SBSCatch"
+    },
+    "channels": {
+      "lumacue": {
+        "watermark": "LUMACUE",
+        "moods": [
+          "kdrama_velocity",
+          "phonk_hype",
+          "high_tension",
+          "emotional_slowed"
+        ],
+        "titles": [
+          "DEFINE REVENGE:",
+          "THE GOAT:",
+          "LOWER YOUR VOICE."
+        ],
+        "queries": [
+          "weak hero class 1 fight scene 4k",
+          "vincenzo badass entrance scene 4k",
+          "the glory confrontation scene 4k",
+          "bloodhounds fight scene 4k"
+        ],
+        "shows": [
+          "weak hero",
+          "vincenzo",
+          "bloodhounds"
+        ],
+        "match": [
+          "weak hero",
+          "vincenzo",
+          "the glory",
+          "bloodhounds",
+          "revenge",
+          "suho",
+          "sieun"
+        ]
+      },
+      "nearr": {
+        "watermark": "NEARR",
+        "moods": [
+          "couples_meme",
+          "kdrama_velocity",
+          "emotional_slowed",
+          "high_tension"
+        ],
+        "titles": [
+          "DEFINE LOVE:",
+          "SHE KNEW:",
+          "THE ONE:"
+        ],
+        "queries": [
+          "its okay to not be okay emotional scene 4k",
+          "queen of tears emotional scene 4k",
+          "strong woman do bong soon fight scene 4k"
+        ],
+        "shows": [
+          "queen of tears",
+          "strong woman do bong soon"
+        ],
+        "match": [
+          "queen of tears",
+          "okay to not be okay",
+          "moon young",
+          "moon-young",
+          "strong woman",
+          "do bong soon",
+          "bong-soon"
+        ]
+      }
+    }
   }
 }

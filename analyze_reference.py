@@ -74,7 +74,7 @@ def picture(src):
         if last is None or q < .35: ch += 1; last = i
     per = lambda q: round(len(q) / T * 10, 2); sc = sorted(cuts + jump); shots = np.diff([0, *sc, n]) / FPS
     return {"seconds": round(T, 1), "cuts_per_10s": per(sc), "hard_cuts_per_10s": per(cuts), "jump_zooms_per_10s": per(jump), "zooms_per_10s": per(zoom), "zoom_size": round(float(np.median(size)), 3) if size else 0, "shakes_per_10s": per(shakes), "flashes_per_10s": per(flashes), "median_shot_s": round(float(np.median(shots)), 2),
-            "motion": round(float(np.mean(np.minimum(D, 40))), 2), "caption_changes_per_s": round(ch / T, 2), **style.colour(small[::max(1, len(small) // 40)])}, cuts, light
+            "motion": round(float(np.mean(np.minimum(D, 40))), 2), "first_change_s": round(min([*sc, *zoom]) / FPS, 2) if sc or zoom else None, "caption_changes_per_s": round(ch / T, 2), **style.colour(small[::max(1, len(small) // 40)])}, cuts, light
 
 def transcript(src):
     f = ROOT / f"work/{Path(src).stem}.json"
@@ -88,13 +88,13 @@ def sound(src, words=None):
     s = np.repeat(act[:n], mixer.SR // 100); y = x[:len(s)]; total = mixer.lufs(y); talk = mixer.lufs(y[s]) if s.mean() > .02 else None; quiet = mixer.lufs(y[~s]) if (~s).sum() > mixer.SR else None; voice = gap = None
     if talk is not None and quiet is not None: v = 10 ** (talk / 10) - 10 ** (min(quiet, talk - .5) / 10); voice = 10 * np.log10(max(v, 1e-7)); gap = round(float(quiet - voice), 1)
     m = y.mean(1); F = np.abs(np.fft.rfft(m[:len(m) // 2 * 2])) ** 2; fr = np.fft.rfftfreq(len(m) // 2 * 2, 1 / mixer.SR); b = beat_map.analyse(src); o = {"lufs": total, "speech_words_per_s": round(len(words) / T, 2), "speech_share": round(float(act.mean()), 2), "gap_vs_speech_lufs": gap, "bass_db": round(float(10 * np.log10(F[(fr > 30) & (fr < 160)].sum() / F[(fr > 30) & (fr < 12000)].sum())), 1), "bpm": b["bpm"], "beat_steady": b["steady"]}
-    o["drop_s"] = b["drop_time"]; o["drop_place"] = round(b["drop_time"] / T, 2) if b["drop_time"] else None; return o
+    o["first_word_s"] = round(min(w["s"] for w in words), 2) if words else None; o["drop_s"] = b["drop_time"]; o["drop_place"] = round(b["drop_time"] / T, 2) if b["drop_time"] else None; return o
 
 def analyse(src, words=None):
     p, cuts, _ = picture(src); a = sound(src, words); return {**p, **a}
 
 PACE = ["cuts_per_10s", "zooms_per_10s", "zoom_size", "shakes_per_10s", "flashes_per_10s", "motion", "caption_changes_per_s", "gap_vs_speech_lufs", "bass_db", "drop_place", "speech_words_per_s", "median_shot_s"]
-KEPT = PACE + ["seconds", "hard_cuts_per_10s", "jump_zooms_per_10s", "speech_share", "lufs", "bpm", "beat_steady", "drop_s"]     # no colour or brightness is ever stored
+KEPT = PACE + ["seconds", "hard_cuts_per_10s", "jump_zooms_per_10s", "speech_share", "lufs", "bpm", "beat_steady", "drop_s", "first_change_s", "first_word_s", "post_words"]     # no colour or brightness is ever stored
 def calibrate(R):
     """Middle value of the pacing numbers of all references of one preset. It is a report: no editing setting is changed from it."""
     med = {}
@@ -104,12 +104,12 @@ def calibrate(R):
 def save(D):
     for v in D["references"].values(): v["measured"] = {k: x for k, x in v["measured"].items() if k in KEPT}
     style.FILE.write_text(json.dumps(D, ensure_ascii=False, indent=1), encoding="utf-8")
-def update(D, preset):
-    names = [k for k, v in D["references"].items() if v["preset"] == preset]
+def update(D, preset, reject=None):
+    names = [k for k, v in D["references"].items() if v["preset"] == preset and not (reject and reject(v["measured"]))]
     if names: D["presets"][preset] = {"measured_from": names, "pacing": calibrate([D["references"][k]["measured"] for k in names])}
 
 def show(m, title=""):
-    print(f"\n{title}\n  length {m['seconds']}s   cuts {m['cuts_per_10s']}/10s (hard {m['hard_cuts_per_10s']}, jump zooms {m['jump_zooms_per_10s']}), middle shot {m['median_shot_s']}s\n  zooms {m['zooms_per_10s']}/10s   shakes {m['shakes_per_10s']}/10s   flashes {m['flashes_per_10s']}/10s   motion {m['motion']}\n  speech {m['speech_words_per_s']} words/s   captions {m['caption_changes_per_s']} changes/s   loudness {m['lufs']} LUFS   {m['bpm']} BPM, drop at {m['drop_s']}s")
+    print(f"\n{title}\n  length {m['seconds']}s   cuts {m['cuts_per_10s']}/10s (hard {m['hard_cuts_per_10s']}, jump zooms {m['jump_zooms_per_10s']}), middle shot {m['median_shot_s']}s\n  zooms {m['zooms_per_10s']}/10s   shakes {m['shakes_per_10s']}/10s   flashes {m['flashes_per_10s']}/10s   motion {m['motion']}\n  speech {m['speech_words_per_s']} words/s   captions {m['caption_changes_per_s']} changes/s   loudness {m['lufs']} LUFS   {m['bpm']} BPM, drop at {m['drop_s']}s\n  hook: first cut or zoom at {m.get('first_change_s')}s, first word at {m.get('first_word_s')}s   post caption {m.get('post_words')} words")
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8"); ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("video", nargs="?"); ap.add_argument("--preset", choices=list(style.START)); ap.add_argument("--print", action="store_true"); ap.add_argument("--again", action="store_true", help="measure videos again that are already in the file"); a = ap.parse_args(); D = style.data()

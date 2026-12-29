@@ -58,7 +58,9 @@ def write(fname, words, total, colors, hype, labels=(), hook=None, hook_time=(0,
         wide = _f.getlength(" ".join(T)) / 200 * (up if big else size) / EM; k = min(1, 860 / max(1, wide)); size, up = int(size * k), int(up * k); pop = int(100 * min(1.22, 890 / max(1, wide * k)))      # the pop-in stays inside the safe edges
         cols = [h or colors.get(key(x["w"]), "white") for h, x in zip(hot, g)]; line = " ".join("{\\1c" + col(c) + (f"\\fs{up}" if h else f"\\fs{size}") + "}" + t for t, c, h in zip(T, cols, hot)); plain = " ".join("{" + (f"\\fs{up}\\3c{col(c)}\\3a&H40&" if h else f"\\fs{size}" + ("\\3a&HFF&" if big else "")) + "}" + t for t, c, h in zip(T, cols, hot))
         tilt = (3.5 if flip % 2 else -3.5) if big else 0; tags = f"\\pos(540,{y})\\frz{tilt}\\fscx{pop}\\fscy{pop}\\t(0,90,\\fscx100\\fscy100)"; put(a, end, "T", tags, line, plain if big else "{\\fs%d}" % size + " ".join(T), big or "white", soft="&H60&" if big else "&HB0&", who="caption")
-    if hook: q = hook.split("\\N"); put(*hook_time, "T" if glow else "Box", f"\\pos(540,330)\\fs{fit(max(q, key=len), 84, 940)}{SPRING}", hook, hook, "red")
+    if hook:
+        if "\\N" not in hook and len(hook) > 12: i = min((i for i, ch in enumerate(hook) if ch == " "), key=lambda i: abs(i - len(hook) / 2), default=None); hook = hook if i is None else hook[:i] + "\\N" + hook[i + 1:]
+        q = hook.split("\\N"); put(*hook_time, "T" if glow else "Box", f"\\pos(540,330)\\fs{fit(max(q, key=len), 84, 440)}{SPRING}", hook, hook, "red")
     if banner: q = banner.split("\\N"); put(0, min(2.2, total), "Box", f"\\pos(540,220)\\fs{fit(max(q, key=len), 72, 900)}{SPRING}", banner, banner, halo=False)
     for at, l in labels:
         c = l.get("color", "white"); put(at, min(total, at + l.get("dur", 2)), "T", f"\\pos({int(l.get('x', .5) * W)},{int(l.get('y', .61) * H)})\\fs{fit(l['text'], l.get('size', 120), 940)}{SPRING}", "{\\1c" + col(c) + "}" + l["text"], l["text"], c, soft="&H60&")

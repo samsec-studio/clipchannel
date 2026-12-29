@@ -1,0 +1,32 @@
+name: Set up the engine
+description: Python, Node, FFmpeg, the packages and the speech model
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.14"
+        cache: pip
+        cache-dependency-path: requirements-ci.txt
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    - uses: actions/cache@v4
+      with:
+        path: tools/models/hub
+        key: whisper-base-v1
+    - uses: actions/cache/restore@v4            # the sounds gathered by the Harvest sounds workflow
+      with:
+        path: |
+          assets/audio/harvested
+          assets/audio/audio_manifest.json
+        key: sounds-none
+        restore-keys: sounds-
+    - shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq --no-install-recommends ffmpeg libass9 libegl1 libgles2
+        ffmpeg -hide_banner -filters | grep -wE "ass|cas|hqdn3d|lut3d|zoompan"
+        pip install -q -r requirements-ci.txt
+        pip install -q --no-deps mediapipe==1.5.0
+        python asset_vault.py
