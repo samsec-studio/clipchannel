@@ -4,7 +4,7 @@ import argparse, json, re, sys, time
 from pathlib import Path
 import numpy as np
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools")); TEMP = ROOT / "temp"
-import caption_linter, extract_signals, score_windows as sw, story_gate, viral_radar as radar
+import caption_linter, cover_maker, extract_signals, score_windows as sw, story_gate, viral_radar as radar
 FOOTBALL = r"ronaldo|messi|mbapp|yamal|neymar|haaland|football|soccer|penalty|goalkeeper|free ?kick|\bgoal\b|\bsiu+\b|\bsui+\b|world cup|champions league|takra|header|juggl"
 TOPICS = [(r"bathroom|toilet|\bpee\b", "BATHROOM EMERGENCY"), (r"back ?flip", "BACKFLIP TIME"), (r"ronaldo|\bsiu+\b|\bsui+\b", "RONALDO MOMENT"), (r"messi", "MESSI TALK"), (r"penalty|free ?kick|goalkeeper|\bgoal\b", "FOOTBALL TEST"), (r"\$\d|dollars|money", "MONEY MOMENT"), (r"marry|girlfriend|\bdate\b|\bkiss", "RIZZ MOMENT"),
           (r"scar(ed|y)|ghost|haunted", "HE GOT SCARED"), (r"spicy|eat this|taste|noodle|food", "FOOD TEST"), (r"danc(e|ing)", "DANCE BREAK"), (r"police|security", "SECURITY MOMENT"), (r"\bbark", "BARKING AGAIN"), (r"haircut|barber", "HAIRCUT GONE WRONG"), (r"sing|song", "SINGING LIVE")]
@@ -68,11 +68,11 @@ def place(ms):
 def names(ms): w = list(dict.fromkeys(m["who"] for m in ms)); return w[0] if len(w) == 1 else "Streamer"
 def meta(ms, niche, labels, kind="ranking"):
     """Title, description and tags. Only says what is true: whose stream it is, that this is a fan edit, and where the original is."""
-    who, where = names(ms), place(ms); week = all(time.time() - m["posted"] < 8 * 86400 for m in ms); seed = int(ms[-1]["start"]); fun = {"football": "Football", "streamers": "Funniest", "mixed": "Craziest"}[niche]; top = labels[-1].strip("\u201c\u201d").title()
-    T = [f"Top 5 {fun} {who} Moments{' in ' + where if where else ''} 💀", f"Wait For #1 😭 {who}{' in ' + where if where else ''} Top 5", f"Top 5 {who} Moments{' This Week' if week else ''}: {top} 😂"] if kind == "ranking" else [f"{top} 💀 {who}{' in ' + where if where else ''}", f"{who}{' in ' + where if where else ''} was not ready 😭"]
+    where = place(ms); seed = int(ms[-1]["start"])
+    hook = cover_maker.title(kind, " ".join(m.get("text", "") for m in ms[-1:]), seed)      # short, curious, and only about what happens
     full = list(dict.fromkeys(m["full"] for m in ms)); tags = [x.lower() for x in dict.fromkeys([*full, *[m["who"] for m in ms], *([where] if where else []), *({"football": ["football", "football funny moments"], "streamers": ["streamer clips", "funny moments"], "mixed": ["funny moments", "viral moments"]}[niche]), "shorts"])]
     hashes = " ".join("#" + re.sub(r"\W", "", t) for t in ["Shorts", *full[:2], "football" if niche == "football" else "funny"]); d = f"Fan-made edit. Not run by {' or '.join(full)}.\nOriginal stream{'s' if len({m['video'] for m in ms}) > 1 else ''}:\n" + "\n".join(dict.fromkeys(f"{m['full']}: https://youtu.be/{m['video']}?t={int(m['start'])}" for m in ms)) + "\n\n" + hashes
-    return {"title": T[seed % len(T)][:90] + " #Shorts", "description": d, "tags": tags}
+    return {"title": hook[:cover_maker.MAX], "description": d, "tags": tags}
 
 def header(ms, niche):
     who, where = names(ms), place(ms)
@@ -91,14 +91,14 @@ def plan(ms, files, niche, out, cta=None, want=5):
     for k, (_, s, m, f, off) in enumerate(S):
         r = want - k; l = label(s["words"], s["climax"] - off, labels); labels.append(l); c = s["climax"]
         seg.append({"rank": r, "rank_label": l, "source": f, "offset": off, "source_url": m["url"], "parts": s["parts"], "climax_time": c if r == 1 else None, "hype_words": s["hype_words"], "punch": [c], "shake": [c], "tension": round(.4 + .6 * k / max(1, want - 1), 2)})
-    used = [q[2] for q in S]; return {"hook_title": header(used, niche), "music": "auto", "out": out, "cta_text": cta, "page": json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")).get("page") or None, "segments": seg}, used, meta(used, niche, labels)
+    used = [q[2] for q in S]; info = meta(used, niche, labels); return {"title": info["title"], "hook_title": header(used, niche), "music": "auto", "out": out, "cta_text": cta, "page": json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")).get("page") or None, "segments": seg}, used, info
 
 def meme_plan(m, f, off, ws, out):
     """A wasted_meme plan for one moment: its best story, and three caption drafts. ws: the words of the part, on its own clock."""
     s = story(f, off, ws)
     if not s: return None
     pick, drafts = caption_linter.best(f"{m.get('stream', '')} {text(s['words'])}", category="streamer_chaos")
-    return {"style": "wasted_meme", "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_url": m.get("url"), "source": str(f), "offset": off, "segments": [{"start": p[0], "end": p[1]} for p in s["parts"]], "punch": s["climax"], "out": out}
+    return {"style": "wasted_meme", "title": cover_maker.title("clip", text(s["words"]), int(off)), "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_url": m.get("url"), "source": str(f), "offset": off, "segments": [{"start": p[0], "end": p[1]} for p in s["parts"]], "punch": s["climax"], "out": out}
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8"); ap = argparse.ArgumentParser(); ap.add_argument("url"); ap.add_argument("--niche", default="streamers"); a = ap.parse_args(); vid = re.search(r"(?:v=|youtu\.be/|live/)([\w-]{11})", a.url)[1]

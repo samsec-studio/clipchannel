@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 from common import FONT
 EMOJI = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-MAX_WORDS, MAX_LINES, MAX_EMOJI = 12, 2, 2
+MIN_WORDS, MAX_WORDS, MAX_LINES, MAX_EMOJI = 8, 11, 2, 1
 
 def swipe(): return json.loads((ROOT / "config/caption_swipe_file.json").read_text(encoding="utf-8"))
 def emojis(t): return len(EMOJI.findall(re.sub(r"\u200d" + EMOJI.pattern + "|\ufe0f|[\U0001F3FB-\U0001F3FF]", "", t)))
@@ -27,19 +27,19 @@ def lines(t):
 def problems(t, cfg=None):
     cfg = cfg or swipe(); out = []; W = words(t)
     if not W: return ["it has no words"]
-    if len(W) > MAX_WORDS: out.append(f"{len(W)} words, at most {MAX_WORDS}")
+    if not MIN_WORDS <= len(W) <= MAX_WORDS: out.append(f"{len(W)} words, want {MIN_WORDS}-{MAX_WORDS}")
     if lines(t) > MAX_LINES: out.append(f"more than {MAX_LINES} lines")
     low = " " + re.sub(r"[^a-z0-9' ]+", " ", t.lower()) + " "
     out += [f'robot wording: "{b}"' for b in cfg["banned"] if f" {b} " in low]
-    caps = [w for w in (re.sub(r"[^A-Za-z0-9]", "", w) for w in W) if w != w.lower() and w.rstrip("s") not in cfg["keep_capitals"] and w not in cfg["keep_capitals"]]
+    caps = [w for w in (re.sub(r"[^A-Za-z0-9]", "", w) for w in W) if w != w.lower()]
     if caps: out.append(f"capital letters: {', '.join(caps[:4])}")
+    if emojis(t) and not EMOJI.search(t.rstrip(" \ufe0f")[-1:]): out.append("the emoji goes at the end")
     if emojis(t) > MAX_EMOJI: out.append(f"{emojis(t)} emojis, at most {MAX_EMOJI}")
     return out
 
 def lower(t, cfg):
-    """Casual lower case, keeping the few words that stay in capitals."""
-    keep = {k.lower(): k for k in cfg["keep_capitals"]}
-    return re.sub(r"[A-Za-z0-9]+", lambda m: keep.get(m[0].lower(), m[0].lower()) if m[0].lower() != "pov" else "pov", t)
+    """All lower case."""
+    return t.lower()
 
 def action(title, cfg):
     """'Guy tries to jump his fence' -> 'jump your fence', or None."""
@@ -65,7 +65,7 @@ def candidates(title, comments=(), category=None, cfg=None):
         return max(ok, key=lambda q: (q["score"], (seed * 31 + sum(map(ord, q["text"]))) % 97)) if ok else None
     out = []
     pov = make("pov_style", f"pov: you try to {act} 💀", "from the title") if act else None
-    if not pov or pov["problems"]: pov = {**(shapes([category], r"(pov|me|when)\b") or shapes(list(C), r"(pov|me|when)\b")), "style": "pov_style"}
+    if not pov or pov["problems"]: pov = {**(shapes([category], r"(pov|me|my|when|the)\b") or shapes(list(C), r"(pov|me|my|when|the)\b")), "style": "pov_style"}
     out.append(pov)
     bro = make("bro_style", f"bro really tried to {act} 😭", "from the title") if act else None
     if not bro or bro["problems"]: bro = {**(shapes([category, "bro_observation"], r"bro\b") or shapes(["bro_observation"], r"bro\b")), "style": "bro_style"}

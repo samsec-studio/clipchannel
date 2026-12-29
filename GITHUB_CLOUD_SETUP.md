@@ -26,13 +26,17 @@ YouTube often blocks rented machines with "Sign in to confirm you're not a bot".
         git remote add origin https://github.com/YOURNAME/YOURREPO.git
         git push -u origin main
 
-2. In the repository: **Settings > Secrets and variables > Actions > New repository secret**. Add exactly these three:
+2. In the repository: **Settings > Secrets and variables > Actions > New repository secret**. Add these (the last two are optional):
 
 | Name | What to paste |
 |---|---|
 | `YT_CLIENT_SECRETS` | everything inside `credentials/client_secrets.json` |
 | `YT_TOKEN_JSON` | everything inside `credentials/token.json` |
 | `YT_COOKIES_TXT` | everything inside the spare account's cookies file (youtube.com only; GitHub allows 48 KB) |
+| `IG_COOKIES_TXT` | optional: `credentials/ig_cookies.txt`, a spare Instagram account's cookies (instagram.com only) |
+| `REDDIT_COOKIES_TXT` | optional: `credentials/reddit_cookies.txt`, a spare Reddit account's cookies (reddit.com only) |
+
+A cookies file is as good as the password, and a site can ban an account that a program uses, so use spare accounts. Sites often refuse GitHub's computers even with a login.
 
 3. **Actions > Daily Shorts > Run workflow** with Upload **off** tests that a video can be made.
 4. When you are happy, switch the timer on (below). To stop it: Actions > Daily Shorts > ... > Disable workflow.

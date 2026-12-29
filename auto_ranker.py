@@ -30,8 +30,13 @@ def viral_words(niche, scout):
         except Exception as x: print(f"The viral search failed, going on without it: {x}")            # helpful, not needed
     f = TEMP / "viral_all.json"; return {w for p in (json.loads(f.read_text(encoding="utf-8"))[:60] if f.exists() else []) for w in radar.keywords(f"{p['title']} {p['description']}")}
 
+def next_niche(used):
+    """Takes turns; a niche that learn_winners.py weighted higher gets more of them."""
+    made = {u["made"] for u in used}; w = director.cover_maker.learned().get("niches", {}); alias = {"streamers": "streamer_hype", "football": "football_aura"}
+    return max(NICHES, key=lambda n: (w.get(n, w.get(alias.get(n), 1.0)) / (1 + sum(m.endswith("_" + n) for m in made)), -NICHES.index(n)))
+
 def make(a):
-    h = yts.history(); used = h.setdefault("used", []); cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")); niche = a.niche if a.niche != "rotate" else NICHES[len({u["made"] for u in used}) % 3]; print(f"niche: {niche}")
+    h = yts.history(); used = h.setdefault("used", []); cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")); niche = a.niche if a.niche != "rotate" else next_niche(used); print(f"niche: {niche}")
     words = viral_words(niche, not a.no_scout); S = radar.streams()
     if a.url: vid = re.search(r"(?:v=|youtu\.be/|live/)([\w-]{11})", a.url)[1]; S = [s for s in S if s["id"] == vid] or [{"id": vid, "who": "Speed", "full": "IShowSpeed", "title": "", "posted": time.time() - 86400 * 30}]
     else: S = [s for s in S if s["posted"] > time.time() - cfg["newest_days"] * 86400]

@@ -54,9 +54,10 @@ def write(fname, words, total, colors, hype, labels=(), hook=None, hook_time=(0,
     for i, g in enumerate(G):
         a = g[0]["s"]; nxt = G[i + 1][0]["s"] if i + 1 < len(G) else total; end = min(nxt if nxt - g[-1]["e"] < .6 else g[-1]["e"] + .45, g[-1]["lim"]); T = [safe(x["w"]) for x in g]; hot = [hype.get(key(x["w"])) for x in g]
         if end - a < .05: continue
-        big = next((c for c in hot if c), None); em = 98 if big else 88; size = fit(" ".join(T), em, 900); flip += bool(big); up = int(size * 1.14); size = int(size * (.96 if big else 1))
+        big = next((c for c in hot if c), None); em = 98 if big else 88; size = fit(" ".join(T), em, 860); flip += bool(big); up = int(size * 1.14); size = int(size * (.96 if big else 1))
+        wide = _f.getlength(" ".join(T)) / 200 * (up if big else size) / EM; k = min(1, 860 / max(1, wide)); size, up = int(size * k), int(up * k); pop = int(100 * min(1.22, 890 / max(1, wide * k)))      # the pop-in stays inside the safe edges
         cols = [h or colors.get(key(x["w"]), "white") for h, x in zip(hot, g)]; line = " ".join("{\\1c" + col(c) + (f"\\fs{up}" if h else f"\\fs{size}") + "}" + t for t, c, h in zip(T, cols, hot)); plain = " ".join("{" + (f"\\fs{up}\\3c{col(c)}\\3a&H40&" if h else f"\\fs{size}" + ("\\3a&HFF&" if big else "")) + "}" + t for t, c, h in zip(T, cols, hot))
-        tilt = (3.5 if flip % 2 else -3.5) if big else 0; tags = f"\\pos(540,{y})\\frz{tilt}{SPRING}"; put(a, end, "T", tags, line, plain if big else "{\\fs%d}" % size + " ".join(T), big or "white", soft="&H60&" if big else "&HB0&", who="caption")
+        tilt = (3.5 if flip % 2 else -3.5) if big else 0; tags = f"\\pos(540,{y})\\frz{tilt}\\fscx{pop}\\fscy{pop}\\t(0,90,\\fscx100\\fscy100)"; put(a, end, "T", tags, line, plain if big else "{\\fs%d}" % size + " ".join(T), big or "white", soft="&H60&" if big else "&HB0&", who="caption")
     if hook: q = hook.split("\\N"); put(*hook_time, "T" if glow else "Box", f"\\pos(540,330)\\fs{fit(max(q, key=len), 84, 940)}{SPRING}", hook, hook, "red")
     if banner: q = banner.split("\\N"); put(0, min(2.2, total), "Box", f"\\pos(540,220)\\fs{fit(max(q, key=len), 72, 900)}{SPRING}", banner, banner, halo=False)
     for at, l in labels:

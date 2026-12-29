@@ -1,5 +1,5 @@
 """Shared by every script, so the same code runs on this Windows laptop and on Linux (GitHub Actions)."""
-import ctypes, os, shutil, signal, subprocess, sys, tempfile
+import ctypes, os, re, shutil, signal, subprocess, sys, tempfile, urllib.parse
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; WINDOWS = sys.platform == "win32"; COOKIES = ROOT / "credentials/cookies.txt"
 FONTS = ROOT / "assets/fonts"; EMOJI = FONTS / "emoji/NotoColorEmoji.ttf"; FONT, FONT_NAME = FONTS / "Montserrat-Black.ttf", "Montserrat Black"
@@ -27,10 +27,32 @@ def run_tree(cmd, timeout):
         o, e = p.communicate(); code = None; e += f"\nno answer in {timeout}s".encode()
     return code, o.decode("utf-8", "replace"), e.decode("utf-8", "replace")
 
+# Sites that have their own login file. Their cookies are never mixed with the YouTube ones.
+LOGINS = {"instagram.com": ROOT / "credentials/ig_cookies.txt", "reddit.com": ROOT / "credentials/reddit_cookies.txt", "redd.it": ROOT / "credentials/reddit_cookies.txt"}
+NO_CHROME = re.compile(r"(?i)cookie database|DPAPI|cookies database|failed to decrypt|extracting cookies")
+TOLD = set()
+
+def site(url):
+    """Which of those sites a web address belongs to, or None."""
+    host = (urllib.parse.urlsplit(str(url)).hostname or "") if str(url).startswith("http") else ""
+    return next((s for s in LOGINS if host == s or host.endswith("." + s)), None)
+def saved(f): return f.exists() and f.stat().st_size > 50
+def warn(text):
+    if text not in TOLD: TOLD.add(text); print(("::warning::" if os.environ.get("GITHUB_ACTIONS") else "WARNING: ") + text, flush=True)
+
 def ytdlp(*args, timeout=900, cookies=True):
-    """yt-dlp with credentials/cookies.txt when that file exists. Each run gets its own copy, because yt-dlp rewrites the file and several can run at once."""
-    d = None; ck = []
-    if cookies and COOKIES.exists() and COOKIES.stat().st_size > 50: d = Path(tempfile.mkdtemp()); shutil.copyfile(COOKIES, d / "c.txt"); ck = ["--cookies", str(d / "c.txt")]
-    try: return run_tree([sys.executable, "-m", "yt_dlp", "--js-runtimes", "node", *ck, *map(str, args)], timeout)
+    """yt-dlp with the right login. Instagram and Reddit addresses: their file in credentials/, or else (on this PC) the Chrome login. Other addresses: credentials/cookies.txt when cookies=True.
+    Each run gets its own copy of a file, because yt-dlp rewrites it and several can run at once."""
+    s = next(filter(None, map(site, args)), None); own = LOGINS.get(s); f = own or (COOKIES if cookies else None); d = None; ck = []; chrome = False
+    cmd = [sys.executable, "-m", "yt_dlp", "--js-runtimes", "node"]
+    if f and saved(f): d = Path(tempfile.mkdtemp()); shutil.copyfile(f, d / "c.txt"); ck = ["--cookies", str(d / "c.txt")]
+    elif own and not os.environ.get("GITHUB_ACTIONS"): chrome = True; ck = ["--cookies-from-browser", "chrome"]
+    elif s == "instagram.com": why = f"Instagram skipped: no login. Add credentials/{own.name}."; warn(why); return 1, "", why
+    try:
+        code, out, err = run_tree([*cmd, *ck, *map(str, args)], timeout)
+        if chrome and code != 0 and NO_CHROME.search(err):
+            warn(f"the Chrome login could not be read for {s} (close Chrome, or add credentials/{own.name})" + (": skipped" if s == "instagram.com" else ": asking without a login"))
+            if s != "instagram.com": return run_tree([*cmd, *map(str, args)], timeout)
+        return code, out, err
     finally:
         if d: shutil.rmtree(d, ignore_errors=True)

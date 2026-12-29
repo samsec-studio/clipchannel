@@ -35,7 +35,7 @@ Only `segments` and a source are required.
 
 | Setting | What it does |
 |---|---|
-| `focus` | `auto` follows whoever is talking; `left`, `right`, `fit` (whole picture) or a number 0-1 |
+| `focus` | `auto` follows whoever is talking; `left`, `right`, `fit` (middle of the picture; the frame is always filled) or a number 0-1 |
 | `transition` | `zoom`, `whip`, `vblur`, `flash`, `glitch`, `cut` |
 | `climax_time` | the music's bass drop lands here, with a riser 0.8 s before, bass on it and a shake |
 | `hook_cold_open` | shows the climax first, ends in a black, white and red freeze frame |
@@ -76,13 +76,17 @@ Cuts, punches, shakes and flashes move to the nearest beat when one is within 0.
 ## Presets, story rules and checks
 - `"preset"`: `streamer_hype`, `football_aura` or `cinematic_drama` (pace, shake, music level, colour). `--style NAME` on the command line does the same.
 - Story gate (`"gate"`): `strict` (default) rebuilds or refuses a story that is not setup 3-4 s, punchline 3-5 s, reaction 1-1.5 s, or that cuts a sentence. Clips over 15 s only get their starts and ends checked. `edges` checks only those, `warn` never stops, `off` for silent scenes.
-- `"exposures": [t]` a 0.12 s white burst, `"mute": true` silences a segment, `"smooth": true` smooths slow motion.
+- `"exposures": [t]` a 0.12 s white burst, `"mute": true` silences a segment, `"smooth": true` smooths slow motion, only in `cinematic_drama` and only on a still close-up.
+- `"hud"`: `auto` (default) finds stream boxes such as a weather or counter box, keeps the crop clear of them and zooms to 111%; `true` forces the zoom, `false` turns it off.
 
 ## wasted_meme
 ```json
-{"style": "wasted_meme", "caption": "me celebrating before checking if it actually worked 💀😭",
+{"style": "wasted_meme", "caption": "bro celebrated first and asked if it counted after 💀",
  "source": "temp/slices/x.mp4", "offset": 7154,
  "segments": [{"start": 7159.1, "end": 7164.6}, {"start": 7166.0, "end": 7169.2}],
- "punch": 7168.3, "sfx": [{"t": 7168.75, "sound": "vine_boom"}], "out": "output/meme.mp4"}
+ "punch": 7168.3, "sfx": [{"t": 7168.55, "sound": "vine_boom"}], "out": "output/meme.mp4"}
 ```
-8-18 seconds. Caption: at most 12 words, 2 lines, 2 emojis, casual lower case, no robot words (`caption_linter.py`).
+8-18 seconds, 1080p source or better. A white bar only as tall as the caption, a hairline, then the clip with a 110% crop on the speaker and one 1.08x punch at `"punch"`.
+Caption: 8-11 words, all lowercase, at most one emoji and only at the end, no filler (`caption_linter.py`).
+Quiet before the action (up to 0.4 s) and the tail of the shot before are trimmed, and the clip ends 0.3 s after the punch; `"auto_trim": false` keeps your times.
+`"force_subtitles": true` adds word captions for talk-heavy clips. `"keep_whole": true` shows another person's post uncropped, so their mark stays.

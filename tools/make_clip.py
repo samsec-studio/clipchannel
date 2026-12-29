@@ -6,6 +6,8 @@ from pathlib import Path
 import cv2, numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import caps, look, mixer, story_gate, style
+import hud as overlays
+import branding, cover_maker, promo
 from common import FONTS, encoder
 from caps import key
 from look import W, H
@@ -31,6 +33,13 @@ def frames(src, start, n, fps, w, h, pre="", post="", speed=1.0, smooth=False):
         if last is None: break
         yield last
     p.stdout.close(); p.wait()
+
+def steady_closeup(src, st, dur):
+    """Invented in-between pictures (minterpolate) are clean only on a still shot of a near face; on a pan they smear."""
+    b = run(["ffmpeg", "-v", "error", "-ss", f"{max(0, st):.3f}", "-t", f"{dur:.3f}", "-i", str(src), "-an", "-vf", "fps=8,scale=480:270", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]); n = len(b) // (480 * 270 * 3)
+    if n < 2: return False
+    F = np.frombuffer(b[:n * 480 * 270 * 3], np.uint8).reshape(n, 270, 480, 3); move = max(np.abs(F[i].astype(np.int16) - F[i - 1]).mean() for i in range(1, n))
+    return move < 9 and max((q[2] for q in look.faces(F[n // 2])), default=0) / 1080 >= .1
 
 def lift(src, st, dur):
     """Dark footage gets brighter before the colour look, normal footage stays as it is."""
@@ -71,8 +80,11 @@ def main():
     preset = style.load(p.get("preset")); R = {**(preset["render"] if preset else {}), **p.get("tune", {}).get("render", {})}; hyped = p.get("style") == "hype" or bool(preset)
 
     # ---- pieces: every stretch of source footage, in order
+    talky = p.get("preset") == "streamer_hype"                             # this style always has kinetic captions
     def src_of(s):
-        f = path(s.get("source") or p["source"]); info.setdefault(f, (probe(f), transcript(f))); return f, s.get("offset", p.get("offset", 0) if not s.get("source") else 0)
+        f = path(s.get("source") or p["source"])
+        if talky and not (ROOT / f"work/{f.stem}.json").exists(): subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
+        info.setdefault(f, (probe(f), transcript(f))); return f, s.get("offset", p.get("offset", 0) if not s.get("source") else 0)
     P = []; sf = info; first = src_of(p["segments"][0])[0]; fps = info[first][0][2]; fps = fps if fps <= p.get("fps", 60) + .5 else fps / 2; frames_of = lambda q: max(1, int(round((q["b"] - q["a"]) / q["speed"] * fps)))
     def piece(kind, seg, s, x, y, speed=1.0, trans=None): f, o = src_of(s); P.append({"kind": kind, "seg": seg, "src": f, "offset": o, "a": x, "b": y, "speed": speed, "trans": trans, "focus": s.get("focus", "auto"), "tension": s.get("tension", p.get("tension", .5)), "fps": fps, "mute": s.get("mute", False), "smooth": s.get("smooth", False)})
     for s in p["segments"]: src_of(s)
@@ -168,7 +180,8 @@ def main():
     ranks = [(next(q["at"] for q in P if q["seg"] == i), r, l) for i, r, l in p.get("ranks", [])]; board = look.RankList(ranks) if ranks else None; header = look.Header(p["header"]) if p.get("header") else None; hud = look.Hud(header, board) if board or header else None; banner = p.get("banner")
     if banner and EMO.search(banner): stickers.append(look.Sticker({"emoji": EMO.search(banner)[0].replace("\u200d", "")[:2], "dur": 2.2, "x": .5, "y": .172, "size": 100}, 0)); banner = EMO.sub("", banner).strip()
 
-    badge = None
+    badge = None; kind = p.get("niche") or p.get("preset") or ("top5" if p.get("ranks") else None)
+    if "cta_text" not in p and kind: p["cta_text"] = promo.badge(kind)      # the app that goes with this kind of clip; a plan's own text wins
     if p.get("cta_text"):                                                  # last 3 seconds, and never before the climax has landed
         x = max(0, total - 3, min(co + .4, total - 1.5) if co is not None else 0); badge = look.Badge(p["cta_text"], x, total + 1, p.get("cta_y", 1190))
 
@@ -186,38 +199,41 @@ def main():
     for q in P: q["n"] = min(q["n"], int(round((total - q["at"]) * fps)))
     drop = to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, tuple(R.get("music_db", (-26, -16)))); loud = mixer.finish(sound, work / f"{name}.wav")
     behind = [look.BehindText(p["hook"], freeze["at"] + freeze["n"] / fps if freeze else 0, 2.6)] if p.get("text_behind_subject") and p.get("hook") else []; h0 = freeze["at"] + freeze["n"] / fps if freeze else 0
-    caps.write(work / f"{name}.ass", words if p.get("captions", True) else [], total, colors, hype, labels, None if behind else p.get("hook"), (h0, min(total, h0 + 2.6)), p.get("page"), hyped, p.get("caption_y", 1382), banner)
+    caps.write(work / f"{name}.ass", words if talky or p.get("captions", True) else [], total, colors, hype, labels, None if behind else p.get("hook"), (h0, min(total, h0 + 2.6)), p.get("page"), hyped, p.get("caption_y", 1382), banner)
     print(f"{total:.1f}s, {len(P)} pieces, sound {loud:.1f} LUFS" + (f", {music[0].name} at {music[1]['bpm']} BPM, {snaps} cuts and events moved onto beats, climax {co and round(co, 2)}" if music else "") + (f", music silent {cutout[0]:.2f}-{cutout[1]:.2f}" if cutout else ""), flush=True)
 
     # ---- picture
+    mark = None if p.get("page") else branding.mark(); mark_y = branding.load()["y"] * H; peak = co if co is not None and co < total else .6 * total; peak_img = None
+    clip_title = p.get("title") or cover_maker.title("ranking" if p.get("ranks") else "clip", " ".join(w["w"] for w in words), sum(map(ord, name)))
     out = path(p.get("out", f"output/{name}.mp4")); out.parent.mkdir(exist_ok=True); vig = look.Vignette() if p.get("vignette", hyped) else None; speech = np.zeros(int(total * fps) + 2, bool); t1 = time.time(); shot = None
     for w in words: speech[int(w["s"] * fps):int(w["e"] * fps) + 3] = True
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.5f}", "-i", "-", "-i", f"{name}.wav", "-vf", f"ass={name}.ass:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}", *encoder(), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, cwd=work)
     import speaker
     grade = p.get("tune", {}).get("grade", preset["grade"] if preset else {}); table = None
-    if preset and preset["targets"] and "grade" not in p.get("tune", {}):  # measured targets: work out the colour changes on frames of this footage
-        shots = [f for q in P[::max(1, len(P) // 6)] for f in style.grab(q["src"], [(q["a"] + q["b"]) / 2 - q["offset"]], vf=f"crop=ih*9/16:ih,{look.lut()}")]; grade = style.solve(shots, preset["targets"]) if shots else {}
     if hyped: table = f"lut3d={style.lut(grade)}" if grade else look.lut()
     for k, q in enumerate(P):
-        sw, sh, _ = info[q["src"]][0]; dh = min(sh, 1080) // 2 * 2; dw = int(round(sw * dh / sh / 2) * 2); st = q["a"] - q["offset"]; nxt = P[k + 1] if k + 1 < len(P) else None; f0 = int(round(q["at"] * fps))
+        safe = 0; sw, sh, _ = info[q["src"]][0]; dh = min(sh, 1080) // 2 * 2; dw = int(round(sw * dh / sh / 2) * 2); st = q["a"] - q["offset"]; nxt = P[k + 1] if k + 1 < len(P) else None; f0 = int(round(q["at"] * fps))
         if q["kind"] == "freeze": base = look.frozen(shot); src = (base for _ in range(q["n"])); cx = None
         else:
             ah = int(960 * sh / sw / 2) * 2; half = 2 if fps > 31 else 1; m = -(-q["n"] // half); cx = speaker.crop_path(frames(q["src"], st, m, fps / half, 960, ah, speed=q["speed"]), m, fps / half, 960, ah, q["focus"], speech[f0:f0 + q["n"]][::half]); cx = [cx[min(m - 1, i // half)] for i in range(q["n"])]
             for i in range(1, q["n"] - 1, 2):                              # 60 fps: the camera path is made at 30, fill in between
                 if half == 2 and None not in (cx[i - 1], cx[i + 1]) and abs(cx[i + 1] - cx[i - 1]) < .03: cx[i] = (cx[i - 1] + cx[i + 1]) / 2
             if p.get("ranks"): cx = [c if c is None else c - p.get("face_bias", .12) * min(sw, sh * 9 / 16) / sw for c in cx]       # faces a little to the right, clear of the leaderboard
+            found = overlays.boxes(q["src"]) if p.get("hud", "auto") == "auto" else (); safe = overlays.SAFE_ZOOM if found or p.get("hud") is True else 0      # stream boxes near the edges: stay clear and zoom in a little
+            if found: cx = [c if c is None else overlays.keep_clear(c, found, min(sw, sh * 9 / 16) / sw) for c in cx]
             cut = ""; x0, ww = 0, sw
             if None not in cx:                                             # take only the part of the picture the camera path needs, enlarged once with Lanczos
                 cw = min(sw, sh * 9 / 16); x0 = int(max(0, min(np.clip(c * sw - cw / 2, 0, sw - cw) for c in cx))) // 2 * 2; ww = min(sw - x0, int(max(np.clip(c * sw - cw / 2, 0, sw - cw) for c in cx) + cw + 3 - x0) // 2 * 2); cut = f"crop={ww}:{sh // 2 * 2}:{x0}:0"; dh = H; dw = int(round(ww * H / sh / 2) * 2); cx = [(np.clip(c * sw - cw / 2, 0, sw - cw) + cw / 2 - x0) / ww for c in cx]
-            sharp = p.get("sharpen", True); src = frames(q["src"], st, q["n"], fps, dw, dh, ",".join(x for x in (cut, DENOISE if sharp else "") if x) or "null", ",".join(x for x in (SHARP if sharp else "", lift(q["src"], st, q["b"] - q["a"]) if hyped else "", table or "") if x), q["speed"], q["smooth"] and info[q["src"]][0][2] * q["speed"] < fps * .95)
+            sharp = p.get("sharpen", True); src = frames(q["src"], st, q["n"], fps, dw, dh, ",".join(x for x in (cut, DENOISE if sharp else "") if x) or "null", ",".join(x for x in (SHARP if sharp else "", lift(q["src"], st, q["b"] - q["a"]) if hyped else "", table or "") if x), q["speed"], p.get("preset") == "cinematic_drama" and q["smooth"] and q["speed"] < 1 and info[q["src"]][0][2] * q["speed"] < fps * .95 and steady_closeup(q["src"], st, q["b"] - q["a"]))
         for i, fr in enumerate(src):
-            t = q["at"] + i / fps; mx, my = look.drift(t); qx, qy = look.shake(t, shakes, fps); z = 1.035 + (.03 if hyped else .02) * i / max(1, q["n"])
+            t = q["at"] + i / fps; mx, my = look.drift(t); qx, qy = look.shake(t, shakes, fps); z = safe + .01 * i / max(1, q["n"]) if safe else 1.035 + (.03 if hyped else .02) * i / max(1, q["n"])
             for x in punch:
                 d = t - x
                 if 0 <= d < 2.2: z += R.get("step", .13) * min(1, d / .1) * (1 if d < 1.9 else (2.2 - d) / .3)
             if sum(x <= t for x in jumps) % 2: z += .55 * R.get("step", .13)
             img = look.warp(fr, 1.04 + .05 * i / q["n"], mx, my) if cx is None else look.reframe(fr, cx[min(i, len(cx) - 1)], z, mx + qx, my + qy)
             if cx is not None: shot = img
+            if peak_img is None and t >= peak: peak_img = img.copy()              # clean picture for the cover
             if q["trans"]: img = look.transition(img, q["trans"], t - q["at"])
             if nxt and nxt["trans"]: img = look.transition(img, nxt["trans"], t - nxt["at"])
             if vig:
@@ -229,10 +245,11 @@ def main():
             img = look.flash(img, t, flashes, .46 if p.get("ranks") else .84)
             for x in exposures:                                             # short white burst, like an over-exposed frame
                 if 0 <= t - x < .12: k = .75 * (1 - (t - x) / .12); img = cv2.addWeighted(img, 1 - k, np.full_like(img, 255), k, 0)
-            if hud or badge and t >= badge.at or any(s.at <= t < s.end for s in stickers): img = img.copy()
+            if mark is not None or hud or badge and t >= badge.at or any(s.at <= t < s.end for s in stickers): img = img.copy()
             if hud: hud.draw(img, t)
             for s in stickers: s.draw(img, t)
             if badge: badge.draw(img, t)
+            if mark is not None: look.paste(img, mark, W / 2, mark_y)
             enc.stdin.write(np.ascontiguousarray(img).tobytes())
     enc.stdin.close()
     if enc.wait(): sys.exit("ffmpeg failed")
@@ -241,12 +258,13 @@ def main():
     if header: ui.append({"name": "header", "from": 0, "to": total, "box": [(header.x + 26) / W, (header.y - 55) / H, (header.x + header.g.im.shape[1] - 26) / W, (header.y + 55) / H]})
     if board: ui.append({"name": "leaderboard", "from": 0, "to": total, "box": [0, board.TOP / H, (board.X + board.h + board.GAP + max(g.im.shape[1] for g in board.pill.values()) - 48) / W, board.END / H]})
     if badge: ui.append({"name": "badge", "from": badge.at, "to": total, "box": [.5 - badge.im.shape[1] / W / 2, (badge.y - 60) / H, .5 + badge.im.shape[1] / W / 2, (badge.y + 60) / H]})
+    if mark is not None: ui.append({"name": "watermark", "from": 0, "to": total, "box": [.5 - mark.shape[1] / W / 2, (mark_y - 24) / H, .5 + mark.shape[1] / W / 2, (mark_y + 24) / H]})
     cut_words = []
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(info[q["src"]][0][1] for q in P), "preset": p.get("preset")}, ensure_ascii=False), encoding="utf-8")
-    (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(info[q["src"]][0][1] for q in P), "preset": p.get("preset"), "peak": round(peak, 2), "title": clip_title}, ensure_ascii=False), encoding="utf-8")
+    print(f"title: {clip_title}\ncover: {cover_maker.make(out, clip_title, clean=peak_img)}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")
     if not a.no_qa and not a.seconds:
         import qa_check; qa_check.check(out)
 

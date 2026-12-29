@@ -1,5 +1,5 @@
 """Quality check for a finished video. make_clip.py runs it after every render.
-   python qa_check.py output/clip.mp4 [more.mp4]     prints a scorecard; the result is also saved in state/qa/
+   python qa_check.py [output/clip.mp4 ...]     no name = every finished video in output/; prints a scorecard; the result is also saved in state/qa/
 FAIL = do not post. warn = look at it yourself. Videos made by this editor have extra data in work/<name>.qa.json (captions, badge, story times); without it those checks are skipped."""
 import argparse, json, re, subprocess, sys, time
 from concurrent.futures import ThreadPoolExecutor
@@ -62,6 +62,7 @@ def check(f, quiet=False):
         X0, Y0, X1, Y1 = min(o[1] for o in boxes), min(o[2] for o in boxes), max(o[3] for o in boxes), max(o[4] for o in boxes); out = [o for o in boxes if o[1] < SAFE[0] - .002 or o[3] > SAFE[1] + .002 or o[2] < SAFE[2] or o[4] > SAFE[3]]
         add("captions in the safe area", f"x {100 * X0:.0f}-{100 * X1:.0f}%, y {100 * Y0:.0f}-{100 * Y1:.0f}%" + (f", {len(out)} moments outside, first {out[0][0]:.1f}s" if out else ""), not out, "x 8-92%, y 15-82%")
         hit = [(o[0], u["name"]) for o in boxes for u in q.get("ui", []) if u["from"] <= o[0] < u["to"] and o[1] < u["box"][2] and o[3] > u["box"][0] and o[2] < u["box"][3] and o[4] > u["box"][1]]; add("captions over other graphics", f"{len(hit)} moments" + (f", first {hit[0][0]:.1f}s ({hit[0][1]})" if hit else ""), not hit, "0")
+    if q.get("preset") == "streamer_hype" or q.get("subtitles"): add("kinetic captions", f"{len(boxes or [])} frames with words", bool(boxes), "present")
     if q.get("story"):
         for s in q["story"]:
             p = s.get("phases")
@@ -78,4 +79,5 @@ def card(o):
     for r in o["checks"]: print(f"  {r['result']:<5} {r['check'][:38]:<39} {str(r['value']):<46} target {r['target']}")
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8"); ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("video", nargs="+"); a = ap.parse_args(); sys.exit(0 if all([check(f)["passed"] for f in a.video]) else 1)
+    sys.stdout.reconfigure(encoding="utf-8"); ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("video", nargs="*"); a = ap.parse_args(); V = a.video or sorted(f for f in (ROOT / "output").rglob("*.mp4") if not f.stem.endswith(("_preview", "_360p"))); R = [check(f) for f in V]
+    print(f"\n{sum(r['passed'] for r in R)} of {len(R)} videos passed"); sys.exit(0 if all(r["passed"] for r in R) else 1)

@@ -1,0 +1,27 @@
+"""Finds the stream's own on-screen boxes (weather, counters) near the edges, so the crop can stay clear of them.
+An overlay keeps its edges in the same place while the camera moves. If the camera is still, everything stays put and nothing can be told."""
+import json, subprocess
+from functools import lru_cache
+import cv2, numpy as np
+
+SAFE_ZOOM = 1.11
+
+@lru_cache(maxsize=None)
+def boxes(src, n=24):
+    """[(x0, y0, x1, y1)] in 0..1 of the source picture."""
+    dur = float(json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(src)], capture_output=True, check=True).stdout)["format"]["duration"])
+    w, h = 640, 360; b = subprocess.run(["ffmpeg", "-v", "error", "-i", str(src), "-an", "-vf", f"fps={n / max(dur, 1):.4f},scale={w}:{h},format=gray", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
+    F = np.frombuffer(b[:len(b) // (w * h) * w * h], np.uint8).reshape(-1, h, w)
+    if len(F) < 8: return ()
+    keep = np.mean([cv2.dilate(cv2.Canny(g, 80, 160), np.ones((3, 3))) > 0 for g in F], axis=0) >= .75
+    if keep[h // 4:3 * h // 4, w // 4:3 * w // 4].mean() > .02: return ()          # still camera
+    border = np.zeros((h, w), bool); border[:, :int(.2 * w)] = border[:, int(.8 * w):] = border[:int(.12 * h)] = border[int(.88 * h):] = True
+    m = cv2.morphologyEx((keep & border).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((5, 11)))
+    _, _, stats, _ = cv2.connectedComponentsWithStats(m)
+    return tuple((x / w, y / h, (x + bw) / w, (y + bh) / h) for x, y, bw, bh, area in stats[1:] if area >= .0012 * w * h and .03 * w <= bw <= .3 * w and bh <= .15 * h and (x < .1 * w or x + bw > .9 * w))     # stream boxes sit against a side
+
+def keep_clear(cx, found, cw):
+    """Crop centre moved so a crop of width cw (share of the source width) does not reach a box on the left or right."""
+    lo = max([x1 for x0, _, x1, _ in found if x0 < .2] or [0.0]); hi = min([x0 for x0, _, x1, _ in found if x1 > .8] or [1.0])
+    if hi - lo < cw: return cx
+    return min(max(cx, lo + cw / 2), hi - cw / 2)

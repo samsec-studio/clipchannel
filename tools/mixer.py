@@ -84,7 +84,9 @@ def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, mu
     return out, log
 
 def finish(x, wav):
-    """Static gain plus a peak limiter, repeated until the whole clip measures -14 LUFS."""
+    """Loop fade, static gain plus a peak limiter, repeated until the whole clip measures -14 LUFS."""
+    import branding
+    x = branding.fade(x, SR)
     g = db(np.clip(-14 - lufs(x), -20, 20))
     for _ in range(4):
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-af", "alimiter=limit=0.75:attack=4:release=60:level=false", "-c:a", "pcm_s16le", str(wav)], input=(x * g).astype(np.float32).tobytes(), check=True)

@@ -14,9 +14,16 @@ def lip_gap(f, b):
     if not q.face_landmarks: return None
     p = q.face_landmarks[0]; d = lambda i, j: np.hypot(p[i].x - p[j].x, p[i].y - p[j].y); return float(d(13, 14) / max(1e-6, d(10, 152)))
 
+def sideways(det, small):
+    """Faces lying on their side (someone on the floor): look again with the picture turned. Boxes come back in the upright picture."""
+    H_, W_ = small.shape[:2]; out = []; det.setInputSize((H_, W_))
+    for turn, back in ((cv2.ROTATE_90_CLOCKWISE, lambda x, y, w, h: (y, H_ - x - w, h, w)), (cv2.ROTATE_90_COUNTERCLOCKWISE, lambda x, y, w, h: (W_ - y - h, x, h, w))):
+        _, b = det.detect(cv2.rotate(small, turn)); out += [np.float32(back(*q[:4])) for q in (b if b is not None else [])]
+    det.setInputSize((W_, H_)); return out
+
 def crop_path(it, n, fps, w, h, focus="auto", talking=None):
-    """Crop centre (0..1) per frame, or None where the whole picture should be shown."""
-    if focus == "fit": return [None] * n
+    """Crop centre (0..1) per frame. The crop always fills the frame: with nobody found, it stays in the middle."""
+    if focus == "fit": return [.5] * n
     if isinstance(focus, (int, float)): return [float(focus)] * n
     dh = int(480 * h / w) // 2 * 2; det = cv2.FaceDetectorYN.create(str(ROOT / "tools/models/yunet.onnx"), "", (480, dh), .6); k = w / 480
     step = max(1, round(fps / 8)); cuts, seen, prev = [0], [], None
@@ -25,7 +32,7 @@ def crop_path(it, n, fps, w, h, focus="auto", talking=None):
         cut = prev is not None and np.abs(g - prev).mean() > 24 and i - cuts[-1] > fps * .3; prev = g
         if cut: cuts.append(i)
         if i % step and not cut: continue
-        _, b = det.detect(cv2.resize(f, (480, dh))); b = sorted([q[:4] * k for q in (b if b is not None else []) if q[2] > 14], key=lambda q: -q[2])[:4]
+        small = cv2.resize(f, (480, dh)); _, b = det.detect(small); b = [q[:4] for q in (b if b is not None else []) if q[2] > 14] or [q for q in sideways(det, small) if q[2] > 14]; b = sorted([q * k for q in b], key=lambda q: -q[2])[:4]
         b = [q for q in b if q[2] > .35 * b[0][2]]                                  # ignore small faces far behind
         seen.append((i, [((q[0] + q[2] / 2) / w, q[2] / w, lip_gap(f, q) if len(b) > 1 and focus == "auto" else None) for q in b]))
     view = min(1, h * 9 / 16 / w); out = []
@@ -38,7 +45,7 @@ def crop_path(it, n, fps, w, h, focus="auto", talking=None):
                 if m is not None and abs(tracks[m][-1][1] - x) < .1: tracks[m].append((j, x, s, l)); free.remove(m)
                 else: tracks.append([(j, x, s, l)])
         tracks = [t for t in tracks if len(t) >= max(1, .2 * len(S))]
-        if not tracks or sum(bool(fs) for _, fs in S) < max(1, .25 * len(S)): out += [None] * (b - a); continue
+        if not tracks or sum(bool(fs) for _, fs in S) < max(1, .25 * len(S)): out += [.5] * (b - a); continue
         m = len(S); X = np.array([np.interp(np.arange(m), [q[0] for q in t], [q[1] for q in t]) for t in tracks]); Z = np.array([np.mean([q[2] for q in t]) for t in tracks]); A = np.zeros((len(tracks), m))
         for r, t in enumerate(tracks):
             p = [(q[0], q[3]) for q in t if q[3] is not None]

@@ -25,13 +25,8 @@ def warp(img, s=1.0, dx=0.0, dy=0.0):
 
 def reframe(f, cx, z=1.0, dx=0.0, dy=0.0):
     """Crop to 9:16 around cx, zoom and move, all in one resampling step."""
-    h, w = f.shape[:2]; cw = min(w, h * 9 / 16)
-    if cx is not None or w / h < .6:
-        x = np.clip((.5 if cx is None else cx) * w - cw / 2, 0, w - cw); a, b = W / cw * z, H / h * z
-        return cv2.warpAffine(f, np.float32([[a, 0, -x * a + W / 2 * (1 - z) + dx], [0, b, H * .42 * (1 - z) + dy]]), (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
-    bg = cv2.resize(cv2.GaussianBlur(cv2.resize(f[:, int(w / 2 - cw / 2):int(w / 2 + cw / 2)], (108, 192)), (0, 0), 6), (W, H)) // 2
-    fw = min(w, int(w / 1.25)); part = f[:, (w - fw) // 2:(w - fw) // 2 + fw]; fh = min(H, int(W * h / fw)); y = max(0, (H - fh) // 2 - 60)
-    bg[y:y + fh] = cv2.resize(part, (W, fh), interpolation=cv2.INTER_AREA); return warp(bg, z, dx, dy)
+    h, w = f.shape[:2]; cw = min(w, h * 9 / 16); x = np.clip((.5 if cx is None else cx) * w - cw / 2, 0, w - cw); k = max(W / cw, H / h) * z     # always edge to edge, never bars
+    return cv2.warpAffine(f, np.float32([[k, 0, W / 2 - (x + cw / 2) * k + dx], [0, k, H * .42 - .42 * h * k + dy]]), (W, H), flags=cv2.INTER_CUBIC, borderMode=cv2.BORDER_REFLECT)
 
 def drift(t):
     """Handheld feel: always moving, never more than 4 px."""
@@ -159,25 +154,25 @@ METAL = {1: [(255, 246, 190), (255, 215, 0), (190, 134, 11), (255, 226, 92)], 2:
 
 class Glass:
     """A picture with see-through parts, drawn over a blurred, darkened piece of the video (frosted glass)."""
-    def __init__(s, im, pill, k=2, tint=(12, 12, 16), strength=.78):
+    def __init__(s, im, pill, k=2, tint=(12, 12, 16), strength=.78, frost=1.0):
         """im: RGBA at k times size. pill: L mask of the glass, same size."""
         from PIL import Image
-        z = (im.width // k, im.height // k); s.im = bgra(im.resize(z, Image.LANCZOS)); s.m = np.array(pill.resize(z, Image.LANCZOS)).astype(np.float32) / 255; s.tint = np.float32(tint[::-1]); s.a = strength
+        z = (im.width // k, im.height // k); s.im = bgra(im.resize(z, Image.LANCZOS)); s.m = np.array(pill.resize(z, Image.LANCZOS)).astype(np.float32) / 255; s.tint = np.float32(tint[::-1]); s.a = strength; s.frost = frost      # frost: how much of what shows through is blurred
     def draw(s, img, x, y, f=1.0, alpha=1.0):
         """x, y: left edge and middle. img can also be a Still, which remembers the drawing instead."""
         if isinstance(img, Still): return img.add(s, x, y, f, alpha)
         e, m = (s.im, s.m) if abs(f - 1) < .004 else (scaled(s.im, f), cv2.resize(s.m, (max(2, int(s.m.shape[1] * f)), max(2, int(s.m.shape[0] * f))))); h, w = m.shape; h, w = min(h, e.shape[0]), min(w, e.shape[1]); x, y = int(round(x)), int(round(y - h / 2)); a, c = max(0, y), max(0, x); b, d = min(H, y + h), min(W, x + w)
         if a >= b or c >= d: return
         r = img[a:b, c:d]; e = e[a - y:b - y, c - x:d - x]; m = m[a - y:b - y, c - x:d - x, None] * alpha; rh, rw = r.shape[:2]; soft = cv2.resize(cv2.GaussianBlur(cv2.resize(r, (max(4, rw // 10), max(4, rh // 10)), interpolation=cv2.INTER_AREA), (0, 0), 1.6), (rw, rh)).astype(np.float32)
-        q = r * (1 - m) + (soft * (1 - s.a) + s.tint * s.a) * m; o = e[:, :, 3:].astype(np.float32) * (alpha / 255); img[a:b, c:d] = np.clip(q * (1 - o) + e[:, :, :3] * o, 0, 255).astype(np.uint8)
+        q = r * (1 - m) + ((r * (1 - s.frost) + soft * s.frost) * (1 - s.a) + s.tint * s.a) * m; o = e[:, :, 3:].astype(np.float32) * (alpha / 255); img[a:b, c:d] = np.clip(q * (1 - o) + e[:, :, :3] * o, 0, 255).astype(np.uint8)
 
 def _pill(w, h, k, pad, border, glow=0, tint=None):
     """Transparent picture with a soft shadow and border, plus the mask of the glass. border: one colour or 'hot'."""
     from PIL import Image, ImageDraw, ImageFilter, ImageChops
     W2, H2 = (w + 2 * pad) * k, (h + 2 * pad) * k; box = (pad * k, pad * k, (pad + w) * k - 1, (pad + h) * k - 1); r = h * k // 2; im = Image.new("RGBA", (W2, H2)); mask = Image.new("L", (W2, H2)); ImageDraw.Draw(mask).rounded_rectangle(box, r, fill=255); hole = ImageChops.invert(mask)
-    sh = Image.new("L", (W2, H2)); ImageDraw.Draw(sh).rounded_rectangle((box[0], box[1] + 5 * k, box[2], box[3] + 5 * k), r, fill=150); sh = ImageChops.multiply(sh.filter(ImageFilter.GaussianBlur(7 * k)), hole); im.paste((0, 0, 0, 255), (0, 0), sh); hot = _grad(W2, H2, HOT, False)
+    sh = Image.new("L", (W2, H2)); ImageDraw.Draw(sh).rounded_rectangle((box[0], box[1] + 5 * k, box[2], box[3] + 5 * k), r, fill=80); sh = ImageChops.multiply(sh.filter(ImageFilter.GaussianBlur(7 * k)), hole); im.paste((0, 0, 0, 255), (0, 0), sh); hot = _grad(W2, H2, HOT, False)
     if glow: g = Image.new("L", (W2, H2)); ImageDraw.Draw(g).rounded_rectangle(box, r, fill=255); g = ImageChops.multiply(g.filter(ImageFilter.GaussianBlur(glow * k)), hole); lay = hot.copy(); lay.putalpha(g.point(lambda v: min(255, int(v * 1.5)))); im = Image.alpha_composite(im, lay)
-    t = int((4.5 if border == "hot" else 1.5) * k); line = Image.new("L", (W2, H2)); ImageDraw.Draw(line).rounded_rectangle(box, r, outline=255, width=t); lay = hot.copy() if border == "hot" else Image.new("RGBA", (W2, H2), border[:3] + (255,)); lay.putalpha(line.point(lambda v: int(v * (1 if border == "hot" else border[3] / 255)))); return Image.alpha_composite(im, lay), mask
+    t = int((2.5 if border == "hot" else 1) * k); line = Image.new("L", (W2, H2)); ImageDraw.Draw(line).rounded_rectangle(box, r, outline=255, width=t); lay = hot.copy() if border == "hot" else Image.new("RGBA", (W2, H2), border[:3] + (255,)); lay.putalpha(line.point(lambda v: int(v * (1 if border == "hot" else border[3] / 255)))); return Image.alpha_composite(im, lay), mask
 
 def _shadow_text(im, xy, text, font, fill, anchor, k, depth=3):
     from PIL import Image, ImageDraw, ImageFilter
@@ -192,9 +187,9 @@ class Header:
     def __init__(s, text, y=.06):
         k = 2; m = EMO.search(text); icon = m[0].replace("\u200d", "").replace("\ufe0f", "")[:1] if m else ""; text = EMO.sub("", text).strip().upper(); size = 62; ew = 84 if icon else 0
         while size > 30 and _font(size).getlength(text) + ew > 880: size -= 2
-        tw = int(_font(size).getlength(text)); w, h, pad = tw + ew + 84, int(size * 1.72), 26; im, mask = _pill(w, h, k, pad, "hot", 9); cy = im.height // 2; _shadow_text(im, ((pad + 42) * k, cy), text, _font(size * k), (255, 255, 255, 255), "lm", k, 4)
+        tw = int(_font(size).getlength(text)); w, h, pad = tw + ew + 84, int(size * 1.72), 26; im, mask = _pill(w, h, k, pad, "hot", 5); cy = im.height // 2; _shadow_text(im, ((pad + 42) * k, cy), text, _font(size * k), (255, 255, 255, 255), "lm", k, 4)
         if icon: e = emoji_image(icon, 62 * k); im.alpha_composite(e, ((pad + 42 + tw + 20) * k, cy - e.height // 2))
-        s.g = Glass(im, mask, k, strength=.84); s.x, s.y = (W - w) / 2 - pad, y * H
+        s.g = Glass(im, mask, k, tint=(15, 15, 20), strength=.40, frost=.35); s.x, s.y = (W - w) / 2 - pad, y * H
     def draw(s, img, t):
         f = 1 + .25 * np.exp(-t * 9) * np.cos(t * 20) if t < .5 else 1; w = s.g.im.shape[1]; s.g.draw(img, s.x - w * (f - 1) / 2, s.y, f)
 
@@ -216,7 +211,8 @@ class RankList:
     def title(s, label, kind):
         k = 2; text = "???" if kind == "hidden" else label; size = 34 if kind == "now" else 30
         while size > 20 and _font(size).getlength(text) > 470: size -= 1
-        w = int(_font(size).getlength(text)) + 48; pad = 24; im, mask = _pill(w, s.h, k, pad, "hot" if kind == "now" else (255, 255, 255, 80), 10 if kind == "now" else 0); _shadow_text(im, ((pad + 24) * k, im.height // 2), text, _font(size * k), (255, 255, 255, 255) if kind != "hidden" else (170, 170, 182, 255), "lm", k); return Glass(im, mask, k, strength=.86 if kind == "now" else .78)
+        w = int(_font(size).getlength(text)) + 48; pad = 24; im, mask = _pill(w, s.h, k, pad, "hot" if kind == "now" else (255, 255, 255, 64), 7 if kind == "now" else 0); _shadow_text(im, ((pad + 24) * k, im.height // 2), text, _font(size * k), (255, 255, 255, 255), "lm", k, 2)
+        return Glass(im, mask, k, tint=(20, 20, 28) if kind == "now" else (15, 15, 20), strength=.45 if kind == "now" else .30, frost=.35)
     def draw(s, img, t):
         now = max((q for q in s.items if q[0] <= t + 1e-6), default=s.items[0]); seen = {q[1] for q in s.items if q[0] < now[0]}
         for _, r, _ in sorted(s.items, key=lambda q: q[1] == now[1]):
@@ -229,7 +225,7 @@ class Still:
     def add(s, g, x, y, f, alpha):
         e, m = (g.im, g.m) if abs(f - 1) < .004 else (scaled(g.im, f), cv2.resize(g.m, (max(2, int(g.m.shape[1] * f)), max(2, int(g.m.shape[0] * f))))); h, w = min(m.shape[0], e.shape[0]), min(m.shape[1], e.shape[1]); x, y = int(round(x)), int(round(y - h / 2)); a, c = max(0, y), max(0, x); b, d = min(s.h, y + h), min(W, x + w)
         if a >= b or c >= d: return
-        e = e[a - y:b - y, c - x:d - x].astype(np.float32); m = m[a - y:b - y, c - x:d - x, None] * alpha; o = e[:, :, 3:] * (alpha / 255); z = (1 - m) * (1 - o); R = np.s_[a:b, c:d]; s.keep[R] *= z; s.mist[R] = s.mist[R] * z + m * (1 - g.a) * (1 - o); s.paint[R] = s.paint[R] * z + g.tint * g.a * m * (1 - o) + e[:, :, :3] * o
+        e = e[a - y:b - y, c - x:d - x].astype(np.float32); m = m[a - y:b - y, c - x:d - x, None] * alpha; o = e[:, :, 3:] * (alpha / 255); z = (1 - m + m * (1 - g.a) * (1 - g.frost)) * (1 - o); R = np.s_[a:b, c:d]; s.keep[R] *= z; s.mist[R] = s.mist[R] * z + m * (1 - g.a) * g.frost * (1 - o); s.paint[R] = s.paint[R] * z + g.tint * g.a * m * (1 - o) + e[:, :, :3] * o
     def done(s): b = lambda q: cv2.merge([np.clip(q * 255, 0, 255).astype(np.uint8)] * 3); s.k, s.f, s.p = b(s.keep), b(s.mist), np.clip(s.paint, 0, 255).astype(np.uint8); return s
     def apply(s, img): r = img[:s.h]; soft = cv2.resize(cv2.GaussianBlur(cv2.resize(r, (W // 10, s.h // 10), interpolation=cv2.INTER_AREA), (0, 0), 1.6), (W, s.h)); img[:s.h] = cv2.add(cv2.add(cv2.multiply(r, s.k, scale=1 / 255), cv2.multiply(soft, s.f, scale=1 / 255)), s.p)
 

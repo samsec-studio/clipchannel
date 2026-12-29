@@ -42,7 +42,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("url", nargs="?"); ap.add_argument("--allow-audio", action="store_true"); ap.add_argument("--comments", type=int, default=300); ap.add_argument("--slices", nargs="+"); ap.add_argument("--preview", action="store_true", help="also save a small 480p copy"); ap.add_argument("--keep", action="store_true", help="keep the downloaded parts")
     a = ap.parse_args(); t0 = time.time()
     if a.url and Path(a.url).is_file():                                    # a video file on this PC: look for silent action and emotion
-        import visual_emotion_miner; visual_emotion_miner.run(a.url); return
+        import visual_emotion_miner; visual_emotion_miner.run(a.url); sys.exit()
     if a.slices:
         import slices; slices.run(a.slices, yt, a.keep, a.preview)
     elif a.url:

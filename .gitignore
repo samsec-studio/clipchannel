@@ -1,6 +1,7 @@
 # logins and secrets: never upload these
 credentials/
 *cookies*.txt
+credentials/*cookies*.txt
 client_secret*.json
 token*.json
 .env

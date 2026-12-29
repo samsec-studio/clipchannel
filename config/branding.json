@@ -1,0 +1,8 @@
+{
+ "_help": "Put your real page name in 'handle'. enabled false = no watermark. y is the height on screen, 0 = top. loop_fade_s is the sound fade at both ends.",
+ "enabled": true,
+ "handle": "@clipchannel",
+ "opacity": 0.28,
+ "y": 0.785,
+ "loop_fade_s": 0.35
+}

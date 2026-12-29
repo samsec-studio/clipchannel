@@ -1,5 +1,5 @@
 """Research: which streamer moments are going viral right now? Reads public numbers only and never downloads a video.
-   python scout_viral.py [--topic "ishowspeed funny moments"] [--limit 30] [--show 10] [--only youtube|tiktok] [--niche football|streamers|mixed|wasted_meme]
+   python scout_viral.py [--topic "ishowspeed funny moments"] [--limit 30] [--show 10] [--only youtube|tiktok] [--niche football|streamers|mixed|wasted_meme|couples_meme]
 Sources are in config/sources.json. Results: temp/viral_pool.json (the best) and temp/viral_all.json (everything, for viral_radar.py).
 YouTube is searched for videos from this week under 4 minutes. Nothing here is reposted: viral_radar.py finds the same moment in the original stream."""
 import argparse, concurrent.futures as cf, json, re, sys, threading, time
@@ -43,7 +43,7 @@ def fits(n, name, r):
     return not n.get("only_with_words") or name in n.get("always_ok", []) or bool(re.search(n["only_with_words"], t, re.I))
 
 def scout(topic=None, limit=30, only=None, show=15, niche="mixed"):
-    c = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8")); t0 = time.time(); lo, hi = c["duration_limits"]["min_seconds"], c["duration_limits"]["max_seconds"]; jobs = []; pool = {}; N = {k: {**v, "_ours": [q["words"] for q in c.get("original_streams", [])]} for k, v in c["niches"].items() if niche == k or niche == "mixed" and k != "wasted_meme"}
+    c = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8")); t0 = time.time(); lo, hi = c["duration_limits"]["min_seconds"], c["duration_limits"]["max_seconds"]; jobs = []; pool = {}; N = {k: {**v, "_ours": [q["words"] for q in c.get("original_streams", [])]} for k, v in c["niches"].items() if niche == k or niche == "mixed" and k not in ("wasted_meme", "couples_meme")}
     if only != "tiktok": jobs += [("youtube", q, "https://www.youtube.com/results?search_query=" + quote_plus(q) + v.get("youtube_filter", WEEK), min(limit, 25), False, k) for k, v in N.items() for q in ([topic + " #shorts"] if topic else v["youtube_queries"])]
     if only != "youtube" and not topic: jobs += [("tiktok", n, f"https://www.tiktok.com/@{n}", limit, c.get("use_chrome_cookies"), k) for k, v in N.items() for n in dict.fromkeys(re.sub(r".*@", "", p).strip("/ ") for p in v["tiktok_profiles"])]
     with cf.ThreadPoolExecutor(6) as ex:
@@ -53,9 +53,9 @@ def scout(topic=None, limit=30, only=None, show=15, niche="mixed"):
         check = sorted((r for r in pool.values() if r["platform"] == "YouTube"), key=lambda q: -q["score"])[:8]               # the list only says "3 days ago": get exact time and likes for the leaders
         for r, (got, _) in zip(check, ex.map(lambda r: ask(["--no-playlist", "https://www.youtube.com/watch?v=" + r["id"]], 45), check)):
             if got and (n := row(got[0], True)): r.update(n)
-    if niche == "wasted_meme" and not topic and only is None:
+    if niche in ("wasted_meme", "couples_meme") and not topic and only is None:
         import reddit_scout
-        for r in reddit_scout.posts(): pool[r["id"]] = r
+        for r in reddit_scout.posts(niche): pool[r["id"]] = {**r, "niche": niche}
     pool = sorted(pool.values(), key=lambda q: -q["score"]); keep = []
     for x in pool:                                                      # the same moment is often posted many times
         w = words(x["title"]); dup = next((k for k, kw in keep if abs(k["duration"] - x["duration"]) <= 1.5 and w and kw and len(w & kw) >= .5 * min(len(w), len(kw))), None)
@@ -71,4 +71,4 @@ def scout(topic=None, limit=30, only=None, show=15, niche="mixed"):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    ap = argparse.ArgumentParser(); ap.add_argument("--topic"); ap.add_argument("--limit", type=int, default=30); ap.add_argument("--show", type=int, default=15); ap.add_argument("--only", choices=["youtube", "tiktok"]); ap.add_argument("--niche", choices=["football", "streamers", "mixed", "wasted_meme"], default="mixed"); a = ap.parse_args(); scout(a.topic, a.limit, a.only, a.show, a.niche)
+    ap = argparse.ArgumentParser(); ap.add_argument("--topic"); ap.add_argument("--limit", type=int, default=30); ap.add_argument("--show", type=int, default=15); ap.add_argument("--only", choices=["youtube", "tiktok"]); ap.add_argument("--niche", choices=["football", "streamers", "mixed", "wasted_meme", "couples_meme"], default="mixed"); a = ap.parse_args(); scout(a.topic, a.limit, a.only, a.show, a.niche)

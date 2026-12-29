@@ -28,8 +28,16 @@ Free, local tools only. No paid services, no AI keys, no heavy packages. Ask bef
 ## Automatic mode
 `auto_ranker.py` does everything alone (`--dry-run` shows the picks first). Its choices come from word scores, so a plan written by hand after reading the transcript is better. Setup: `GITHUB_CLOUD_SETUP.md`. Offers and comments: `config/promo_comments.json`; offers always carry the "#ad" mark. Never print or commit anything from `credentials/`.
 
+## Locked look
+Colour and editing presets in `tools/style.py` are locked (user, 2026-12-29). No trainer, profiler or checker may change them or the colour tables; `role_model_trainer.py` only reports pacing. Change them only when the user asks.
+The frame is always filled edge to edge (no blurred bars). Invented in-between frames (`minterpolate`) are only for still close-ups in `cinematic_drama`.
+
 ## Captions for wasted_meme
-Watch the frames first, then write the caption yourself: three drafts (pov, bro, remix of a real comment), pick the sharpest, check it with `caption_linter.py`. The built-in drafts are only a fallback.
+Deadpan group-chat voice: 8-11 words, all lowercase, one emoji at the end, no filler. No subtitles unless the plan says `"force_subtitles": true`. One punch on the peak; needs a 1080p source.
+Watch the frames first, then write the caption yourself: three drafts, pick the sharpest, check it with `caption_linter.py`. The built-in drafts are only a fallback.
+
+## Apps and branding
+Only Doomroast (streamer_hype, wasted_meme, top5), Lumacue (football_aura, cinematic_drama) and NEARR (couples_meme): `config/promo_comments.json`. Offers keep the "#ad" mark. Watermark and loop fade: `config/branding.json`. Auto-posting stays off until the user says otherwise.
 
 ## Other people's videos
-Reddit, TikTok and YouTube finds are for research. Download one for posting only when the owner said yes (`reddit_scout.py --get URL --permission "..."`). Reddit refuses programs without its app login: do not disguise requests as a browser.
+Reddit, TikTok and YouTube finds are for research. Download one for posting only when the owner said yes (`reddit_scout.py --get URL --permission "..."`). Reddit refuses anonymous programs: use its app login or the user's own cookies (`credentials/reddit_cookies.txt`, else Chrome), and keep the program's honest User-Agent; do not disguise requests as a browser. Instagram and Reddit logins are picked by `ytdlp()` in `tools/common.py`.

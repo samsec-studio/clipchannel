@@ -115,7 +115,7 @@ def comments():
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True); ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = ap.add_subparsers(dest="do", required=True); s.add_parser("login"); s.add_parser("check"); s.add_parser("comments"); u = s.add_parser("upload")
-    u.add_argument("file"); u.add_argument("--title", required=True); u.add_argument("--description", default=""); u.add_argument("--tags", default=""); u.add_argument("--at"); u.add_argument("--niche", default="mixed", choices=["football", "streamers", "mixed", "streamer_hype", "football_aura", "cinematic_drama", "wasted_meme"]); u.add_argument("--comment", nargs="?", const=True)
+    u.add_argument("file"); u.add_argument("--title", required=True); u.add_argument("--description", default=""); u.add_argument("--tags", default=""); u.add_argument("--at"); u.add_argument("--niche", default="mixed", choices=["football", "streamers", "mixed", "streamer_hype", "football_aura", "cinematic_drama", "wasted_meme", "couples_meme"]); u.add_argument("--comment", nargs="?", const=True)
     a = ap.parse_args()
     try:
         if a.do == "login": login()

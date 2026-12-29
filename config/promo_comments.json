@@ -1,70 +1,133 @@
 {
   "_help": [
-    "Change offers here, no code needed. A template is used only when every {word} in it is filled in under 'values' for that style.",
-    "Templates without a link work now. Paste an App Store link into 'values' and the templates with that link join in.",
+    "Only three apps: Doomroast (streamer_hype, wasted_meme, top5), Lumacue (football_aura, cinematic_drama), NEARR (couples_meme).",
+    "Comments point to the bio, because links in Shorts comments cannot be tapped. Pin them by hand in the app.",
     "'disclosure' is always added in front: these are your own apps, and UK and US rules say promotion must be marked.",
-    "Links in Shorts comments cannot be tapped, and YouTube gives programs no way to pin: pin the comment by hand in the app.",
-    "'cta_text' is the badge in the last 3 seconds; 'cta_text_offer' is used when an offer is available. wasted_meme clips show no badge.",
-    "'football' and 'streamers' (the automatic mode's names) use football_aura and streamer_hype."
+    "Fill in app_store: provider_token (your pt= number) and each app_id, both from App Store Connect (Analytics, generate a campaign link). 'python tools/promo.py' prints the tracked links for your bios.",
+    "'cta_text_offer' is the pill shown from the climax in the last 3 seconds, unless the plan has its own cta_text. The meme styles show no pill."
   ],
   "enabled": true,
   "disclosure": "#ad",
-  "aliases": {"football": "football_aura", "streamers": "streamer_hype"},
+  "aliases": {
+    "football": "football_aura",
+    "streamers": "streamer_hype",
+    "mixed": "streamer_hype",
+    "top5": "streamer_hype"
+  },
+  "app_store": {
+    "provider_token": "",
+    "apps": {
+      "doomroast": {
+        "name": "Doomroast: Screen Time Roast",
+        "app_id": ""
+      },
+      "lumacue": {
+        "name": "Lumacue: Cinematic Camera",
+        "app_id": ""
+      },
+      "nearr": {
+        "name": "NEARR: Couples & Relationship",
+        "app_id": ""
+      }
+    },
+    "campaigns": {
+      "streamer_hype": {
+        "doomroast": {
+          "youtube": "hype_yt",
+          "tiktok": "hype_tt",
+          "instagram": "hype_ig"
+        }
+      },
+      "wasted_meme": {
+        "doomroast": {
+          "youtube": "meme_yt",
+          "tiktok": "meme_tt",
+          "instagram": "meme_ig"
+        }
+      },
+      "couples_meme": {
+        "nearr": {
+          "youtube": "couples_yt",
+          "tiktok": "couples_tt",
+          "instagram": "couples_ig"
+        }
+      },
+      "football_aura": {
+        "lumacue": {
+          "youtube": "aura_yt",
+          "tiktok": "aura_tt",
+          "instagram": "aura_ig"
+        }
+      },
+      "cinematic_drama": {
+        "lumacue": {
+          "youtube": "drama_yt",
+          "tiktok": "drama_tt",
+          "instagram": "drama_ig"
+        }
+      }
+    }
+  },
   "niches": {
     "streamer_hype": {
       "cta_text": "👇 WHICH WAS FUNNIEST?",
       "cta_text_offer": "📱 ROAST YOUR SCREEN TIME",
-      "values": {"doomroast_link": "", "rooftop_link": ""},
+      "values": {},
       "templates": [
-        "how cooked is your screen time? i made Doomroast to roast it 💀",
-        "take a break from scrolling and try my app Rooftop Rush 🏃",
-        "Doomroast: Screen Time Roast, my own app 💀 {doomroast_link}",
-        "Rooftop Rush, my own app 🏃 {rooftop_link}"
+        "scrolling for 3 hours straight 💀 let doomroast humble your screen time -> bio"
       ],
-      "no_offer": ["which one was the funniest? 😂👇", "who should i clip next? 👇"]
+      "no_offer": [
+        "which one was the funniest? 😂👇",
+        "who should i clip next? 👇"
+      ]
     },
     "wasted_meme": {
       "cta_text": "",
       "cta_text_offer": "📱 ROAST YOUR SCREEN TIME",
-      "values": {"doomroast_link": "", "rooftop_link": ""},
+      "values": {},
       "templates": [
-        "your screen time after watching this twice 💀 i made Doomroast for that",
-        "me pretending i only scroll for 5 minutes 😭 Doomroast (my app) knows",
-        "if you have time for this you have time for Rooftop Rush, my app 🏃",
-        "Doomroast: Screen Time Roast, my own app 💀 {doomroast_link}",
-        "Rooftop Rush, my own app 🏃 {rooftop_link}"
+        "scrolling for 3 hours straight 💀 let doomroast humble your screen time -> bio"
       ],
-      "no_offer": ["tag the friend who does this 💀", "be honest, is this you? 😭"]
+      "no_offer": [
+        "tag the friend who does this 💀",
+        "be honest, is this you? 😭"
+      ]
     },
-    "cinematic_drama": {
-      "cta_text": "👇 WHAT WOULD YOU DO?",
-      "cta_text_offer": "👇 MADE FOR COUPLES",
-      "values": {"nearr_link": "", "lumacue_link": ""},
+    "couples_meme": {
+      "cta_text": "",
+      "cta_text_offer": "🤍 FOR YOU AND YOUR PERSON",
+      "values": {},
       "templates": [
-        "for the couples watching: try my app NEARR 🤍",
-        "want your videos to look like this? try Lumacue, my cinematic camera app 🎬",
-        "NEARR: Couples & Relationship, my own app 🤍 {nearr_link}",
-        "Lumacue: Cinematic Camera, my own app 🎬 {lumacue_link}"
+        "send this to your partner 💀 track your relationship streaks on nearr -> bio"
       ],
-      "no_offer": ["what would you have said? 👇", "who felt that one? 🤍👇"]
+      "no_offer": [
+        "send this to your person 🤍",
+        "which one of you is this? 👇"
+      ]
     },
     "football_aura": {
       "cta_text": "👇 RATE THE AURA",
-      "cta_text_offer": "🏃 TRY ROOFTOP RUSH",
-      "values": {"rooftop_link": "", "sponsor": "", "sponsor_link": ""},
+      "cta_text_offer": "🎬 GET THE CINEMA LOOK",
+      "values": {},
       "templates": [
-        "half-time break? try my app Rooftop Rush 🏃⚽",
-        "Rooftop Rush, my own app 🏃 {rooftop_link}",
-        "⚽ {sponsor} 👉 {sponsor_link}"
+        "want this exact cinema color grade on your phone? presets inside lumacue -> bio"
       ],
-      "no_offer": ["rate the aura 1 to 10 🥶👇", "which one was the best? ⚽👇"]
+      "no_offer": [
+        "rate the aura 1 to 10 🥶👇",
+        "which one was the best? ⚽👇"
+      ]
     },
-    "mixed": {
-      "cta_text": "👇 WHICH ONE WINS?",
-      "cta_text_offer": "👇 CHECK THE COMMENTS",
-      "values": {"offer": "", "link": ""},
-      "templates": ["🔥 {offer} 👉 {link}"],
-      "no_offer": ["which one wins? 👇", "drop your top 1 👇"]
+    "cinematic_drama": {
+      "cta_text": "👇 WHAT WOULD YOU DO?",
+      "cta_text_offer": "🎬 GET THE CINEMA LOOK",
+      "values": {},
+      "templates": [
+        "want this exact cinema color grade on your phone? presets inside lumacue -> bio"
+      ],
+      "no_offer": [
+        "what would you have said? 👇",
+        "who felt that one? 🤍👇"
+      ]
     }
   }
 }

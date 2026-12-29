@@ -64,6 +64,23 @@
         "cartoon out of context #shorts"
       ],
       "min_views": 1000
+    },
+    "couples_meme": {
+      "tiktok_profiles": [],
+      "min_seconds": 8,
+      "max_seconds": 22,
+      "min_views": 1000,
+      "youtube_queries": [
+        "couple memes #shorts",
+        "funny couple moments #shorts",
+        "relationship memes relatable #shorts"
+      ],
+      "subreddits": [
+        "MadeMeSmile",
+        "relationshipmemes",
+        "couplememes",
+        "wholesomememes"
+      ]
     }
   },
   "original_streams": [

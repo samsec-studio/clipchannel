@@ -9,15 +9,13 @@ import analyze_reference as A, style
 from common import ytdlp
 TMP = ROOT / "temp/role_refs"
 
-def extra(url): return ["--cookies-from-browser", "chrome"] if "instagram.com" in url else []
-
 def best_posts(url, n=3):
-    c, o, e = ytdlp("--flat-playlist", "--playlist-end", "15", "--dump-json", "--ignore-errors", "--no-warnings", *extra(url), url, timeout=90, cookies=False); got = []
+    c, o, e = ytdlp("--flat-playlist", "--playlist-end", "15", "--dump-json", "--ignore-errors", "--no-warnings", url, timeout=90, cookies=False); got = []
     for l in o.splitlines():
         try: got.append(json.loads(l))
         except ValueError: pass
     if not got:
-        why = (e.strip().splitlines() or ["no posts"])[-1][:160]; print(f"  skipped {url}: " + ("Instagram wants a login (sign in to Instagram in Chrome, then close Chrome)" if "instagram" in url else why)); return []
+        why = (e.strip().splitlines() or ["no posts"])[-1][:160]; print(f"  skipped {url}: " + ("Instagram wants a login (add credentials/ig_cookies.txt, or sign in to Instagram in Chrome and close Chrome)" if "instagram" in url else why)); return []
     return sorted([g for g in got if 5 <= (g.get("duration") or 20) <= 90], key=lambda g: -(g.get("view_count") or 0))[:n]
 
 def study(yes=False):
@@ -31,7 +29,7 @@ def study(yes=False):
     if not yes: print("Run again with --yes to download them."); return False
     D = style.data(); TMP.mkdir(parents=True, exist_ok=True)
     for preset, channel, url, views, _ in plan:
-        ytdlp("-f", "best[height<=1280][ext=mp4]/bestvideo[height<=1280]+bestaudio/best", "--merge-output-format", "mp4", "--max-filesize", "60M", "--no-playlist", "-o", str(TMP / "%(id)s.%(ext)s"), *extra(url), url, timeout=180, cookies=False)
+        ytdlp("-f", "best[height<=1280][ext=mp4]/bestvideo[height<=1280]+bestaudio/best", "--merge-output-format", "mp4", "--max-filesize", "60M", "--no-playlist", "-o", str(TMP / "%(id)s.%(ext)s"), url, timeout=180, cookies=False)
         for f in list(TMP.glob("*.mp4")):
             try: D["references"][f"{f.stem}"] = {"preset": preset, "channel": channel, "views": views, "measured": A.analyse(f)}; print(f"  measured {f.stem} [{preset}]")
             except (RuntimeError, OSError, ValueError) as x: print(f"  could not measure {url}: {x}")
