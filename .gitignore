@@ -33,6 +33,8 @@ reference_clips/
 state/
 plans/auto_*
 plans/train/
+plans/visual_*
+plans/meme_reddit_*
 __pycache__/
 .claude/
 NEXT_STEPS.md
