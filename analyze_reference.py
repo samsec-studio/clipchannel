@@ -33,8 +33,9 @@ def peaks(x, thr, gap):
     return sorted(o)
 
 def picture(src):
-    G, small, M, D = [], [], [], [0.0]; hist = []; text = []
+    G, small, M, D = [], [], [], [0.0]; hist = []; text = []; tone = []
     for f in pictures(src):
+        tone.append(f.reshape(-1, 3).mean(0))
         g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY)
         if G: M.append(movement(G[-1], g)); D.append(float(cv2.absdiff(G[-1], g).mean()))
         G.append(g); h = cv2.calcHist([cv2.cvtColor(f, cv2.COLOR_BGR2HSV)], [0, 1, 2], None, [12, 6, 6], [0, 180, 0, 256, 0, 256]).ravel(); hist.append(h / h.sum())
@@ -44,12 +45,17 @@ def picture(src):
     if n < FPS: raise RuntimeError("the video is shorter than one second")
     M = np.array([(0, 0, 1, 0)] + M); D = np.array(D); HD = np.array([0] + [np.abs(hist[i] - hist[i - 1]).sum() / 2 for i in range(1, n)]); light = np.array([g.mean() for g in G]) / 255
     alike = lambda i, j: float(np.corrcoef(cv2.GaussianBlur(cv2.resize(G[i], (36, 64), interpolation=cv2.INTER_AREA), (0, 0), 2).ravel(), cv2.GaussianBlur(cv2.resize(G[j], (36, 64), interpolation=cv2.INTER_AREA), (0, 0), 2).ravel())[0, 1])
-    cuts, flashes = [], []
+    C = np.array(tone); cuts, flashes = [], []
+    far = lambda i, j: float(np.abs(C[i] - C[j]).mean())
+    for i in range(3, n - 1):                                              # a flash: the colour of the whole picture jumps and comes back within half a second
+        if far(i, i - 3) > 30 and (not flashes or i - flashes[-1] > .5 * FPS):
+            back = [j for j in range(i + 1, min(n, i + int(.55 * FPS))) if far(j, i - 3) < .45 * far(i, i - 3) and alike(i - 3, j) > .6]
+            if back: flashes.append(i)
     for i in peaks(np.where(HD > .16, D + 60 * HD, 0), 18, int(.27 * FPS)):   # a big change in one frame
         a, b = max(0, i - 3), min(n - 1, i + int(.6 * FPS)); near = min(n - 1, i + 1)
+        if any(-3 <= i - f <= .6 * FPS for f in flashes): continue           # the flash itself is not a cut
         if M[i][3] > .6 and .9 < M[i][2] < 1.11 and HD[i] < .3: continue      # the same scene, only moving
-        if alike(a, b) > .86 and (HD[b] < .5) and np.abs(hist[a] - hist[b]).sum() / 2 < .4: flashes.append(i)       # the same picture comes back: a flash
-        elif alike(max(0, i - 1), near) < .9: cuts.append(i)
+        if alike(max(0, i - 1), near) < .9 and not (alike(a, b) > .93 and np.abs(hist[a] - hist[b]).sum() / 2 < .3): cuts.append(i)
     good = M[:, 3] > .35; ls = np.where(good, np.log(np.clip(M[:, 2], .5, 2)), 0)
     for c in cuts: ls[max(0, c - 1):c + 2] = 0
     jump = [i for i in peaks(np.abs(ls), .055, int(.27 * FPS)) if all(abs(i - c) > 4 for c in cuts)]; s2 = ls.copy()

@@ -27,3 +27,9 @@ Free, local tools only. No paid services, no AI keys, no heavy packages. Ask bef
 
 ## Automatic mode
 `auto_ranker.py` does everything alone (`--dry-run` shows the picks first). Its choices come from word scores, so a plan written by hand after reading the transcript is better. Setup: `GITHUB_CLOUD_SETUP.md`. Offers and comments: `config/promo_comments.json`; offers always carry the "#ad" mark. Never print or commit anything from `credentials/`.
+
+## Captions for wasted_meme
+Watch the frames first, then write the caption yourself: three drafts (pov, bro, remix of a real comment), pick the sharpest, check it with `caption_linter.py`. The built-in drafts are only a fallback.
+
+## Other people's videos
+Reddit, TikTok and YouTube finds are for research. Download one for posting only when the owner said yes (`reddit_scout.py --get URL --permission "..."`). Reddit refuses programs without its app login: do not disguise requests as a browser.

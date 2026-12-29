@@ -6,20 +6,110 @@
   },
   "niches": {
     "football": {
-      "tiktok_profiles": ["overtime", "433", "espnfc", "bleacherreport", "houseofhighlights", "championsleague", "cristiano", "fabrizioromano"],
-      "youtube_queries": ["cristiano ronaldo funny moments #shorts", "mbappe funny moments #shorts", "lamine yamal moments #shorts", "football aura moments #shorts"],
+      "tiktok_profiles": [
+        "overtime",
+        "433",
+        "espnfc",
+        "bleacherreport",
+        "houseofhighlights",
+        "championsleague",
+        "cristiano",
+        "fabrizioromano"
+      ],
+      "youtube_queries": [
+        "cristiano ronaldo funny moments #shorts",
+        "mbappe funny moments #shorts",
+        "lamine yamal moments #shorts",
+        "football aura moments #shorts"
+      ],
       "only_with_words": "ronaldo|cristiano|mbapp|yamal|messi|neymar|vini|haaland|football|futbol|soccer|fifa|ucl|premier|laliga|champions|madrid|barca|barcelona|siu|goalkeeper|penalty|balon|world ?cup|sepak",
       "never_with_words": "nfl|nba|wnba|wbb|quarterback|touchdown|super ?bowl|basketball|college football|cfb|nhl|mlb|gridiron",
-      "always_ok": ["433", "espnfc", "championsleague", "cristiano", "fabrizioromano"]
+      "always_ok": [
+        "433",
+        "espnfc",
+        "championsleague",
+        "cristiano",
+        "fabrizioromano"
+      ]
     },
     "streamers": {
-      "tiktok_profiles": ["ishowspeed", "kaicenat", "fivestarorder", "jasontheween", "stableronaldo", "fanum", "agent00", "mrbeast", "complex", "rap"],
-      "youtube_queries": ["ishowspeed funny moments #shorts", "ishowspeed out of context #shorts", "kai cenat funny moments #shorts", "plaqueboymax funny moments #shorts", "streamer rage funny clips #shorts"]
+      "tiktok_profiles": [
+        "ishowspeed",
+        "kaicenat",
+        "fivestarorder",
+        "jasontheween",
+        "stableronaldo",
+        "fanum",
+        "agent00",
+        "mrbeast",
+        "complex",
+        "rap"
+      ],
+      "youtube_queries": [
+        "ishowspeed funny moments #shorts",
+        "ishowspeed out of context #shorts",
+        "kai cenat funny moments #shorts",
+        "plaqueboymax funny moments #shorts",
+        "streamer rage funny clips #shorts"
+      ]
+    },
+    "wasted_meme": {
+      "tiktok_profiles": [],
+      "min_seconds": 8,
+      "max_seconds": 22,
+      "youtube_queries": [
+        "out of context clips #shorts",
+        "unexpected funny videos #shorts",
+        "funniest streamer fails #shorts",
+        "cartoon out of context #shorts"
+      ],
+      "min_views": 1000
     }
   },
   "original_streams": [
-    {"name": "Speed", "full_name": "IShowSpeed", "channel": "https://www.youtube.com/@IShowSpeed/streams", "words": "ishowspeed|#speed|\\bSpeed\\b", "profiles": ["ishowspeed"]},
-    {"name": "Kai Cenat", "full_name": "Kai Cenat", "channel": "https://www.youtube.com/@KaiCenatLive/streams", "words": "kai ?cenat|#kai\\b", "profiles": ["kaicenat"]},
-    {"name": "Fanum", "full_name": "Fanum", "channel": "https://www.youtube.com/@FanumLive/streams", "words": "\\b[Ff]anum\\b", "profiles": ["fanum"]}
-  ]
+    {
+      "name": "Speed",
+      "full_name": "IShowSpeed",
+      "channel": "https://www.youtube.com/@IShowSpeed/streams",
+      "words": "ishowspeed|#speed|\\bSpeed\\b",
+      "profiles": [
+        "ishowspeed"
+      ]
+    },
+    {
+      "name": "Kai Cenat",
+      "full_name": "Kai Cenat",
+      "channel": "https://www.youtube.com/@KaiCenatLive/streams",
+      "words": "kai ?cenat|#kai\\b",
+      "profiles": [
+        "kaicenat"
+      ]
+    },
+    {
+      "name": "Fanum",
+      "full_name": "Fanum",
+      "channel": "https://www.youtube.com/@FanumLive/streams",
+      "words": "\\b[Ff]anum\\b",
+      "profiles": [
+        "fanum"
+      ]
+    }
+  ],
+  "reddit_subreddits": [
+    "LivestreamFail",
+    "Unexpected",
+    "ContagiousLaughter",
+    "WatchPeopleDieInside",
+    "AbruptChaos",
+    "therewasanattempt",
+    "nextfuckinglevel"
+  ],
+  "reddit": {
+    "min_seconds": 6,
+    "max_seconds": 25,
+    "min_score": 1500,
+    "also_daily": [
+      "LivestreamFail"
+    ]
+  }
 }

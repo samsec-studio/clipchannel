@@ -24,10 +24,14 @@ def whoosh():
 def glitch():
     t = T(.15); x = np.repeat(rng.uniform(-1, 1, len(t) // 14 + 1), 14)[:len(t)] * .6 + .5 * np.sign(np.sin(2 * np.pi * 1900 * t * (1 + (t * 40).astype(int) % 3)))
     gate = ((t * 55).astype(int) % 3 != 1); return fade(np.round(x * 5) / 5 * gate * np.exp(-t * 6), .001, .01)
+def vine_boom():
+    """The deep meme "boom": our own version made from sine waves, not the copied sound."""
+    t = T(1.1); f = 48 + 90 * np.exp(-t * 18); p = 2 * np.pi * np.cumsum(f) / SR; x = np.tanh(2.2 * (np.sin(p) + .35 * np.sin(2 * p) * np.exp(-t * 9))) * np.exp(-t * 3.6)
+    k = np.zeros_like(x); d = int(.085 * SR); k[d:] = x[:-d] * .28; return fade(x + k, .003, .12)
 def record_stop():
     t = T(.35); f = np.maximum(12, 520 * (1 - t / .35) ** 1.7); p = 2 * np.pi * np.cumsum(f) / SR; x = np.sin(p) + .5 * np.sin(2.01 * p) + .3 * np.sign(np.sin(.5 * p))
     c = sweep_noise(.35, 5000, 300, .8); return fade(.7 * x / np.abs(x).max() + .45 * c / np.abs(c).max() * (1 - t / .35), .001, .04)
-MAKE = {"sfx_impacts/sub_drop": (sub_drop, .012), "sfx_risers/riser_1s": (riser, .985), "sfx_transitions/whoosh_fast": (whoosh, .115), "sfx_transitions/glitch_hit": (glitch, .005), "sfx_impacts/record_stop": (record_stop, .0)}
+MAKE = {"sfx_impacts/sub_drop": (sub_drop, .012), "sfx_risers/riser_1s": (riser, .985), "sfx_transitions/whoosh_fast": (whoosh, .115), "sfx_transitions/glitch_hit": (glitch, .005), "sfx_impacts/record_stop": (record_stop, .0), "sfx_impacts/vine_boom": (vine_boom, .012)}
 def make(force=False):
     for n, (f, _) in MAKE.items():
         p = A / f"{n}.wav"; p.parent.mkdir(parents=True, exist_ok=True)

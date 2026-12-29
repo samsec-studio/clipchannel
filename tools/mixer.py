@@ -50,7 +50,7 @@ def envelope(active, up, down):
 def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, music_db=(-26, -16)):
     N = int(total * SR); voice = np.zeros((N, 2), np.float32); f = int(.006 * SR); r = np.linspace(0, 1, f)[:, None]; groups = {}
     for p in pieces:
-        if p["kind"] == "freeze": continue
+        if p["kind"] == "freeze" or p.get("mute"): continue
         v = read(p["src"], p["a"] - p["offset"], p["b"] - p["a"], p["speed"]); i = int(p["at"] * SR); v = v[:max(0, min(N - i, int(p["n"] / p["fps"] * SR)))]
         if len(v) < 2 * f: continue
         v[:f] *= r; v[-f:] *= r[::-1]; groups.setdefault(p["seg"], []).append((i, v))

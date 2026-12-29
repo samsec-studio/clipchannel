@@ -4,7 +4,7 @@ import argparse, json, re, sys, time
 from pathlib import Path
 import numpy as np
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools")); TEMP = ROOT / "temp"
-import extract_signals, score_windows as sw, viral_radar as radar
+import caption_linter, extract_signals, score_windows as sw, story_gate, viral_radar as radar
 FOOTBALL = r"ronaldo|messi|mbapp|yamal|neymar|haaland|football|soccer|penalty|goalkeeper|free ?kick|\bgoal\b|\bsiu+\b|\bsui+\b|world cup|champions league|takra|header|juggl"
 TOPICS = [(r"bathroom|toilet|\bpee\b", "BATHROOM EMERGENCY"), (r"back ?flip", "BACKFLIP TIME"), (r"ronaldo|\bsiu+\b|\bsui+\b", "RONALDO MOMENT"), (r"messi", "MESSI TALK"), (r"penalty|free ?kick|goalkeeper|\bgoal\b", "FOOTBALL TEST"), (r"\$\d|dollars|money", "MONEY MOMENT"), (r"marry|girlfriend|\bdate\b|\bkiss", "RIZZ MOMENT"),
           (r"scar(ed|y)|ghost|haunted", "HE GOT SCARED"), (r"spicy|eat this|taste|noodle|food", "FOOD TEST"), (r"danc(e|ing)", "DANCE BREAK"), (r"police|security", "SECURITY MOMENT"), (r"\bbark", "BARKING AGAIN"), (r"haircut|barber", "HAIRCUT GONE WRONG"), (r"sing|song", "SINGING LIVE")]
@@ -52,26 +52,14 @@ def label(ws, peak, taken):
     while len(q) > 20 and " " in q: q = q.rsplit(" ", 1)[0]
     return f"\u201c{q}\u201d" if len(q) > 3 else "WAIT FOR IT"
 
-def story(f, off, ws, lo=9, hi=13):
-    """Setup, punchline, reaction inside one downloaded part, on sentence edges. Long silences are cut out. Times are in the original stream."""
-    P = phrases([w for w in ws if not re.fullmatch(r"\W*", w["w"])]); L = loudness(f); loud = lambda t: float(np.max(L[max(0, int(t * 10) - 2):int(t * 10) + 5], initial=0)); best = None
-    if len(P) < 2: return None
-    for i in range(len(P)):
-        for j in range(i + 1, len(P)):
-            a, b = P[i][0], P[j][1]; idle = sum(max(0, P[k + 1][0] - P[k][1] - .5) for k in range(i, j)); d = b - a - idle
-            if d > hi: break
-            if d < lo - 1.5: continue
-            g = [w for q in P[i:j + 1] for w in q[2]]; val = [(react(w["w"]) + max(0, min(loud(w["s"]), 15)) / 7, w["s"]) for w in g]; top, at = max(val); place = (at - a) / (b - a)
-            v = top * 1.6 + sum(x for x, _ in val) / len(val) * 3 + (1.2 if .35 <= place <= .88 else -1.2) + (.5 if g[-1]["w"][-1:] in ".?!" else 0) + (.4 if i and P[i][0] - P[i - 1][1] > .5 else 0) - .12 * idle
-            if best is None or v > best[0]: best = (v, i, j, at, g)
-    if not best: return None
-    v, i, j, at, g = best; parts = []; a = P[i][0] - .12
-    for k in range(i, j):
-        if P[k + 1][0] - P[k][1] > .9: parts.append([a, P[k][1] + .25]); a = P[k + 1][0] - .12
-    end = min(P[j][1] + .7, P[j + 1][0] - .05 if j + 1 < len(P) else P[j][1] + .7, len(L) / 10); parts.append([a, max(end, P[j][1] + .1)]); parts = [[round(max(0, x) + off, 2), round(y + off, 2)] for x, y in parts]
-    if parts[0][1] - off < at and parts[0][1] - parts[0][0] > 1.5: parts[0].append(1.2)      # setup a little faster
-    hot = sorted({sw.norm(w["w"]): react(w["w"]) for w in g if len(sw.norm(w["w"])) > 2}.items(), key=lambda q: -q[1])[:3]; hot = [w for w, x in hot if x > 0] or [sw.norm(next(w["w"] for w in g if w["s"] == at))]
-    return {"score": v, "parts": parts, "climax": round(at + off, 2), "hype_words": {w: ("red", "green", "yellow")[k % 3] for k, w in enumerate(hot)}, "words": g}
+def story(f, off, ws):
+    """Setup 3-4 s, punchline 3-5 s, reaction 1-1.5 s inside one downloaded part, on sentence edges (tools/story_gate.py). Times are on the stream's clock."""
+    W = [{**w, "s": w["s"] + off, "e": w["e"] + off} for w in ws if not re.fullmatch(r"\W*", w["w"])]; end = off + story_gate.words_end(f)
+    r = story_gate.build(W, None, story_gate.valuer(f, off), cover=[(off, end)], hi=end)
+    if not r: return None
+    g = [w for w in ws if any(a - .05 <= (w["s"] + w["e"]) / 2 + off <= b + .05 for a, b, *_ in r["parts"])]; at = r["climax"] - off
+    hot = sorted({sw.norm(w["w"]): react(w["w"]) for w in g if len(sw.norm(w["w"])) > 2}.items(), key=lambda q: -q[1])[:3]; hot = [w for w, x in hot if x > 0] or [sw.norm(min(g, key=lambda w: abs(w["s"] - at))["w"])]
+    return {"score": r["score"], "parts": r["parts"], "climax": r["climax"], "hype_words": {w: ("red", "green", "yellow")[k % 3] for k, w in enumerate(hot)}, "words": g}
 
 def place(ms):
     """'irl stream in Malaysia' -> 'Malaysia', when all moments come from the same place."""
@@ -104,6 +92,13 @@ def plan(ms, files, niche, out, cta=None, want=5):
         r = want - k; l = label(s["words"], s["climax"] - off, labels); labels.append(l); c = s["climax"]
         seg.append({"rank": r, "rank_label": l, "source": f, "offset": off, "source_url": m["url"], "parts": s["parts"], "climax_time": c if r == 1 else None, "hype_words": s["hype_words"], "punch": [c], "shake": [c], "tension": round(.4 + .6 * k / max(1, want - 1), 2)})
     used = [q[2] for q in S]; return {"hook_title": header(used, niche), "music": "auto", "out": out, "cta_text": cta, "page": json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")).get("page") or None, "segments": seg}, used, meta(used, niche, labels)
+
+def meme_plan(m, f, off, ws, out):
+    """A wasted_meme plan for one moment: its best story, and three caption drafts. ws: the words of the part, on its own clock."""
+    s = story(f, off, ws)
+    if not s: return None
+    pick, drafts = caption_linter.best(f"{m.get('stream', '')} {text(s['words'])}", category="streamer_chaos")
+    return {"style": "wasted_meme", "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_url": m.get("url"), "source": str(f), "offset": off, "segments": [{"start": p[0], "end": p[1]} for p in s["parts"]], "punch": s["climax"], "out": out}
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8"); ap = argparse.ArgumentParser(); ap.add_argument("url"); ap.add_argument("--niche", default="streamers"); a = ap.parse_args(); vid = re.search(r"(?:v=|youtu\.be/|live/)([\w-]{11})", a.url)[1]

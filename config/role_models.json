@@ -1,0 +1,6 @@
+{
+ "_help": "Channels to learn the editing style from (numbers only are kept). Add TikTok profiles, YouTube .../shorts pages or Instagram profile links. The starters are the public accounts your scout already watches: check you like how they edit.",
+ "streamer_hype": ["https://www.tiktok.com/@ishowspeed", "https://www.youtube.com/@IShowSpeed/shorts", ""],
+ "football_aura": ["https://www.tiktok.com/@overtime", ""],
+ "cinematic_drama": ["", ""]
+}

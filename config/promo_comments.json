@@ -1,40 +1,70 @@
 {
   "_help": [
-    "Change offers here, no code needed. A template is used only when every {word} in it is filled in under 'values' for that niche.",
-    "Until you add a link, the 'no_offer' comments are used, so an empty offer is never posted.",
-    "'disclosure' is always added in front of an offer: UK and US rules say affiliate links must be marked as ads.",
-    "Links in Shorts comments cannot be tapped (YouTube rule), so keep them short or point people to the link on your channel page.",
-    "'cta_text' is the badge shown in the last 3 seconds. 'cta_text_offer' is used instead when an offer is filled in."
+    "Change offers here, no code needed. A template is used only when every {word} in it is filled in under 'values' for that style.",
+    "Templates without a link work now. Paste an App Store link into 'values' and the templates with that link join in.",
+    "'disclosure' is always added in front: these are your own apps, and UK and US rules say promotion must be marked.",
+    "Links in Shorts comments cannot be tapped, and YouTube gives programs no way to pin: pin the comment by hand in the app.",
+    "'cta_text' is the badge in the last 3 seconds; 'cta_text_offer' is used when an offer is available. wasted_meme clips show no badge.",
+    "'football' and 'streamers' (the automatic mode's names) use football_aura and streamer_hype."
   ],
   "enabled": true,
   "disclosure": "#ad",
+  "aliases": {"football": "football_aura", "streamers": "streamer_hype"},
   "niches": {
-    "football": {
-      "cta_text": "👇 WHICH WAS BEST?",
-      "cta_text_offer": "👇 CHECK THE COMMENTS",
-      "values": {"offer": "", "link": ""},
-      "templates": [
-        "⚽ {offer} 👉 {link}",
-        "Football fans, this one is for you: {offer} {link}"
-      ],
-      "no_offer": ["Which one was the best? Drop the number 👇", "Rate this 1 to 10 ⚽👇"]
-    },
-    "streamers": {
+    "streamer_hype": {
       "cta_text": "👇 WHICH WAS FUNNIEST?",
-      "cta_text_offer": "👇 CHECK THE COMMENTS",
-      "values": {"offer": "", "link": ""},
+      "cta_text_offer": "📱 ROAST YOUR SCREEN TIME",
+      "values": {"doomroast_link": "", "rooftop_link": ""},
       "templates": [
-        "🎮 {offer} 👉 {link}",
-        "If you like streams, try this: {offer} {link}"
+        "how cooked is your screen time? i made Doomroast to roast it 💀",
+        "take a break from scrolling and try my app Rooftop Rush 🏃",
+        "Doomroast: Screen Time Roast, my own app 💀 {doomroast_link}",
+        "Rooftop Rush, my own app 🏃 {rooftop_link}"
       ],
-      "no_offer": ["Which one was the funniest? 😂👇", "Who should I clip next? 👇"]
+      "no_offer": ["which one was the funniest? 😂👇", "who should i clip next? 👇"]
+    },
+    "wasted_meme": {
+      "cta_text": "",
+      "cta_text_offer": "📱 ROAST YOUR SCREEN TIME",
+      "values": {"doomroast_link": "", "rooftop_link": ""},
+      "templates": [
+        "your screen time after watching this twice 💀 i made Doomroast for that",
+        "me pretending i only scroll for 5 minutes 😭 Doomroast (my app) knows",
+        "if you have time for this you have time for Rooftop Rush, my app 🏃",
+        "Doomroast: Screen Time Roast, my own app 💀 {doomroast_link}",
+        "Rooftop Rush, my own app 🏃 {rooftop_link}"
+      ],
+      "no_offer": ["tag the friend who does this 💀", "be honest, is this you? 😭"]
+    },
+    "cinematic_drama": {
+      "cta_text": "👇 WHAT WOULD YOU DO?",
+      "cta_text_offer": "👇 MADE FOR COUPLES",
+      "values": {"nearr_link": "", "lumacue_link": ""},
+      "templates": [
+        "for the couples watching: try my app NEARR 🤍",
+        "want your videos to look like this? try Lumacue, my cinematic camera app 🎬",
+        "NEARR: Couples & Relationship, my own app 🤍 {nearr_link}",
+        "Lumacue: Cinematic Camera, my own app 🎬 {lumacue_link}"
+      ],
+      "no_offer": ["what would you have said? 👇", "who felt that one? 🤍👇"]
+    },
+    "football_aura": {
+      "cta_text": "👇 RATE THE AURA",
+      "cta_text_offer": "🏃 TRY ROOFTOP RUSH",
+      "values": {"rooftop_link": "", "sponsor": "", "sponsor_link": ""},
+      "templates": [
+        "half-time break? try my app Rooftop Rush 🏃⚽",
+        "Rooftop Rush, my own app 🏃 {rooftop_link}",
+        "⚽ {sponsor} 👉 {sponsor_link}"
+      ],
+      "no_offer": ["rate the aura 1 to 10 🥶👇", "which one was the best? ⚽👇"]
     },
     "mixed": {
       "cta_text": "👇 WHICH ONE WINS?",
       "cta_text_offer": "👇 CHECK THE COMMENTS",
       "values": {"offer": "", "link": ""},
       "templates": ["🔥 {offer} 👉 {link}"],
-      "no_offer": ["Which one wins? 👇", "Drop your top 1 👇"]
+      "no_offer": ["which one wins? 👇", "drop your top 1 👇"]
     }
   }
 }

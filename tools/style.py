@@ -8,8 +8,8 @@ LUMA = np.float32([.299, .587, .114]); BANDS = {"red": (0, 16), "amber": (36, 18
 
 START = {   # render: how the editor behaves. grade: direct colour changes on top of the normal look.
     "streamer_hype": {"render": {"punch_every": 3.2, "cut_every": 2.6, "step": .13, "shakes_per_10s": 1.0, "flashes": True, "music_db": [-26, -16], "vignette": 0, "hold_speed": 1.0, "transitions": ["whip", "flash", "vblur", "whip"]}, "grade": {}},
-    "football_aura": {"render": {"punch_every": 5.0, "cut_every": 4.0, "step": .09, "shakes_per_10s": .5, "flashes": False, "music_db": [-23, -13], "vignette": .12, "hold_speed": .8, "transitions": ["flash", "vblur", "flash", "whip"]}, "grade": {"contrast": 1.1, "sat": .9, "cyan": 1.2, "crush": .02}},
-    "cinematic_drama": {"render": {"punch_every": 7.0, "cut_every": 6.0, "step": .06, "shakes_per_10s": .2, "flashes": False, "music_db": [-24, -14], "vignette": .2, "hold_speed": .85, "transitions": ["vblur", "zoom", "vblur", "zoom"]}, "grade": {"contrast": 1.12, "sat": .78, "amber": 1.08, "crush": .03}}}
+    "football_aura": {"render": {"punch_every": 5.0, "cut_every": 4.0, "step": .09, "shakes_per_10s": .5, "flashes": False, "music_db": [-23, -13], "vignette": -.15, "hold_speed": .8, "transitions": ["flash", "vblur", "flash", "whip"]}, "grade": {"contrast": 1.02, "sat": .86, "red": .9, "cyan": 1.2}},
+    "cinematic_drama": {"render": {"punch_every": 7.0, "cut_every": 6.0, "step": .06, "shakes_per_10s": .2, "flashes": False, "music_db": [-24, -14], "vignette": 0, "hold_speed": .85, "transitions": ["vblur", "zoom", "vblur", "zoom"]}, "grade": {"contrast": 1.06, "sat": .78, "amber": 1.08, "crush": .01}}}
 
 def data(): return json.loads(FILE.read_text(encoding="utf-8")) if FILE.exists() else {"references": {}, "presets": {}}
 def load(name):

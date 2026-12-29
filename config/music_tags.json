@@ -1,0 +1,42 @@
+[
+ {
+  "file": "assets/audio/music_tension/dark_pulse.mp3",
+  "bpm": 135.4,
+  "spectral_centroid": 190,
+  "bright": "dark/warm",
+  "bass_share": 0.11,
+  "bass": "light",
+  "drop_time": 19.841,
+  "duration": 71.131
+ },
+ {
+  "file": "assets/audio/music_tension/insistent_dread.ogg",
+  "bpm": 119.4,
+  "spectral_centroid": 213,
+  "bright": "dark/warm",
+  "bass_share": 0.256,
+  "bass": "light",
+  "drop_time": 8.94,
+  "duration": 128.693
+ },
+ {
+  "file": "assets/audio/music_tension/tension_distress.mp3",
+  "bpm": 112.3,
+  "spectral_centroid": 71,
+  "bright": "dark/warm",
+  "bass_share": 0.666,
+  "bass": "heavy",
+  "drop_time": null,
+  "duration": 121.489
+ },
+ {
+  "file": "assets/audio/music_tension/urgent.mp3",
+  "bpm": 107.8,
+  "spectral_centroid": 158,
+  "bright": "dark/warm",
+  "bass_share": 0.663,
+  "bass": "heavy",
+  "drop_time": null,
+  "duration": 56.895
+ }
+]

@@ -1,0 +1,43 @@
+"""Studies the channels in config/role_models.json: looks at their last 15 posts, downloads the 3 most viewed (up to 720p), measures them and deletes them.
+Only numbers are kept, in config/style_profiles.json.
+   python harvest_role_models.py            shows what it would download and stops
+   python harvest_role_models.py --yes      does it"""
+import argparse, json, shutil, sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
+import analyze_reference as A, style
+from common import ytdlp
+TMP = ROOT / "temp/role_refs"
+
+def extra(url): return ["--cookies-from-browser", "chrome"] if "instagram.com" in url else []
+
+def best_posts(url, n=3):
+    c, o, e = ytdlp("--flat-playlist", "--playlist-end", "15", "--dump-json", "--ignore-errors", "--no-warnings", *extra(url), url, timeout=90, cookies=False); got = []
+    for l in o.splitlines():
+        try: got.append(json.loads(l))
+        except ValueError: pass
+    if not got:
+        why = (e.strip().splitlines() or ["no posts"])[-1][:160]; print(f"  skipped {url}: " + ("Instagram wants a login (sign in to Instagram in Chrome, then close Chrome)" if "instagram" in url else why)); return []
+    return sorted([g for g in got if 5 <= (g.get("duration") or 20) <= 90], key=lambda g: -(g.get("view_count") or 0))[:n]
+
+def study(yes=False):
+    models = json.loads((ROOT / "config/role_models.json").read_text(encoding="utf-8")); plan = []
+    for preset in style.START:
+        for url in [u.strip() for u in models.get(preset, []) if u.strip()]:
+            for g in best_posts(url): plan.append((preset, url, g.get("url") or g.get("webpage_url"), g.get("view_count") or 0, g.get("duration")))
+    if not plan: print("Nothing to study."); return False
+    for preset, _, u, v, d in plan: print(f"  {preset:<16} {v:>12,} views  {d or '?'}s  {u}")
+    print(f"\n{len(plan)} videos, about {len(plan) * 3}-{len(plan) * 8} MB of data. Each is deleted right after measuring.")
+    if not yes: print("Run again with --yes to download them."); return False
+    D = style.data(); TMP.mkdir(parents=True, exist_ok=True)
+    for preset, channel, url, views, _ in plan:
+        ytdlp("-f", "best[height<=1280][ext=mp4]/bestvideo[height<=1280]+bestaudio/best", "--merge-output-format", "mp4", "--max-filesize", "60M", "--no-playlist", "-o", str(TMP / "%(id)s.%(ext)s"), *extra(url), url, timeout=180, cookies=False)
+        for f in list(TMP.glob("*.mp4")):
+            try: D["references"][f"{f.stem}"] = {"preset": preset, "channel": channel, "views": views, "measured": A.analyse(f)}; print(f"  measured {f.stem} [{preset}]")
+            except (RuntimeError, OSError, ValueError) as x: print(f"  could not measure {url}: {x}")
+        for f in TMP.iterdir(): f.unlink()                                  # nothing of the video is kept
+    for p in style.START: A.update(D, p)
+    A.save(D); shutil.rmtree(TMP, ignore_errors=True); return True
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True); ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); study(ap.parse_args().yes)

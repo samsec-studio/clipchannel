@@ -47,16 +47,16 @@ def chunks(words, hype):
 
 def write(fname, words, total, colors, hype, labels=(), hook=None, hook_time=(0, 2.6), page=None, glow=True, y=1382, banner=None):
     ev = []; flip = 0; safe = lambda s: s.upper().replace("{", "").replace("}", "").replace("\\", "").strip().rstrip(".,")
-    def put(a, b, style, tags, text, plain, c="white", halo=True, soft="&HB0&"):
-        if halo and glow: ev.append(f"Dialogue: 0,{tm(a)},{tm(b)},{style},,0,0,0,,{{{tags}\\1a&HFF&\\4a&HFF&\\3c{col(c)}\\3a{soft}\\bord12\\blur12\\shad0}}{plain}"); ev.append(f"Dialogue: 1,{tm(a)},{tm(b)},{style},,0,0,0,,{{{tags}\\1a&HFF&\\bord7\\blur2\\shad3}}{plain}")
-        ev.append(f"Dialogue: 2,{tm(a)},{tm(b)},{style},,0,0,0,,{{{tags}}}{text}")
+    def put(a, b, style, tags, text, plain, c="white", halo=True, soft="&HB0&", who=""):
+        if halo and glow: ev.append(f"Dialogue: 0,{tm(a)},{tm(b)},{style},{who},0,0,0,,{{{tags}\\1a&HFF&\\4a&HFF&\\3c{col(c)}\\3a{soft}\\bord12\\blur12\\shad0}}{plain}"); ev.append(f"Dialogue: 1,{tm(a)},{tm(b)},{style},{who},0,0,0,,{{{tags}\\1a&HFF&\\bord7\\blur2\\shad3}}{plain}")
+        ev.append(f"Dialogue: 2,{tm(a)},{tm(b)},{style},{who},0,0,0,,{{{tags}}}{text}")
     G = chunks(words, hype)
     for i, g in enumerate(G):
         a = g[0]["s"]; nxt = G[i + 1][0]["s"] if i + 1 < len(G) else total; end = min(nxt if nxt - g[-1]["e"] < .6 else g[-1]["e"] + .45, g[-1]["lim"]); T = [safe(x["w"]) for x in g]; hot = [hype.get(key(x["w"])) for x in g]
         if end - a < .05: continue
         big = next((c for c in hot if c), None); em = 98 if big else 88; size = fit(" ".join(T), em, 900); flip += bool(big); up = int(size * 1.14); size = int(size * (.96 if big else 1))
         cols = [h or colors.get(key(x["w"]), "white") for h, x in zip(hot, g)]; line = " ".join("{\\1c" + col(c) + (f"\\fs{up}" if h else f"\\fs{size}") + "}" + t for t, c, h in zip(T, cols, hot)); plain = " ".join("{" + (f"\\fs{up}\\3c{col(c)}\\3a&H40&" if h else f"\\fs{size}" + ("\\3a&HFF&" if big else "")) + "}" + t for t, c, h in zip(T, cols, hot))
-        tilt = (3.5 if flip % 2 else -3.5) if big else 0; tags = f"\\pos(540,{y})\\frz{tilt}{SPRING}"; put(a, end, "T", tags, line, plain if big else "{\\fs%d}" % size + " ".join(T), big or "white", soft="&H60&" if big else "&HB0&")
+        tilt = (3.5 if flip % 2 else -3.5) if big else 0; tags = f"\\pos(540,{y})\\frz{tilt}{SPRING}"; put(a, end, "T", tags, line, plain if big else "{\\fs%d}" % size + " ".join(T), big or "white", soft="&H60&" if big else "&HB0&", who="caption")
     if hook: q = hook.split("\\N"); put(*hook_time, "T" if glow else "Box", f"\\pos(540,330)\\fs{fit(max(q, key=len), 84, 940)}{SPRING}", hook, hook, "red")
     if banner: q = banner.split("\\N"); put(0, min(2.2, total), "Box", f"\\pos(540,220)\\fs{fit(max(q, key=len), 72, 900)}{SPRING}", banner, banner, halo=False)
     for at, l in labels:

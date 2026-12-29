@@ -83,7 +83,7 @@ def upload(file, title, description="", tags=(), at=None, niche="mixed", comment
     file = Path(file); h = history(); size = file.stat().st_size; when = next_slot(h) if at == "next" else None
     if at and not when: d = datetime.fromisoformat(at); d = d.astimezone(timezone.utc) if d.tzinfo else (lambda q: q - (uk(q) - q))(d.replace(tzinfo=timezone.utc)); when = d.strftime("%Y-%m-%dT%H:%M:%SZ")
     clean = lambda s: s.replace("<", "").replace(">", ""); text = promo.comment(niche, len(h["videos"]), comment if isinstance(comment, str) else None) if comment else None
-    body = {"snippet": {"title": clean(title)[:100], "description": clean(description)[:4900], "tags": list(tags)[:30], "categoryId": "17" if niche == "football" else "24"}, "status": {"privacyStatus": "private" if when else privacy, "selfDeclaredMadeForKids": False, **({"publishAt": when} if when else {})}}
+    body = {"snippet": {"title": clean(title)[:100], "description": clean(description)[:4900], "tags": list(tags)[:30], "categoryId": "17" if niche.startswith("football") else "24"}, "status": {"privacyStatus": "private" if when else privacy, "selfDeclaredMadeForKids": False, **({"publishAt": when} if when else {})}}
     _, hd, _ = call(API + "/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", json.dumps(body).encode(), {**auth(), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/mp4"}); link = {k.lower(): v for k, v in hd.items()}["location"]; step = 8 * 1024 * 1024; pos = 0; r = {}; stuck = 0
     with open(file, "rb") as f:
         while not r.get("id"):
@@ -115,7 +115,7 @@ def comments():
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True); ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = ap.add_subparsers(dest="do", required=True); s.add_parser("login"); s.add_parser("check"); s.add_parser("comments"); u = s.add_parser("upload")
-    u.add_argument("file"); u.add_argument("--title", required=True); u.add_argument("--description", default=""); u.add_argument("--tags", default=""); u.add_argument("--at"); u.add_argument("--niche", default="mixed", choices=["football", "streamers", "mixed"]); u.add_argument("--comment", nargs="?", const=True)
+    u.add_argument("file"); u.add_argument("--title", required=True); u.add_argument("--description", default=""); u.add_argument("--tags", default=""); u.add_argument("--at"); u.add_argument("--niche", default="mixed", choices=["football", "streamers", "mixed", "streamer_hype", "football_aura", "cinematic_drama", "wasted_meme"]); u.add_argument("--comment", nargs="?", const=True)
     a = ap.parse_args()
     try:
         if a.do == "login": login()

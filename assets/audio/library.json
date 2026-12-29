@@ -302,5 +302,13 @@
    "length": 0.35,
    "about": "Home-made tape stop for awkward or roast moments"
   }
+ ],
+ "vine_boom": [
+  {
+   "file": "sfx_impacts/vine_boom.wav",
+   "hit": 0.012,
+   "length": 1.1,
+   "about": "Home-made deep meme boom"
+  }
  ]
 }

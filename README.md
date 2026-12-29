@@ -16,6 +16,15 @@ Free clipping setup. Everything runs on this laptop: no subscription and no AI k
     .venv\Scripts\python viral_radar.py --words "sepak takraw"
     .venv\Scripts\python auto_ranker.py --niche streamers
     .venv\Scripts\python youtube_scheduler.py check
+    .venv\Scripts\python tools\make_clip.py plans\meme_takraw.json        (white-header meme layout, fast)
+    .venv\Scripts\python qa_check.py output\CLIP.mp4                        (quality scorecard; runs by itself after every render)
+    .venv\Scripts\python train_eval.py                                      (three test videos with scorecards in output\train\)
+    .venv\Scripts\python analyze_reference.py                               (measures videos you put in reference_clips\<style>\)
+    .venv\Scripts\python role_model_trainer.py                              (studies config\role_models.json; downloads only with --yes)
+    .venv\Scripts\python visual_emotion_miner.py video.mp4 --render         (scenes with little talking)
+    .venv\Scripts\python mood_matcher.py                                    (which music suits which style)
+    .venv\Scripts\python reddit_scout.py                                    (needs Reddit's app login or saved pages)
+    .venv\Scripts\python caption_linter.py --from "post title"              (three caption drafts)
 Plans are explained in `PLAN_FORMAT.md`.
 
 ## Sound licences

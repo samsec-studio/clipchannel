@@ -1,0 +1,14 @@
+{
+ "style": "wasted_meme",
+ "caption": "me celebrating before checking if it actually worked 💀😭",
+ "source_url": "https://www.youtube.com/watch?v=QmMJgqAf_vk",
+ "source": "temp/slices/QmMJgqAf_vk_7154_7174_hd.mp4",
+ "offset": 7154,
+ "segments": [
+  {"start": 7159.1, "end": 7164.6},
+  {"start": 7166.0, "end": 7169.2}
+ ],
+ "punch": 7168.3,
+ "sfx": [{"t": 7168.75, "sound": "vine_boom", "db": -11}],
+ "out": "output/meme_takraw.mp4"
+}

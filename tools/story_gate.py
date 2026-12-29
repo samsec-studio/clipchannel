@@ -137,6 +137,11 @@ def enforce(p, src_of, words_of, hold_speed=1.0):
         cover = [(oo, oo + words_end(ff)) for ff, oo in files]; name = f"#{g[0]['rank']} {g[0]['rank_label']}" if g[0].get("rank") else "clip"; first = len(out)
         def sp(s): r = next((r for r in s.get("speed_ramp", []) if r["start"] <= s["start"] + .05 and r["end"] >= s["end"] - .05), None); return [r["speed"]] if r else []
         parts = [[s["start"], s["end"], *sp(s)] for s in g]
+        said = [w for w in W if any(a <= (w["s"] + w["e"]) / 2 < b for a, b, *_ in parts)]; long_clip = mode == "edges" or not g[0].get("rank") and length(parts) > 15
+        if not said or long_clip:                                          # silent scene: nothing to protect; long or meme clip: only its starts and ends are checked
+            e = edge_problems(parts, W) if said else []; rep.append({"story": name, "ok": not e, "changed": False, "why": e, "phases": None, "climax": None, "note": "starts and ends only" if said else "no speech"}); out += g
+            if e: bad.append(f"{name}: " + "; ".join(e))
+            continue
         c = next((s["climax_time"] for s in g if s.get("climax_time") is not None), None)
         if c is None and t_all is not None and any(a <= t_all < b for a, b, *_ in parts): c = t_all
         val = None
@@ -161,7 +166,7 @@ def enforce(p, src_of, words_of, hold_speed=1.0):
     if p.get("ranks"):                                                     # segment numbers have changed
         p["ranks"] = [(next(i for i, s in enumerate(out) if s["rank"] == r), r, l) for _, r, l in p["ranks"]]
     p["segments"] = out
-    for r in rep: print(f"gate: {r['story']}: {'rebuilt' if r['changed'] else 'ok' if r['ok'] else 'NOT OK'}" + (f", setup {r['phases'][0]:.1f}s, punchline {r['phases'][1]:.1f}s, hold {r['phases'][2]:.1f}s" if r["phases"] else "") + (f"  ({'; '.join(r['why'][:3])})" if r.get("why") else ""), flush=True)
+    for r in rep: print(f"gate: {r['story']}: {'rebuilt' if r['changed'] else 'ok' if r['ok'] else 'NOT OK'}" + (f", setup {r['phases'][0]:.1f}s, punchline {r['phases'][1]:.1f}s, hold {r['phases'][2]:.1f}s" if r["phases"] else "") + (f"  ({'; '.join(r['why'][:3])})" if r.get("why") else "") + (f"  [{r['note']}]" if r.get("note") else ""), flush=True)
     if bad and mode == "strict": sys.exit("The story gate stopped this render:\n  " + "\n  ".join(bad) + "\nChoose other parts, or set \"gate\": \"warn\" in the plan.")
     return p, rep
 
