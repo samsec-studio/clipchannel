@@ -55,7 +55,9 @@ Right-click `tools/schedule_on_this_pc.ps1` > Run with PowerShell. It adds three
 - Words that must never appear: `config/blocked_words.txt`
 
 ## Part 3: the tournament and the trend sniper
-The daily workflow renders six moments for `channel_doomroast` (streamers) and `channel_lumacue` (football), keeps the best two of each, and only finds posts for `channel_nearr` (couples posts are other people's: ask the owner first). Extra secrets:
+The same workflow also builds one `kdrama_velocity` edit for `channel_lumacue` and one for `channel_nearr` and sends them to Telegram only (needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; a red job means no clean scene passed that day).
+
+The daily workflow renders six moments for `channel_doomroast` (streamers) and `channel_lumacue` (football), keeps the best two of each, and makes up to two `channel_nearr` couples memes from Reddit posts, sent to Telegram only with the creator's name and link (ask them before posting).
 
 | Name | What to paste |
 |---|---|
@@ -66,3 +68,9 @@ The daily workflow renders six moments for `channel_doomroast` (streamers) and `
 Without Telegram or an upload, the finished videos are thrown away with the machine.
 The **Trend Sniper** runs hourly but does nothing until you add the repository variable `TREND_SNIPER` = `on` (Settings > Secrets and variables > Actions > Variables).
 GitHub's terms do not allow using Actions for work that is not about the repository's software, and a video farm can get an account suspended. YouTube and Reddit also often refuse GitHub's computers.
+
+## Approve from your phone (couples clips)
+Each couples clip made in the cloud arrives in Telegram with an **Approve & Auto-Post** button. Ask the creator first, then tap it. Within about 15 minutes (GitHub is often later) the clip is scheduled on the @nearr.couples YouTube channel. TikTok and Instagram are posted by hand.
+
+Needed: the secrets `ARTIFACT_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `YT_CLIENT_SECRETS`, `YT_TOKEN_NEARR`, and the repository **variable** `UPLOAD` = `true`. Without `UPLOAD`, a tap only tells you it is switched off.
+

@@ -1,5 +1,5 @@
 """Sends to your own Telegram chat when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set (.env here, or GitHub secrets). Neither is ever printed."""
-import json, os, subprocess, tempfile, urllib.request, uuid
+import hmac, json, os, shutil, subprocess, tarfile, tempfile, urllib.request, uuid
 from pathlib import Path
 
 def setting(name):
@@ -26,11 +26,35 @@ def fit(f, limit=47_000_000):
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(f), "-c:v", "libx264", "-preset", "medium", "-b:v", str(rate), "-maxrate", str(int(rate * 1.15)), "-bufsize", str(rate * 2), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)], check=True)
     return out
 
-def video(path, caption=""):
+RELEASE = "cloud-drop"                                  # where clips wait for approval, encrypted: a public repository's files can be downloaded by anyone
+
+def gh(*args): return subprocess.run(["gh", "release", *args], capture_output=True, text=True, check=True).stdout
+
+def crypt(src, dst, decrypt=False):
+    subprocess.run(["openssl", "enc", *(["-d"] if decrypt else ["-salt"]), "-aes-256-cbc", "-pbkdf2", "-pass", "env:ARTIFACT_KEY", "-in", str(src), "-out", str(dst)], check=True, capture_output=True)
+
+def hold(path, post, meta):
+    """Puts a clip and its caption in the release until it is approved. Its id (which says nothing about the post), or None when that is not possible here."""
+    if not (shutil.which("gh") and shutil.which("openssl") and os.environ.get("ARTIFACT_KEY") and os.environ.get("GH_TOKEN")): return None
+    vid = hmac.new(os.environ["ARTIFACT_KEY"].encode(), str(post).encode(), "sha256").hexdigest()[:16]
+    try:
+        with tempfile.TemporaryDirectory() as d:
+            note, tar, locked = Path(d) / "meta.json", Path(d) / "clip.tar", Path(d) / f"pending_{vid}.enc"; note.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
+            with tarfile.open(tar, "w") as z: z.add(path, "video.mp4"); z.add(note, "meta.json")
+            crypt(tar, locked)
+            try: gh("view", RELEASE)
+            except subprocess.CalledProcessError: gh("create", RELEASE, "--title", RELEASE, "--notes", "Encrypted clips waiting for approval.", "--latest=false")
+            gh("upload", RELEASE, str(locked), "--clobber")
+    except (subprocess.CalledProcessError, OSError) as x: print(f"the clip could not be held for approval ({type(x).__name__})"); return None
+    return vid
+
+def video(path, caption="", approve=None):
+    """approve: an id from hold() puts the "Approve & Auto-Post" button under the video."""
     if not ready(): return False
     f = Path(path)
     if f.stat().st_size > 49_000_000: f = fit(f)
     if f.stat().st_size > 49_000_000: return message(f"{caption}\n(the video is over Telegram's 50 MB limit for bots)")
-    b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1080"), ("height", "1920")))
+    b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1080"), ("height", "1920"),
+        *([("reply_markup", json.dumps({"inline_keyboard": [[{"text": "✅ Approve & Auto-Post", "callback_data": f"approve:{approve}"}]]}, ensure_ascii=False))] if approve else [])))
     body += f'--{b}\r\nContent-Disposition: form-data; name="video"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
     return _post("sendVideo", body, f"multipart/form-data; boundary={b}")

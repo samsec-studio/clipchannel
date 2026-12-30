@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools")); TEMP = ROOT / "temp"
 import ab_hook_engine, caption_linter, cover_maker, extract_signals, hook_optimizer, score_windows as sw, story_gate, viral_radar as radar
-import beat_map, hud, notify, slices, vod_miner
+import beat_map, branding, hud, notify, slices, vod_miner
 from common import ytdlp
 FOOTBALL = r"ronaldo|messi|mbapp|yamal|neymar|haaland|football|soccer|penalty|goalkeeper|free ?kick|\bgoal\b|\bsiu+\b|\bsui+\b|world cup|champions league|takra|header|juggl"
 TOPICS = [(r"bathroom|toilet|\bpee\b", "BATHROOM EMERGENCY"), (r"back ?flip", "BACKFLIP TIME"), (r"ronaldo|\bsiu+\b|\bsui+\b", "RONALDO MOMENT"), (r"messi", "MESSI TALK"), (r"penalty|free ?kick|goalkeeper|\bgoal\b", "FOOTBALL TEST"), (r"\$\d|dollars|money", "MONEY MOMENT"), (r"marry|girlfriend|\bdate\b|\bkiss", "RIZZ MOMENT"),
@@ -333,14 +333,14 @@ def plan(ms, files, niche, out, cta=None, want=5):
             if q[0] <= c < q[1]: g.update(climax_time=c, punch=[c], shake=[c])
             seg.append(g)
         info = meta(used, niche, [], "clip")
-        return {"title": info["title"], "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": True, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c}, used, info
+        return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": True, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c}, used, info
     seg, labels = [], []
     for k, (s, m, f, off, parts) in enumerate(reversed(top)):                # the best one last, as #1
         r = n - k; l = label(s["words"], s["climax"] - off, labels); labels.append(l); c = s["climax"]
         seg.append({"rank": r, "rank_label": l, "source": f, "offset": off, "source_url": m["url"], "parts": parts, "climax_time": c if r == 1 else None, "hype_words": s["hype_words"], "punch": [c], "shake": [c], "tension": round(.4 + .6 * k / max(1, n - 1), 2)})
     info = meta(used, niche, labels)
     best = max(q[0] for q in S); score = ab_hook_engine.viral_score(S[0][0], best)
-    return {"title": info["title"], "hook_title": header(used, niche, n), "music": "auto", "gate": "edges", "reaction_pip": True, "debate_tag": hook_optimizer.debate(int(used[0]["start"])), "viral_score": score, "out": out, "cta_text": cta, "page": page, "segments": seg}, used, info
+    return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "hook_title": header(used, niche, n), "music": "auto", "gate": "edges", "reaction_pip": True, "debate_tag": hook_optimizer.debate(int(used[0]["start"])), "viral_score": score, "out": out, "cta_text": cta, "page": page, "segments": seg}, used, info
 
 def meme_plan(m, f, off, ws, out):
     """A wasted_meme plan for one moment: its best story, and three caption drafts. ws: the words of the part, on its own clock."""

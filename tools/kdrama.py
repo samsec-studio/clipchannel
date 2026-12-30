@@ -13,10 +13,11 @@ import hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 import numpy as np
 import cv2
-import beat_map, look, mixer
+import beat_map, branding, look, mixer
 from common import FONTS, FONT, ROOT, encoder, ytdlp
 
 W, H, FPS = 1080, 1920, 30
+CI = bool(os.environ.get("GITHUB_ACTIONS"))                    # the logs of a public repository are public: no titles or links there
 GRADE = "eq=contrast=1.06:saturation=0.92:gamma=1.04,colorbalance=rs=-0.04:gs=0.01:bs=0.06:rh=0.05:gh=0.02:bh=-0.03"
 TITLE_Y, MARK_Y = .54, .78
 ENTRY, TAIL, FADE = .45, .9, .6                       # seconds: the fast start of a shot, the held end, the fade to black
@@ -149,7 +150,7 @@ def render(p, plan_name, t0=None, preview=False):
     if len(shots) < 6: raise SystemExit(f"Only {len(shots)} close-ups; this style needs 6 to 8.")
     cuts = cuts[:len(shots) + 1]; lengths = [b - a for a, b in zip(cuts, cuts[1:])]; lengths[-1] += TAIL
     edges = np.round((act1 + np.concatenate([[0], np.cumsum(lengths)])) * FPS).astype(int); total = edges[-1] / FPS; n1 = edges[0]
-    title = title_layer(p.get("title", "THE GOAT:")); word = p.get("watermark", "LUMACUE").upper(); mark = marks(word)
+    title = title_layer(p.get("title", "THE GOAT:")); word = (p.get("watermark") or branding.channels()["channel_lumacue"]["wordmark"]).upper(); mark = marks(word)
     silent = work / f"{out.stem}_v.mp4"
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", *encoder(), "-pix_fmt", "yuv420p", str(silent)], stdin=subprocess.PIPE)
     def write(img, i):
@@ -328,7 +329,7 @@ def found(cfg, channel, most=10):
     queries = c["queries"] + [q.replace(" scene 4k", " scenepack 4k") for q in c["queries"] if " scene 4k" in q]
     targets = [(f"ytsearch12:{q}", None, 12) for q in queries] + [(f"{u}/search?query={q.replace(' ', '+')}", n, 3) for n, u in official_names.items() for q in c.get("shows", [])]
     for target, official, end in targets:
-        _, out, _ = ytdlp("--flat-playlist", "--dump-json", "--ignore-errors", "--no-warnings", "--playlist-end", str(end), target, timeout=150, cookies=False)
+        _, out, _ = ytdlp("--flat-playlist", "--dump-json", "--ignore-errors", "--no-warnings", "--playlist-end", str(end), target, timeout=150, cookies=CI)
         for line in out.splitlines():
             try: v = json.loads(line)
             except ValueError: continue
@@ -343,7 +344,7 @@ def plan(url, cfg, channel, title=None):
     import hud, slices, vod_miner, visual_director
     from auto_director import crop_bars
     for wait in (150, 300):                                                # it sometimes does not answer the first time
-        code, out, _ = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=wait, cookies=False)
+        code, out, _ = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=wait, cookies=CI)
         if not code and out.strip().startswith("{"): break
     else: return None, "YouTube did not describe it"
     info = json.loads(out); dur = float(info.get("duration") or 0); vid = info["id"]; c = cfg["channels"][channel]; length = float(cfg.get("section_seconds", 30))
@@ -358,7 +359,7 @@ def plan(url, cfg, channel, title=None):
     judged = []; why = []
     for f in files:                                                        # look at each section before anything is cut
         v = visual_director.judge(f, " ".join(w["w"] for w in words_of(f)), "kdrama", title=info.get("title", ""), hits=[t for t, _ in beat_map.hits(f)])
-        if v: print(f"  seen: {v['score']}/100{', text or logo on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
+        if v and not CI: print(f"  seen: {v['score']}/100{', text or logo on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
         if v and (v["burned_text"] or not v["passed"]): why.append("subtitles or a mark on screen" if v["burned_text"] else f"too little happens ({v['score']}/100)"); continue
         judged.append((f, v))
     if not judged: return None, "; ".join(why)
@@ -378,7 +379,7 @@ def plan(url, cfg, channel, title=None):
     else: start, dialogue = setup_scene(best_file, shots)
     pick = int(hashlib.md5(vid.encode()).hexdigest(), 16); title = title or (v and v["line"]) or c["titles"][pick % len(c["titles"])]
     songs = [k for k, t in tracks(c["moods"]) if t["mood"] == c["moods"][0] and t["drop_timestamp"] >= 7]           # take turns between the account's own sounds
-    p = {"style": "kdrama_velocity", "title": title, "watermark": c["watermark"], "moods": c["moods"], "music": songs[pick % len(songs)] if songs else "auto", "source_url": url, **extra, "setup": {"source": str(best_file), "start": float(start), "dialogue": dialogue}, "shots": shots, "out": f"output/kdrama/{channel}_{vid}.mp4"}
+    p = {"style": "kdrama_velocity", "title": title, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "music": songs[pick % len(songs)] if songs else "auto", "source_url": url, **extra, "setup": {"source": str(best_file), "start": float(start), "dialogue": dialogue}, "shots": shots, "out": f"output/kdrama/{channel}_{vid}.mp4"}
     f = ROOT / f"plans/kdrama_{channel}_{vid}.json"; f.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8"); return f, None
 
 def route(title, cfg):
@@ -389,23 +390,28 @@ def run(url=None, channel="both", title=None, yes=False, send=False):
     import notify
     cfg = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))["kdrama_velocity"]
     if channel == "both" and url:
-        _, out, _ = ytdlp("--flat-playlist", "--dump-json", "--no-warnings", url, timeout=300, cookies=False)
+        _, out, _ = ytdlp("--flat-playlist", "--dump-json", "--no-warnings", url, timeout=300, cookies=CI)
         try: channel = route(json.loads(out.splitlines()[0]).get("title", ""), cfg) or "both"
         except (ValueError, IndexError): pass
         if channel == "both": print("The title does not say which account this is for: add --channel lumacue or --channel nearr."); return 1
     if channel == "both": return max(run(None, name, title, yes, send) for name in cfg["channels"])
     if channel not in cfg["channels"]: print("Channels: " + ", ".join(cfg["channels"])); return 1
-    L = [{"url": url, "title": ""}] if url else [{"url": f"https://www.youtube.com/watch?v={v['id']}", "title": v.get("title", ""), "views": v.get("view_count")} for v in found(cfg, channel)]
+    used_file = ROOT / f"state/kdrama_used_{channel}.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
+    L = [{"url": url, "title": ""}] if url else [{"url": f"https://www.youtube.com/watch?v={v['id']}", "title": v.get("title", ""), "views": v.get("view_count")} for v in found(cfg, channel) if v["id"] not in used]                 # never the same scene twice
     if not L: print("No scenes found."); return 1
-    for v in L: print(f"  {v.get('views') or 0:>12,} views  {v['url']}  {v['title'][:70]}")
+    for v in [] if CI else L: print(f"  {v.get('views') or 0:>12,} views  {v['url']}  {v['title'][:70]}")
     if not yes: print("Studios own this footage and can mute, block or strike it. Run again with --yes to download short sections and edit them."); return 0
     for v in L:
         try: p, why = plan(v["url"], cfg, channel, title)
-        except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, SystemExit) as x: p, why = None, f"could not be used ({type(x).__name__}: {str(x)[:90]})"
+        except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, SystemExit) as x: p, why = None, f"could not be used ({type(x).__name__}" + ("" if CI else f": {str(x)[:90]}") + ")"
         if not p: print("skipped: " + why, flush=True); continue
-        print(f"plan: {p}", flush=True)
-        subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(p)], cwd=ROOT, check=True)
+        if not CI: print(f"plan: {p}", flush=True)
+        subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(p)], cwd=ROOT, check=True, capture_output=CI)
         video = ROOT / json.loads(p.read_text(encoding="utf-8"))["out"]
-        if send and notify.ready(): print("sent to Telegram:", notify.video(video, f"kdrama_velocity test for {channel} (not posted)"))
+        used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps([*used, v["url"].split("v=")[-1][:11]][-200:]), encoding="utf-8")
+        print(f"{channel}: an edit was made", flush=True)
+        if send:
+            sent = notify.ready() and notify.video(video, f"kdrama_velocity for {channel} (not posted)")
+            print("sent to Telegram:", bool(sent)); return 0 if sent else 1
         return 0
     print("No scene passed the checks."); return 1

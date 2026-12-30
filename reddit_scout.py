@@ -8,7 +8,8 @@ Three ways to get the lists, tried in this order:
   2. Pullpush (api.pullpush.io), a public archive of Reddit run by others. No login or cookies. It gives real scores, lengths and video
      links, but it runs months behind (newest post 13 Oct when tried on 29 Dec 2026) and is often slow. So: all-time top, not today's.
   3. result pages you saved as temp/reddit/<anything>.json from your own browser, when the other two give nothing
-It does not disguise itself as a browser, and nothing found here is downloaded or posted by itself: the videos belong to the people who made them."""
+It does not disguise itself as a browser. The videos belong to the people who made them: nothing found here is posted by itself. The couples cloud job
+(render_tournament.py couples) makes memes of them and sends those to your Telegram with the creator's name and link, for you to decide."""
 import argparse, base64, http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
@@ -141,8 +142,13 @@ def posts(category="wasted_meme"):
 
 def get(url, permission, category="wasted_meme"):
     """Download one post that may be used, and write its plan."""
-    import subprocess
     if not permission or len(permission.strip()) < 8: sys.exit('This is someone else\'s video. Ask them first, then pass --permission "who said yes, and when". Your own videos: --permission "my own video".')
+    plan = plan_of(url, category, permission.strip())
+    print(f"Saved the video and {plan.name}. Read the caption (it is only a draft), then: python tools/make_clip.py plans/{plan.name}")
+
+def plan_of(url, category, permission, strict=False):
+    """Downloads one post and writes its meme plan. strict (the couples job): None for a clip that is dull or not about a couple."""
+    import subprocess
     m = re.search(r"/comments/(\w+)", url)
     if not m: sys.exit("That is not a Reddit post address.")
     try: post = next(iter(pullpush(ids=m[1])), None)
@@ -163,9 +169,11 @@ def get(url, permission, category="wasted_meme"):
     import visual_director
     seen = visual_director.judge(src, title, category, title=title)
     if seen and seen["line"]: pick, drafts = seen["line"], [{"text": seen["line"]}, *drafts]
+    sub = ((post or {}).get("subreddit") or url.split("/r/")[-1].split("/")[0]).lower()
+    if strict and (not seen["passed"] if seen else not re.search("couple|relationship", sub)): src.unlink(); info.unlink(missing_ok=True); return None      # no vision model: couples subreddits only
     if seen and not seen["passed"]: print(f"Note: little happens on screen ({seen['score']}/100). You may want another clip.")
-    plan = ROOT / f"plans/meme_reddit_{m[1]}.json"; plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "keep_whole": True, "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_title": title, "top_comments": comments, "source_url": url, "credit": who, "permission": permission.strip(), "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"Saved {src.name} ({dur:.0f}s) and {plan.name}. Read the caption (it is only a draft), then: python tools/make_clip.py plans/{plan.name}")
+    plan = ROOT / f"plans/meme_reddit_{m[1]}.json"; plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "keep_whole": True, "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_title": title, "top_comments": comments, "source_url": url, "credit": who, "permission": permission, "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return plan
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)

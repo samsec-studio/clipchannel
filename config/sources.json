@@ -167,7 +167,6 @@
     },
     "channels": {
       "lumacue": {
-        "watermark": "LUMACUE",
         "moods": [
           "kdrama_velocity",
           "phonk_hype",
@@ -201,7 +200,6 @@
         ]
       },
       "nearr": {
-        "watermark": "NEARR",
         "moods": [
           "couples_meme",
           "kdrama_velocity",

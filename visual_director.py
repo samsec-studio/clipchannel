@@ -17,7 +17,7 @@ KINDS = {      # what counts, the name of the line to write, how to write it
                "title", '2 to 4 words, at most 22 characters, a bold line about what is visibly happening, in the style of "DEFINE REVENGE:" or "LOWER YOUR VOICE."'),
     "wasted_meme": ("The video is a meme clip. High scores: a visible gag, fail, surprise or big reaction.",
                     "caption", "8 to 11 words, all lowercase, one emoji at the very end, deadpan group-chat voice, about what is visibly happening"),
-    "couples_meme": ("The video is a couples meme. High scores: visible affection, teasing, a surprise or a big reaction between the two.",
+    "couples_meme": ("The video is a couples meme. High scores: visible affection, teasing, a surprise or a big reaction between the two. If it does not show a couple, score under 50.",
                      "caption", "8 to 11 words, all lowercase, one emoji at the very end, deadpan group-chat voice, about what the two are visibly doing"),
     "action": ("The video is a movie fight or stunt. High scores: hits, falls, chases, weapons drawn, visible impact.",
                "caption", "a point-of-view hook of 5 to 10 words, all lowercase, one emoji at the end, that leaves the viewer wanting the ending")}

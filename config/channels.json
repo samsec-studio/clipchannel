@@ -1,0 +1,32 @@
+{
+ "_help": "Every video is stamped with its channel's handle; kdrama_velocity types the wordmark instead. 'kinds' are the presets, niches and styles that belong to the channel. A plan's own \"channel\" wins. action_cinema belongs to none of the three, so it carries no handle.",
+ "channel_doomroast": {
+  "handle": "@doomroast.clips",
+  "wordmark": "DOOMROAST",
+  "kinds": [
+   "wasted_meme",
+   "wasted_trilogy",
+   "top5",
+   "streamer_hype",
+   "streamers",
+   "mixed"
+  ]
+ },
+ "channel_lumacue": {
+  "handle": "@lumacue.edits",
+  "wordmark": "LUMACUE",
+  "kinds": [
+   "football_aura",
+   "cinematic_drama",
+   "football"
+  ]
+ },
+ "channel_nearr": {
+  "handle": "@nearr.couples",
+  "wordmark": "NEARR",
+  "kinds": [
+   "couples_meme",
+   "couples"
+  ]
+ }
+}

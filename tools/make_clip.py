@@ -242,7 +242,7 @@ def main():
     print(f"{total:.1f}s, {len(P)} pieces, sound {loud:.1f} LUFS" + (f", {music[0].name} at {music[1]['bpm']} BPM, {snaps} cuts and events moved onto beats, climax {co and round(co, 2)}" if music else "") + (f", music silent {cutout[0]:.2f}-{cutout[1]:.2f}" if cutout else ""), flush=True)
 
     # ---- picture
-    mark = None if p.get("page") else branding.mark(); mark_y = branding.load()["y"] * H; mark_x = branding.place(mark, W)
+    mark = None if p.get("page") else branding.mark({**raw, **p}); mark_y = branding.load()["y"] * H; mark_x = branding.place(mark, W)
     if box or top_text: mark_x, mark_y = W / 2, .80 * H                     # the top belongs to the hook
     peak_final = None; peak = co if co is not None and co < total else .6 * total; peak_img = None
     clip_title = p.get("title") or cover_maker.title("ranking" if p.get("ranks") else "clip", " ".join(w["w"] for w in words), sum(map(ord, name)))

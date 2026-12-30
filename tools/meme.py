@@ -25,7 +25,7 @@ def font_file():
         if f.exists(): return f
     return FONT
 
-def header(text, out, video_top):
+def header(text, out, video_top, handle):
     """White bold lowercase caption just above the video, plus the handle below it. Saved as a see-through full screen. Returns (lines, box of the caption)."""
     from PIL import Image, ImageDraw, ImageFont
     tokens = re.findall(rf"{look.EMO.pattern}|[^\s\U0001F300-\U0001FAFF\u2600-\u27BF]+|\n", text.lower())
@@ -54,7 +54,7 @@ def header(text, out, video_top):
     words = im.crop(im.getbbox()); x, y = (W - words.width) // 2, max(CAPTION_TOP, video_top - CAPTION_GAP - words.height)      # placed by the ink, so the gap is exact
     box = [x / W, y / H, (x + words.width) / W, (y + words.height) / H]; im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); im.paste(words, (x, y)); d = ImageDraw.Draw(im)
     c = branding.load()
-    if c["enabled"] and c["handle"].strip(): d.text((W / 2, int(.82 * H)), c["handle"], font=ImageFont.truetype(str(font_file()), 30), fill=(128, 128, 128, 255), anchor="mm")
+    if c["enabled"] and handle: d.text((W / 2, int(.82 * H)), handle, font=ImageFont.truetype(str(font_file()), 30), fill=(128, 128, 128, 255), anchor="mm")
     im.save(out); return len(lines), box
 
 def trim(segs, off, words, src, punch):
@@ -92,7 +92,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     at = 0; chains = []; inputs = []; audio = []; heights = []; fps = p.get("fps", 30); words = []
     png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
     sizes = [json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0] for f, _ in files]
-    lines, box = header(p["caption"], png, min(middle - int(min(VH, W * q["height"] / q["width"])) // 2 for q in sizes))     # the highest video edge
+    lines, box = header(p["caption"], png, min(middle - int(min(VH, W * q["height"] / q["width"])) // 2 for q in sizes), branding.handle(p))     # the highest video edge
     for i, (s, (f, off)) in enumerate(zip(segs, files)):
         q = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0]; sw, sh = q["width"], q["height"]; heights.append(sh)
         if sh < 1080: raise SystemExit(f"{f.name} is {sw}x{sh}. This style needs a 1080p source or better (bestvideo[height>=1080]).")

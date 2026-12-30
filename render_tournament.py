@@ -2,7 +2,7 @@
    python render_tournament.py render --niche streamers --slot 0     one candidate -> output/tournament/streamers_0.mp4 + .json
    python render_tournament.py pick --keep 2                          ranks every .json there and delivers the winners
    python render_tournament.py all --niche streamers                  all six one after another on this PC (slow)
-   python render_tournament.py research --niche couples_meme          finds posts only and sends the links to Telegram
+   python render_tournament.py couples --keep 2                       couples memes from Reddit, to Telegram only, with the creator's name and link
 The score is about picture and sound: the quality check, sharpness, movement, cuts on the beat, loudness. It cannot tell which moment is funnier."""
 import argparse, json, os, shutil, subprocess, sys, time
 from pathlib import Path
@@ -64,20 +64,40 @@ def pick(keep):
         vault_scheduler.add(f, False, r["niche"], r["title"], r["description"], r["tags"]); h = yts.history()
     vault_scheduler.run(upload=os.environ.get("UPLOAD") == "true")
 
-def research(niche):
-    """Find posts, never render them: they are other people's videos, so each one needs its owner's yes first."""
-    import contextlib, io, scout_viral
-    with contextlib.redirect_stdout(io.StringIO() if CI else sys.stdout): scout_viral.scout(niche=niche, show=10)
-    rows = [r for r in json.loads((ROOT / "temp/viral_pool.json").read_text(encoding="utf-8")) if r.get("niche") == niche or r.get("priority") == "urgent"][:10]
-    print(f"{len(rows)} posts found")
-    if rows and notify.ready(): notify.message(f"{niche}: ask the owner before using any of these\n" + "\n".join(f"{r['creator']}: {r['url']}" for r in rows))
+def couples(keep):
+    """The couples channel: popular Reddit posts made into memes and sent to Telegram with the creator's name and link.
+    They are other people's videos, so nothing here uploads or queues them. Public logs get no titles, names or links."""
+    import contextlib, io, qa_check, reddit_scout
+    import auto_director, visual_director                 # loaded before the output is muted: they set up the real one
+    quiet = lambda: contextlib.redirect_stdout(io.StringIO() if CI else sys.stdout)
+    used_file = ROOT / "state/couples_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
+    with quiet(): posts = [p for p in reddit_scout.posts("couples_meme") if p["id"] not in used]
+    print(f"{len(posts)} posts to look at"); made = 0
+    for post in posts[:15]:
+        if made >= keep: break
+        try:
+            with quiet(): plan = reddit_scout.plan_of(post["url"], "couples_meme", "not asked: creator credited in the caption", strict=True)
+            used.append(post["id"])
+            if not plan: print("passed over: dull, or not about a couple"); continue
+            subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
+            video = ROOT / f"output/{plan.stem}.mp4"
+            if not qa_check.check(video, quiet=True)["passed"]: print("passed over: failed the quality check"); continue
+        except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x: print(f"passed over: could not be used ({type(x).__name__})"); continue
+        caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
+        credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
+        held = notify.hold(video, post["id"], {"title": caption, "description": f"{caption}\n\n{credit}\n\n#shorts"})      # for the approval button
+        sent = notify.ready() and notify.video(video, f"@nearr.couples\n{caption}\n\n{credit}", approve=held)
+        made += 1; print("sent to Telegram" if sent else "made, but not sent")
+    used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
+    print(f"{made} couples memes made")
+    if not made and notify.ready(): notify.message("@nearr.couples: no couples clip met the bar in this run")
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("do", choices=["render", "pick", "all", "research"]); ap.add_argument("--niche", default="streamers"); ap.add_argument("--slot", type=int, default=0); ap.add_argument("--keep", type=int, default=2); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("do", choices=["render", "pick", "all", "couples"]); ap.add_argument("--niche", default="streamers"); ap.add_argument("--slot", type=int, default=0); ap.add_argument("--keep", type=int, default=2); a = ap.parse_args()
     if a.do == "render": render(a.niche, a.slot)
     elif a.do == "pick": pick(a.keep)
-    elif a.do == "research": research(a.niche)
+    elif a.do == "couples": couples(a.keep)
     else:
         for k in range(COUNT): subprocess.run([sys.executable, __file__, "render", "--niche", a.niche, "--slot", str(k)], cwd=ROOT)
         pick(a.keep)

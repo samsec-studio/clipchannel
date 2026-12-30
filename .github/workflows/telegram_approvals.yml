@@ -1,0 +1,52 @@
+name: Telegram approvals
+# Reads taps on "Approve & Auto-Post" and schedules the tapped clip. It uploads only while the repository variable UPLOAD is true.
+on:
+  schedule:
+    - cron: "*/15 * * * *"        # GitHub often starts timed jobs late
+  workflow_dispatch:
+permissions:
+  contents: write                 # to remove an approved clip from the cloud-drop release
+concurrency:
+  group: telegram-approvals
+  cancel-in-progress: false
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+jobs:
+  poll:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/cache/restore@v4          # what was already scheduled, and when
+        with:
+          path: state/history.json
+          key: approvals-${{ github.run_id }}
+          restore-keys: approvals-
+      - name: Write the logins
+        env:
+          YT_CLIENT_SECRETS: ${{ secrets.YT_CLIENT_SECRETS }}
+          YT_TOKEN_JSON: ${{ secrets.YT_TOKEN_NEARR }}
+        run: python tools/ci_secrets.py
+      - name: Act on the approvals
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          UPLOAD: ${{ vars.UPLOAD == 'true' }}
+        run: python tools/approvals.py
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('state/history.json') != ''
+        with:
+          path: state/history.json
+          key: approvals-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp output state
