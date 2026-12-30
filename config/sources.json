@@ -73,7 +73,14 @@
         "funniest streamer fails #shorts",
         "cartoon out of context #shorts"
       ],
-      "min_views": 1000
+      "min_views": 1000,
+      "subreddits": [
+        "LivestreamFail",
+        "AbruptChaos",
+        "ContagiousLaughter",
+        "InstantKarma"
+      ],
+      "min_score": 800
     },
     "couples_meme": {
       "tiktok_profiles": [],
@@ -157,9 +164,9 @@
     ]
   },
   "football_aura": {
-    "_help": "Real match footage with commentary for Lumacue (the captions need spoken words). Clips with a score box or logo in a corner are passed over. Sent to Telegram only.",
+    "_help": "Real match footage with commentary for Lumacue (the captions need spoken words). From a longer video only the most replayed stretch is taken. Clips with a score box or logo in a corner are passed over. Sent to Telegram only.",
     "section_seconds": 26,
-    "max_seconds": 180,
+    "max_seconds": 900,
     "queries": [
       "cristiano ronaldo goal 4k 60fps free clip",
       "cristiano ronaldo free kick 4k 60fps free clip",
@@ -168,13 +175,17 @@
       "mbappe goal 4k 60fps free clip commentary",
       "lamine yamal goal 4k 60fps free clip commentary",
       "ronaldinho goal 4k free clip commentary",
-      "zidane goal 4k 60fps free clip commentary"
+      "zidane goal 4k 60fps free clip commentary",
+      "football skills 4k 60fps free clips commentary",
+      "best goals 4k free to use clips commentary",
+      "ronaldo legendary moments 4k commentary",
+      "messi legendary goals 4k commentary"
     ],
     "match": "ronaldo|messi|neymar|mbapp|yamal|ronaldinho|zidane|haaland|bellingham|vinicius|rooney|kaka",
     "never": "\\bedit\\b|reaction|efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|training|podcast|audio|interview|arabic|spanish|transition"
   },
   "kdrama_velocity": {
-    "_help": "Fight, confrontation, entrance and emotional scenes, official uploads first; never full episodes. Only short sections are downloaded. A section with a mark in a corner is skipped.",
+    "_help": "Scene packs and twixtor packs first (many clean scenes, no subtitles), then single scenes, official uploads last. Never full episodes. Only short sections are downloaded. A section with a mark in a corner or subtitles is skipped.",
     "section_seconds": 30,
     "max_minutes": 20,
     "official_channels": {
@@ -191,15 +202,21 @@
           "emotional_slowed"
         ],
         "titles": [
-          "DEFINE REVENGE:",
           "THE GOAT:",
-          "LOWER YOUR VOICE."
+          "NO MERCY:",
+          "DEFINE REVENGE:"
         ],
         "queries": [
-          "weak hero class 1 fight scene 4k",
-          "vincenzo badass entrance scene 4k",
-          "the glory confrontation scene 4k",
-          "bloodhounds fight scene 4k"
+          "vincenzo badass scene twixtor 4k",
+          "vincenzo cassano scene pack 4k",
+          "weak hero class twixtor 4k scenepack",
+          "weak hero class fight scene 4k",
+          "bloodhounds scenepack 4k",
+          "the glory moon dong eun scene pack 4k",
+          "my name yoon ji woo scenepack 4k",
+          "song joong ki badass scene pack 4k",
+          "park ji hoon weak hero scene pack 4k",
+          "a shop for killers scene pack 4k"
         ],
         "shows": [
           "weak hero",
@@ -213,7 +230,12 @@
           "bloodhounds",
           "revenge",
           "suho",
-          "sieun"
+          "su-ho",
+          "sieun",
+          "si-eun",
+          "song joong",
+          "my name",
+          "shop for killers"
         ]
       },
       "nearr": {
@@ -224,14 +246,18 @@
           "high_tension"
         ],
         "titles": [
-          "DEFINE LOVE:",
           "SHE KNEW:",
-          "THE ONE:"
+          "THE ONE:",
+          "DEFINE LOVE:"
         ],
         "queries": [
-          "its okay to not be okay emotional scene 4k",
+          "queen of tears scene pack 4k",
           "queen of tears emotional scene 4k",
-          "strong woman do bong soon fight scene 4k"
+          "lovely runner rain scene twixtor",
+          "lovely runner sun jae im sol scene pack 4k",
+          "kim ji won queen of tears twixtor 4k",
+          "its okay to not be okay scene pack 4k",
+          "strong woman do bong soon scene pack 4k"
         ],
         "shows": [
           "queen of tears",
@@ -244,7 +270,12 @@
           "moon-young",
           "strong woman",
           "do bong soon",
-          "bong-soon"
+          "bong-soon",
+          "lovely runner",
+          "sun jae",
+          "sunjae",
+          "hae-in",
+          "hae in"
         ]
       }
     }

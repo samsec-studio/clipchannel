@@ -4,6 +4,7 @@
    python render_tournament.py all --niche streamers                  all six one after another on this PC (slow)
    python render_tournament.py all --niche football --review          the same, but the winners only go to Telegram: never posted, never queued
    python render_tournament.py couples --keep 2                       couples memes from Reddit, to Telegram only, with the creator's name and link
+   python render_tournament.py chaos --keep 2                         the same for Doomroast: fails, chaos and instant karma; no approval button
 The score is about picture and sound: the quality check, sharpness, movement, cuts on the beat, loudness. It cannot tell which moment is funnier."""
 import argparse, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
@@ -118,41 +119,43 @@ def reel(best, video):
     except (RuntimeError, OSError, KeyError, ValueError, subprocess.CalledProcessError) as x:
         why = str(x) if isinstance(x, RuntimeError) else type(x).__name__; print(f"Instagram: not posted ({why})"); notify.message(f"Instagram did not post ({channel}): {why[:300]}")
 
-def couples(keep):
-    """The couples channel: popular Reddit posts made into memes and sent to Telegram with the creator's name and link.
+LANES = {"couples": ("couples_meme", "@nearr.couples", "couples"), "chaos": ("wasted_meme", "@doomroast.clips", "Doomroast")}      # what to look for, whose account, its name in the log
+
+def couples(keep, lane="couples"):
+    """Popular Reddit posts made into memes and sent to Telegram with the creator's name and link: couples for NEARR, chaos for Doomroast.
     They are other people's videos, so nothing here uploads or queues them. Public logs get no titles, names or links."""
     import qa_check, reddit_scout
     import auto_director, visual_director                 # loaded before the output is muted: they set up the real one
-    used_file = ROOT / "state/couples_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
-    with outcome.listen() as heard: posts = [p for p in reddit_scout.posts("couples_meme") if p["id"] not in used]
-    print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [outcome.reason(heard.text()) or "no couples post that was not used before"]
+    kind, handle, name = LANES[lane]; used_file = ROOT / f"state/{lane}_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
+    with outcome.listen() as heard: posts = [p for p in reddit_scout.posts(kind) if p["id"] not in used]
+    print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [outcome.reason(heard.text()) or f"no {name} post that was not used before"]
     for post in posts[:15]:
         if made >= keep: break
         try:
-            with outcome.listen(): plan = reddit_scout.plan_of(post["url"], "couples_meme", "not asked: creator credited in the caption", strict=True)
+            with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True)
             used.append(post["id"])
             if not plan:
-                eye = ROOT / f"state/vision/reddit_{post['id']}.json"; tried.append(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else "not from a couples subreddit"); print("passed over: " + tried[-1]); continue
+                eye = ROOT / f"state/vision/reddit_{post['id']}.json"; tried.append(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else "nobody could look at it" if lane == "chaos" else "not from a couples subreddit"); print("passed over: " + tried[-1]); continue
             subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
             video = ROOT / f"output/{plan.stem}.mp4"
             if not qa_check.check(video, quiet=True)["passed"]: tried.append("failed the picture and sound check"); print("passed over: " + tried[-1]); continue
         except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x: tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be made ({type(x).__name__})")); print("passed over: " + tried[-1]); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
-        held = notify.hold(video, post["id"], {"title": caption, "description": f"{caption}\n\n{credit}\n\n#shorts"})      # for the approval button
-        sent = notify.ready() and notify.video(video, f"@nearr.couples\n{caption}\n\n{credit}", approve=held)
+        held = notify.hold(video, post["id"], {"title": caption, "description": f"{caption}\n\n{credit}\n\n#shorts"}) if lane == "couples" else None      # for the approval button
+        sent = notify.ready() and notify.video(video, f"{handle}\n{caption}\nFOR REVIEW, not posted\n\n{credit}", approve=held)
         made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
-    print(f"{made} couples memes made")
+    print(f"{made} {name} memes made")
     if not made: outcome.note("; ".join(dict.fromkeys(tried))[:300])
-    if not made and notify.ready(): notify.message(outcome.report("@nearr.couples", tried))
+    if not made and notify.ready(): notify.message(outcome.report(f"{handle} (Reddit)", tried))
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("do", choices=["render", "pick", "all", "couples"]); ap.add_argument("--niche", default="streamers"); ap.add_argument("--slot", type=int, default=0); ap.add_argument("--keep", type=int, default=2); ap.add_argument("--review", action="store_true"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("do", choices=["render", "pick", "all", *LANES]); ap.add_argument("--niche", default="streamers"); ap.add_argument("--slot", type=int, default=0); ap.add_argument("--keep", type=int, default=2); ap.add_argument("--review", action="store_true"); a = ap.parse_args()
     if a.do == "render": render(a.niche, a.slot)
     elif a.do == "pick": pick(a.keep, review=a.review)
-    elif a.do == "couples": couples(a.keep)
+    elif a.do in LANES: couples(a.keep, a.do)
     else:
         for k in range(COUNT): subprocess.run([sys.executable, __file__, "render", "--niche", a.niche, "--slot", str(k)], cwd=ROOT)
         pick(a.keep, a.niche, a.review)

@@ -31,7 +31,7 @@ def wrong_channel(plan):
     if channel_of(plan) != "channel_lumacue": return None
     if not {plan.get("preset"), plan.get("style")} & set(LUMACUE): return "Lumacue takes only football aura and K-drama edits"
     used = json.dumps([plan.get("source"), plan.get("source_url"), plan.get("segments"), plan.get("setup")])
-    ids = set(re.findall(r"(?:v=|youtu\.be/)([\w-]{11})", used)) | set(re.findall(r"([\w-]{11})_\d+_\d+(?:_nobars)?_hd", used))
+    ids = set(re.findall(r"(?:v=|youtu\.be/)([\w-]{11})", used)) | set(re.findall(r"([\w-]{11})_\d+_\d+(?:_4k)?(?:_nobars)?_hd", used))
     seen = [json.loads(f.read_text(encoding="utf-8")) for i in ids if (f := ROOT / f"temp/radar/{i}.info.json").exists()]      # every stream that was looked at leaves its details here
     if any(streamer(f"{v.get('channel')} {v.get('uploader_id')} {v.get('title')}") for v in seen) or streamer(plan.get("source_title", "")): return "this is a streamer's clip, and those go to Doomroast"
 

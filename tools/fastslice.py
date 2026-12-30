@@ -43,8 +43,35 @@ def index(f):
         p += n
     raise RuntimeError("no index in this file")
 
+def cues(f):
+    """The same for a webm file (4K is often only there as webm): the start and first byte of every cluster are listed in its Cues."""
+    head = get(f, 0, 199_999); size = int(f.get("filesize") or 0)
+    if not size: raise RuntimeError("no file size")
+    def element(p, whole=False):                                           # (id, first byte of the content, its length)
+        n = 9 - head[p].bit_length(); i = head[p:p + n]; p += n; m = 9 - head[p].bit_length(); return i, p + m, int.from_bytes(head[p:p + m], "big") & (1 << 7 * m) - 1
+    _, p, n = element(0); p += n; _, base, _ = element(p); p = base; out = []      # the EBML header, then inside the Segment
+    while p < len(head) - 12:
+        i, q, n = element(p)
+        if i == b"\x1f\x43\xb6\x75": break                                  # the first cluster
+        if i == b"\x1c\x53\xbb\x6b":
+            if q + n > len(head): head += get(f, len(head), q + n + 15)
+            c = q
+            while c < q + n:
+                _, d, m = element(c); c = d + m; t = at = None
+                while d < c:
+                    k, v, l = element(d); d = v + l
+                    if k == b"\xb3": t = int.from_bytes(head[v:v + l], "big") / 1000
+                    if k == b"\xb7":
+                        while v < d:
+                            k2, v2, l2 = element(v); v = v2 + l2
+                            if k2 == b"\xf1": at = base + int.from_bytes(head[v2:v2 + l2], "big")
+                if t is not None and at: out.append((t, at))
+        p = q + n
+    if not out: raise RuntimeError("no index in this file")
+    return [(t, at, (out[i + 1][1] if i + 1 < len(out) else size) - 1) for i, (t, at) in enumerate(out)], head[:out[0][1]]
+
 def part(f, a, b, to):
-    ix, head = index(f); want = [s for i, s in enumerate(ix) if s[0] < b and (i + 1 == len(ix) or ix[i + 1][0] > a)]; lo, hi = want[0][1], want[-1][2]; step = 400_000                 # small requests: YouTube slows down big ones
+    ix, head = (cues if f.get("ext") == "webm" else index)(f); want = [s for i, s in enumerate(ix) if s[0] < b and (i + 1 == len(ix) or ix[i + 1][0] > a)]; lo, hi = want[0][1], want[-1][2]; step = 400_000                 # small requests: YouTube slows down big ones
     with cf.ThreadPoolExecutor(5) as ex: data = b"".join(ex.map(lambda x: get(f, x, min(hi, x + step - 1)), range(lo, hi + 1, step)))
     to.write_bytes(head + data); return want[0][0], len(head) + len(data)
 
@@ -57,14 +84,15 @@ def fetch(url, a, b, out, height=1440):
 
 def _fetch(url, a, b, out, height):
     F = [f for f in info(url)["formats"] if f.get("protocol") == "https" and f.get("url") and f.get("ext") in ("mp4", "m4a")]
-    V = [f for f in F if f.get("acodec") == "none" and (f.get("vcodec") or "").startswith(("avc1", "av01")) and 1080 <= (f.get("height") or 0) <= height]; A = [f for f in F if f.get("vcodec") == "none" and "drc" not in f["format_id"]]
+    V = [f for f in F if f.get("acodec") == "none" and (f.get("vcodec") or "").startswith(("avc1", "av01")) and (f.get("height") or 0) <= height and ((f.get("height") or 0) >= 1080 or (f.get("width") or 0) >= 1900)]; A = [f for f in F if f.get("vcodec") == "none" and "drc" not in f["format_id"]]
     if not V or not A: raise RuntimeError("no direct 1080p mp4")
-    v = max(V, key=lambda f: (f["height"], -(f.get("tbr") or 9e9))); au = max(A, key=lambda f: (f.get("language_preference") or 0, f.get("abr") or f.get("tbr") or 0)); d = Path(tempfile.mkdtemp())      # the original language first
+    v = max(V, key=lambda f: (f["height"], -(f.get("tbr") or 9e9))); W = [f for f in info(url)["formats"] if f.get("protocol") == "https" and f.get("url") and f.get("ext") == "webm" and f.get("acodec") == "none" and v["height"] < (f.get("height") or 0) <= height]; v = max(W, key=lambda f: (f["height"], -(f.get("tbr") or 9e9))) if W else v      # a webm only when it is larger than every mp4
+    au = max(A, key=lambda f: (f.get("language_preference") or 0, f.get("abr") or f.get("tbr") or 0)); d = Path(tempfile.mkdtemp())      # the original language first
     try:
-        with cf.ThreadPoolExecutor(2) as ex: (tv, n1), (ta, n2) = ex.map(lambda q: part(q[0], a, b, d / q[1]), [(v, "v.mp4"), (au, "a.m4a")])
+        with cf.ThreadPoolExecutor(2) as ex: (tv, n1), (ta, n2) = ex.map(lambda q: part(q[0], a, b, d / q[1]), [(v, "v." + v["ext"]), (au, "a.m4a")])
         pr = lambda p: float(json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=start_time", "-of", "json", str(p)], capture_output=True, check=True).stdout)["format"]["start_time"])
-        sv, sa = pr(d / "v.mp4"), pr(d / "a.m4a"); tv = 0 if sv > tv - 15 and sv > 30 else tv; ta = 0 if sa > ta - 15 and sa > 30 else ta     # some files keep the original clock
+        film = d / ("v." + v["ext"]); sv, sa = pr(film), pr(d / "a.m4a"); tv = 0 if sv > tv - 15 and sv > 30 else tv; ta = 0 if sa > ta - 15 and sa > 30 else ta     # some files keep the original clock
         from common import encoder
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, a - tv - (sv if tv == 0 else 0)):.3f}", "-i", str(d / "v.mp4"), "-ss", f"{max(0, a - ta - (sa if ta == 0 else 0)):.3f}", "-i", str(d / "a.m4a"), "-map", "0:v", "-map", "1:a", "-t", f"{b - a:.3f}", *encoder(1920, 1080, 16), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)], check=True, capture_output=True)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, a - tv - (sv if tv == 0 else 0)):.3f}", "-i", str(film), "-ss", f"{max(0, a - ta - (sa if ta == 0 else 0)):.3f}", "-i", str(d / "a.m4a"), "-map", "0:v", "-map", "1:a", "-t", f"{b - a:.3f}", *encoder(1920, 1080, 16 if v["height"] <= 1440 else 19), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)], check=True, capture_output=True)
         return n1 + n2
     finally: shutil.rmtree(d, ignore_errors=True)

@@ -216,7 +216,13 @@ jobs:
         if: always()
         run: rm -rf credentials temp work output state
   couples:                          # other people's videos: to Telegram only with credit, never uploaded and never left as an artifact
-    name: channel_nearr
+    name: Reddit ${{ matrix.lane }} ${{ matrix.who }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { lane: couples, who: channel_nearr }
+          - { lane: chaos, who: channel_doomroast }
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -227,16 +233,16 @@ jobs:
           persist-credentials: false
       - uses: actions/cache/restore@v4          # the posts already used
         with:
-          path: state/couples_used.json
-          key: couples-${{ github.run_id }}
-          restore-keys: couples-
+          path: state/${{ matrix.lane }}_used.json
+          key: ${{ matrix.lane }}-${{ github.run_id }}
+          restore-keys: ${{ matrix.lane }}-
       - uses: ./.github/actions/setup
       - name: Write the logins
         env:
           REDDIT_COOKIES_TXT: ${{ secrets.REDDIT_COOKIES_TXT }}
           REDDIT_APP_JSON: ${{ secrets.REDDIT_APP_JSON }}
         run: python tools/ci_secrets.py
-      - name: Make couples memes and send them to Telegram
+      - name: Make memes from Reddit posts and send them to Telegram
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -247,18 +253,19 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           KEEP: ${{ inputs.keep || vars.KEEP || '1' }}
-        run: python render_tournament.py couples --keep "$KEEP"
+          LANE: ${{ matrix.lane }}
+        run: python render_tournament.py "$LANE" --keep "$KEEP"
       - uses: actions/cache/save@v4
         if: always()
         with:
-          path: state/couples_used.json
-          key: couples-${{ github.run_id }}-${{ github.run_attempt }}
+          path: state/${{ matrix.lane }}_used.json
+          key: ${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Say so on Telegram when this job breaks
         if: ${{ always() && job.status != 'success' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          WHO: channel_nearr couples
+          WHO: ${{ matrix.who }} Reddit ${{ matrix.lane }}
         run: python -c "import os, sys; sys.path.insert(0, 'tools'); import notify; notify.message(os.environ['WHO'] + ' - this job broke before it could finish. Open the red job on GitHub to see the step.')" || true
       - name: Wipe logins and temporary files
         if: always()

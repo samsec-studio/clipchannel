@@ -1,15 +1,17 @@
-"""kdrama_velocity: a two-act drama edit.
-Act 1 (7-10 s, up to the song's drop): the setup scene with its own sound, a glowing wide-spaced title at y 54% and the last word in cursive.
-Act 2 (from the drop): 6-8 close-ups, one per strong kick. Each starts fast (whip pan, directional blur, 3-frame flash) and eases into slow motion.
-Teal shadows and cream skin with a soft highlight bloom, a typewriter watermark at y 78%, fade to black. Nothing is uploaded from here.
+"""kdrama_velocity: a two-act drama edit (look: user, 2026-12-30).
+Act 1 (7-10 s, up to the song's drop): the build-up, 2-4 shots at 0.65x, a small spaced title in capitals at y 64%, the last 1.2 s slower still.
+The drop: the title is gone on that frame, a three-frame shake, a two-frame bloom, a zoom punch from 1.00 to 1.10.
+Act 2: another place or outfit, 7-9 sharp power shots cut hard on kicks and snares every 0.65-1.10 s; strong snares get a small bloom and punch.
+Deep blacks and warm skin, fine film grain, a soft vignette, a typewriter watermark at y 84%, fade to black. Nothing is uploaded from here.
 
     python auto_director.py --style kdrama_velocity                              lists what it would try, for both accounts
     python auto_director.py --style kdrama_velocity --channel lumacue --yes      downloads short sections, edits and checks
     python tools/make_clip.py plans/kdrama_XXX.json                              renders a plan again
 
 Plan: {"style": "kdrama_velocity", "title": "DEFINE REVENGE:", "watermark": "LUMACUE", "music": "path or auto", "moods": [...],
-       "setup": {"source": "...mp4", "start": 3.0, "dialogue": true}, "shots": [{"source": "...mp4", "t": 12.4, "x": 0.5}], "out": "..."}"""
-import hashlib, json, os, re, subprocess, sys, time
+       "setup": [{"source": "...mp4", "t": 3.0, "hold": 4.0}], "shots": [{"source": "...mp4", "t": 12.4, "hold": 2.0}], "out": "..."}   (hold: seconds until the next camera cut)"""
+import hashlib, json, os, re, subprocess, sys, threading, time
+from functools import lru_cache
 from pathlib import Path
 import numpy as np
 import cv2
@@ -18,11 +20,17 @@ from common import FONTS, FONT, ROOT, encoder, ytdlp
 
 W, H, FPS = 1080, 1920, 30
 CI = bool(os.environ.get("GITHUB_ACTIONS"))                    # the logs of a public repository are public: no titles or links there
-GRADE = "eq=contrast=1.06:saturation=0.92:gamma=1.04,colorbalance=rs=-0.04:gs=0.01:bs=0.06:rh=0.05:gh=0.02:bh=-0.03"
-TITLE_Y, MARK_Y = .54, .78
+GRADE = "eq=contrast=1.14:saturation=1.04:gamma={gamma:.2f},curves=all='0/0 0.08/0.05 0.5/0.52 0.9/0.94 1/1',colorbalance=rs=-0.02:gs=-0.02:bs=0.03:rm=0.03:gm=-0.03:bm=0.01:rh=0.05:gh=-0.03:bh=0"      # deep blacks, cool shadows, warm skin
+FILM = "cas=0.75,vignette=PI/7,noise=alls=2:allf=t+u"  # contrast adaptive sharpening of the finished picture, a soft vignette, very fine grain (user, 2026-12-30)
+SWS = "lanczos+accurate_rnd+full_chroma_int"           # every resize and colour conversion
+MOST_HEIGHT = 2160                                     # 4K where there is one: a 9:16 crop of it is still more than 1080x1920
+TITLE_Y, MARK_Y = .64, .84
 MOST_ZOOM = 1.12                                       # over the full-screen crop: heads and hands stay in (user, 2026-12-30)
-ENTRY, TAIL, FADE = .45, .9, .6                       # seconds: the fast start of a shot, the held end, the fade to black
-FLASH, BLUR, SLIDE = (.55, .32, .14), (91, 45, 17), (300, 130, 40)      # first three frames of a shot
+TAIL, FADE = .9, .6                                    # seconds: the held end, the fade to black
+PACE, RAMP, RAMP_PACE, POWER_PACE = .65, 1.2, .45, .7  # speed of Act 1, its last seconds, their speed, speed of Act 2
+OPEN_MOST, STILL_MOST, STILL = 2.2, 1.7, 1.0; OPEN_SHOTS = 3         # seconds one shot of Act 1 may stay, a nearly still one, and what counts as still (user, 2026-12-30: people swipe on a slow opening)
+CUT_MIN, CUT_MAX = .65, 1.10                           # seconds between the cuts of Act 2
+SHAKE, BLOOM = ((24, -15), (-13, 9), (6, -4)), (.85, .4)      # pixels, damped over three frames; strength over two frames
 MANIFEST = ROOT / "assets/audio/audio_manifest.json"
 
 # ---------------------------------------------------------------- music and timing
@@ -33,21 +41,19 @@ def tracks(moods, need=7.5):
     ok = [(k, t) for k, t in T.items() if t["mood"] in moods and (ROOT / k).exists() and t["duration"] - t["drop_timestamp"] >= need]
     return sorted(ok, key=lambda q: (moods.index(q[1]["mood"]), q[1]["drop_timestamp"] < 7, -q[1]["duration"]))
 
-def cut_times(path, drop, bpm, most=8):
-    """The drop, then one cut every second beat or so, moved onto the strongest kick nearby."""
-    K = beat_map.kicks(path); near = [(t, s) for t, s in K if abs(t - drop) <= .12]
+def cut_times(path, drop, bpm, most=9):
+    """([the drop, then a cut on the strongest kick or snare 0.65 to 1.10 s later, again and again], the cuts that sit on a strong snare)."""
+    K, S = beat_map.kicks(path), beat_map.snares(path); near = [q for q in K if abs(q[0] - drop) <= .12]
     if near: drop = max(near, key=lambda q: q[1])[0]
-    beat = 60 / max(60.0, bpm); gap = beat * 2
-    while gap < .9: gap += beat
-    if gap > 1.35 and beat >= .8: gap = beat
     end = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)], capture_output=True, text=True, check=True).stdout)
-    cuts = [drop]
+    beat = 60 / max(60.0, bpm); cuts, strong = [drop], []; after = sorted((s for t, s in S if t > drop + .1), reverse=True); line = max(4.0, after[len(after) // 4]) if after else 99
     while len(cuts) <= most:
-        want = cuts[-1] + gap; window = [(t, s) for t, s in K if abs(t - want) <= .16]
-        new = max(window, key=lambda q: q[1])[0] if window else want
+        lo, hi = cuts[-1] + CUT_MIN, cuts[-1] + CUT_MAX; window = [(s, t) for t, s in K + S if lo <= t <= hi]
+        new = max(window)[1] if window else cuts[-1] + min(max(beat * 2 if beat * 2 <= CUT_MAX else beat, CUT_MIN), CUT_MAX)
         if new > end - .2: break
+        if any(abs(t - new) < .04 and s >= line for t, s in S): strong.append(round(new, 3))
         cuts.append(round(new, 3))
-    return cuts
+    return cuts, strong
 
 # ---------------------------------------------------------------- pictures
 def probe(src):
@@ -55,16 +61,31 @@ def probe(src):
     a, b = q["r_frame_rate"].split("/"); return q["width"], q["height"], float(a) / float(b)
 
 def decode(src, start, dur, fps, w, h, vf=""):
-    n = w * h * 3; p = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{max(0, start):.3f}", "-t", f"{dur:.3f}", "-i", str(src), "-an", "-vf", ",".join(x for x in (f"fps={fps}", vf, f"scale={w}:{h}:flags=lanczos") if x), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=n * 4)
+    n = w * h * 3; p = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{max(0, start):.3f}", "-t", f"{dur:.3f}", "-i", str(src), "-an", "-vf", ",".join(x for x in (f"fps={fps}", vf, f"scale={w}:{h}:flags={SWS}") if x), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=n * 4)
     try:
         while len(b := p.stdout.read(n)) == n: yield np.frombuffer(b, np.uint8).reshape(h, w, 3)
     finally: p.kill(); p.wait()                                              # a caller may stop early
 
+LOCK = threading.Lock()
+def proxy(src):
+    with LOCK: return _proxy(src)                                          # two shots of one file can be prepared at once
+
+@lru_cache(maxsize=None)
+def _proxy(src):
+    """A small copy to measure on, so that the big file is decoded once and not for every question. The edit itself always uses the original."""
+    src = Path(src); f = ROOT / f"work/{src.stem}.small.mp4"; f.parent.mkdir(exist_ok=True)
+    if not f.exists() or f.stat().st_mtime < src.stat().st_mtime:
+        t = f.with_suffix(".part.mp4"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-an", "-vf", "fps=30,scale=960:-2:flags=area", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-g", "15", str(t)], check=True); t.replace(f)
+    return f
+
+@lru_cache(maxsize=None)
+def finder(w, h, thread): return cv2.FaceDetectorYN.create(str(ROOT / "tools/models/yunet.onnx"), "", (w, h), .6)
+
 def halation(img):
-    """Soft warm bloom around the bright parts."""
+    """Soft warm bloom around the bright parts, lightly."""
     small = cv2.resize(img, (270, 480), interpolation=cv2.INTER_AREA).astype(np.float32); l = small @ np.float32([.114, .587, .299])
     glow = cv2.GaussianBlur(small * np.clip((l - 165) / 80, 0, 1)[..., None], (0, 0), 7) * np.float32([.8, .92, 1.12])
-    glow = cv2.resize(np.clip(glow * .55, 0, 255).astype(np.uint8), (W, H), interpolation=cv2.INTER_LINEAR)
+    glow = cv2.resize(np.clip(glow * .35, 0, 255).astype(np.uint8), (W, H), interpolation=cv2.INTER_LINEAR)
     return 255 - cv2.multiply(255 - img, 255 - glow, scale=1 / 255)                  # screen blend
 
 def over(img, layer, alpha=1.0):
@@ -79,14 +100,6 @@ def font(names, size):
             if p.exists(): return ImageFont.truetype(str(p), size)
     return ImageFont.truetype(str(FONT), size)
 
-# the last word of the title: Windows' script font, else Damion (free, in the repository; drawn larger so it fills the same width)
-CURSIVE = [("segoescb.ttf", 1.0), ("Damion-Regular.ttf", 1.4), ("georgiaz.ttf", 1.0), ("LiberationSerif-BoldItalic.ttf", 1.0)]
-
-def cursive_font(size):
-    for name, scale in CURSIVE:
-        if any((folder / name).exists() for folder in (FONTS, Path("C:/Windows/Fonts"), Path("/usr/share/fonts/truetype/liberation"))): return font([name], int(size * scale))
-    return font([], size)
-
 def glowing(ink, glow=12, strength=.75, dark=.55):
     """The white lettering with a soft white glow and a faint dark edge behind it, cut down to what is drawn."""
     from PIL import Image, ImageFilter
@@ -100,52 +113,112 @@ def spaced(d, f, text, cx, y, track):
     widths = [f.getlength(c) for c in text]; x = cx - (sum(widths) + track * (len(text) - 1)) / 2
     for c, w in zip(text, widths): d.text((x, y), c, font=f, fill=(255, 255, 255, 255), anchor="lm"); x += w + track
 
-def title_layer(title):
-    """Wide-spaced capitals; the last word drops to its own line in cursive."""
+def title_layer(title, at=TITLE_Y):
+    """One small line of spaced capitals with a light white glow, at chest height."""
     from PIL import Image, ImageDraw
-    ink = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(ink); words = title.split(); head, accent = " ".join(words[:-1]).upper(), words[-1]
-    size = 92
-    while size > 48 and sum(font(["Montserrat-Black.ttf"], size).getlength(c) for c in head) + .3 * size * len(head) > 940: size -= 2
-    y = TITLE_Y * H; big = int(size * 2)
-    while big > 80 and cursive_font(big).getlength(accent.lower()) > 940: big -= 4
-    cursive = cursive_font(big)
-    if head: spaced(d, font(["Montserrat-Black.ttf"], size), head, W / 2, y - size * .75, size * .3)
-    d.text((W / 2, y + (size * .7 if head else 0)), accent.lower(), font=cursive, fill=(255, 255, 255, 255), anchor="mm")
-    return glowing(ink, 16, .7, .8)
+    ink = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(ink); text = title.upper(); size = 62; wide = lambda: sum(font(["Montserrat-Black.ttf"], size).getlength(c) for c in text) + .16 * size * (len(text) - 1)
+    while size > 40 and wide() > 800: size -= 2
+    spaced(d, font(["Montserrat-Black.ttf"], size), text, W / 2, at * H, .16 * size)
+    return glowing(ink, 11, .5, .45)
 
 def marks(word):
     """Every state of the typewriter watermark: (letters typed, cursor on) -> layer. The word does not move while it is typed."""
     from PIL import Image, ImageDraw
-    f = font(["Montserrat-Black.ttf"], 38); track = 22; widths = [f.getlength(c) for c in word]; full = sum(widths) + track * (len(word) - 1); x0 = (W - full - track - 6) / 2; y = int(MARK_Y * H); out = {}
+    f = font(["Montserrat-Black.ttf"], 26); track = 17; widths = [f.getlength(c) for c in word]; full = sum(widths) + track * (len(word) - 1); x0 = (W - full - track - 6) / 2; y = int(MARK_Y * H); out = {}
     for n in range(len(word) + 1):
         for on in (False, True):
             ink = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(ink); x = x0
             for c, w in zip(word[:n], widths): d.text((x, y), c, font=f, fill=(255, 255, 255, 235), anchor="lm"); x += w + track
-            if on: d.rectangle((x, y - 21, x + 5, y + 21), fill=(255, 255, 255, 235))
-            out[n, on] = glowing(ink, 8, .6) if n or on else None
+            if on: d.rectangle((x, y - 15, x + 3, y + 15), fill=(255, 255, 255, 235))
+            out[n, on] = glowing(ink, 7, .5, .4) if n or on else None
     return out
 
-def follow(src, start, dur):
-    """Crop centre for the setup scene, ten times a second: on the biggest face from the first frame, still unless the face really moves."""
-    sw, sh, _ = probe(src); w, h = 640, int(640 * sh / sw / 2) * 2; det = cv2.FaceDetectorYN.create(str(ROOT / "tools/models/yunet.onnx"), "", (w, h), .6)
-    xs, cuts, prev = [], [0], None
-    for i, f in enumerate(decode(src, start, dur, 10, w, h)):
-        g = cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (64, 36)).astype(np.int16)
-        if prev is not None and np.abs(g - prev).mean() > 26: cuts.append(i)
-        prev = g; found = det.detect(f)[1]; big = max(found, key=lambda q: q[2], default=None) if found is not None else None
-        if big is None: xs.append(np.nan); continue
-        near = [q for q in found if q[2] >= .6 * big[2]]; a, b = min(q[0] for q in near), max(q[0] + q[2] for q in near)      # two people who both fit: keep both
-        xs.append((a + b) / 2 / w if b - a <= .9 * min(w, h * W / H) else (big[0] + big[2] / 2) / w)
-    out = np.full(max(1, len(xs)), .5); xs = np.array(xs, np.float64)
-    for a, b in zip(cuts, cuts[1:] + [len(xs)]):                             # each camera shot on its own: no gliding across a cut
-        part = xs[a:b]; ok = np.flatnonzero(~np.isnan(part))
-        if not len(ok): continue
-        part = np.interp(np.arange(len(part)), ok, part[ok])
-        if np.ptp(part) < .12: out[a:b] = np.median(part); continue
-        pad = np.pad(part, 6, mode="edge"); out[a:b] = np.convolve(pad, np.ones(13) / 13, "valid")
-    return out
+def is_cut(a, b):
+    """Two small grey pictures from different camera shots? Dark scenes too, where the brightness hardly changes."""
+    a, b = a.astype(np.float32), b.astype(np.float32); d = np.abs(a - b).mean()
+    return d > 26 or (d > 5 and np.corrcoef(a.ravel(), b.ravel())[0, 1] < .45)
+
+def track(src, start, dur):
+    """The biggest face, ten times a second: (crop centre x, smoothed; top of the hair; chin; face height), the last three as shares of the picture or None."""
+    src = proxy(src); sw, sh, _ = probe(src); w, h = 640, int(640 * sh / sw / 2) * 2; det = finder(w, h, threading.get_ident()); xs, tops, chins, tall = [], [], [], []; last = None
+    for f in decode(src, start, max(.2, dur), 10, w, h):
+        found = det.detect(f)[1]
+        if found is None: xs.append(np.nan); continue
+        big = max(found, key=lambda q: q[2] * (1.5 if last is not None and abs(q[0] + q[2] / 2 - last) < .1 * w else 1))      # stay with the same person
+        last = big[0] + big[2] / 2; xs.append(last / w); tops.append((big[1] - .28 * big[3]) / h); chins.append((big[1] + big[3]) / h); tall.append(big[3] / h)
+    xs = np.array(xs or [np.nan], np.float64); ok = np.flatnonzero(~np.isnan(xs))
+    if not len(ok): return np.full(len(xs), .5), None, None, None
+    x = np.interp(np.arange(len(xs)), ok, xs[ok]); x = np.full(len(x), np.median(x)) if np.ptp(x) < .03 else np.convolve(np.pad(x, 4, mode="edge"), np.ones(9) / 9, "valid")
+    return x, float(np.median(tops)), float(np.median(chins)), float(np.median(tall))
+
+def real_fps(src, start, dur):
+    """How many different pictures a second there are: a 24 fps film is often uploaded at 60."""
+    _, _, fps = probe(src)
+    if fps < 45: return fps
+    F = list(decode(src, start, min(dur, .8), fps, 160, 90)); D = [np.abs(a.astype(np.int16) - b).mean() for a, b in zip(F, F[1:])]
+    return fps * float(np.mean(np.array(D) > .15 * np.percentile(D, 90))) if len(D) > 8 else fps      # a repeated picture hardly differs at all
+
+def lift(src, t):
+    """Gamma for this shot: a dark scene is opened up a little before the contrast goes on."""
+    f = next(iter(decode(proxy(src), t, .2, 10, 160, 90)), None); m = 90 if f is None else float(f.mean())
+    return float(np.clip(1.0 + (70 - m) / 95, .96, 1.5))
+
+def play(src, start, seconds, speed, hold, invent=False):
+    """`seconds` of slow motion as finished 30 fps frames, only the strip of picture the crop needs. New in-between frames are made where the footage has too few, or always (invent).
+    Yields (frame, crop centre in that strip, extra move down that keeps the hair in the picture as the zoom grows)."""
+    sw, sh, _ = probe(src); need = min(seconds * speed, hold); x, top, _, _ = track(src, start, need); cw = min(sw, sh * W / H)
+    lo = int(max(0, x.min() * sw - cw / 2 - 8)) // 2 * 2; hi = min(sw, int(x.max() * sw + cw / 2 + 8) // 2 * 2); lo, hi = max(0, min(lo, int(sw - cw) // 2 * 2)), max(hi, int(cw) // 2 * 2 + 2); hi = min(hi, sw)
+    smooth = invent or real_fps(src, start, need) * speed < 27
+    chain = [f"crop={hi - lo}:{sh}:{lo}:0"] + (["mpdecimate=max=4"] if smooth else []) + [f"setpts=(PTS-STARTPTS)/{speed}"] + ([f"minterpolate=fps={FPS}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"] if smooth else [f"fps={FPS}"]) + [GRADE.format(gamma=lift(src, start))]
+    wide, high = hi - lo, sh
+    if smooth and sh > H: wide, high = int(wide * H / sh / 2) * 2, H; chain.insert(1, f"scale={wide}:{high}:flags={SWS}")      # new frames are drawn at the finished size: from 4K that is all there is to see
+    n = int(round(seconds * FPS)); size = wide * high * 3; extra = min(.35, max(0.0, hold - need))
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{max(0, start):.3f}", "-t", f"{need + extra:.3f}", "-i", str(src), "-an", "-vf", ",".join(chain), "-sws_flags", SWS, "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=size)
+    last = None
+    try:
+        for i in range(n):
+            b = p.stdout.read(size) if p else b""
+            if len(b) == size: last = np.frombuffer(b, np.uint8).reshape(high, wide, 3)
+            if last is None: raise SystemExit("A shot could not be read.")
+            yield last, (float(np.interp(i * speed * 10 / FPS, np.arange(len(x)), x)) * sw - lo) / (hi - lo), top
+    finally: p.kill(); p.wait()
+
+def shot_frame(fr, cx, top, zoom, dx=0, dy=0):
+    """The finished 9:16 picture of one frame: zoomed around the face without ever cutting the hair, then sharpened."""
+    zoom = min(MOST_ZOOM, zoom); keep = 0.0
+    if top is not None: keep = float(np.clip((.03 - (.42 + (top - .42) * zoom)) * H, 0, .42 * (zoom - 1) * H))
+    img = look.reframe(fr, cx, zoom, dx=dx, dy=dy + keep); img = cv2.addWeighted(img, 1.3, cv2.GaussianBlur(img, (0, 0), 1.8), -.3, 0)      # the finished picture is sharpened once more (FILM)
+    return halation(img)
+
+def bloom(img, k):
+    """A soft white halation burst: the picture's own light spreads for a frame or two."""
+    small = cv2.GaussianBlur(cv2.resize(img, (270, 480), interpolation=cv2.INTER_AREA), (0, 0), 14); glow = cv2.resize(small, (W, H)).astype(np.float32) * 1.35 + 22
+    return np.clip(255 - (255 - img.astype(np.float32)) * (1 - np.clip(glow, 0, 255) / 255 * k), 0, 255).astype(np.uint8)
 
 # ---------------------------------------------------------------- render
+def stay(q): return min(max(.8, q.get("hold", 4) / PACE), STILL_MOST if q.get("moves", 2) < STILL else OPEN_MOST)      # the longest this shot may be on screen in Act 1
+
+def spread(parts, act1):
+    """The shots of Act 1, none on screen too long. Too few of them: what is left of a long shot comes back later, closer, after another shot."""
+    parts = [dict(q) for q in parts]
+    while sum(map(stay, parts)) < act1:
+        spare = [(q["hold"] / PACE - stay(q), i) for i, q in enumerate(parts) if q.get("hold", 4) / PACE - stay(q) >= .8] if len(parts) < 7 else []
+        if not spare: break
+        i = max(spare)[1]; q = parts[i]; used = stay(q) * PACE; later = {**q, "t": round(q["t"] + used, 3), "hold": round(q["hold"] - used, 3), "close": True}; q["hold"] = round(used, 3)
+        if i == len(parts) - 1 and i: parts[i] = later; parts.insert(i - 1, q)
+        else: parts.insert(i + 2, later)
+    return parts
+
+def opening(parts, act1, beats):
+    """[(shot, seconds)] that fill Act 1. Cuts fall on a beat; no shot runs past its own camera cut or stays too long."""
+    room = [stay(q) for q in parts]; out, at = [], 0.0
+    for i, q in enumerate(parts):
+        rest = len(parts) - i - 1
+        if not rest: out.append((q, act1 - at)); break
+        ideal = at + min(room[i], (act1 - at) * room[i] / sum(room[i:])); ideal = max(ideal, act1 - sum(room[i + 1:])); near = [b for b in beats if at + 1.0 <= b <= min(at + room[i], act1 - 1.0 * rest) and b >= act1 - sum(room[i + 1:])]
+        cut = min(near, key=lambda b: abs(b - ideal)) if near else ideal; out.append((q, cut - at)); at = cut
+    return out
+
 def render(p, plan_name, t0=None, preview=False):
     t0 = t0 or time.time(); out = Path(p.get("out", f"output/kdrama/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True)
     path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q
@@ -155,72 +228,67 @@ def render(p, plan_name, t0=None, preview=False):
         got = tracks(moods)
         if not got: raise SystemExit("No saved song has 7.5 s left after its drop. Run: python sound_harvester.py --yes")
         key = got[0][0]
-    t = T[key]; cuts = cut_times(path(key), t["drop_timestamp"], t["bpm"], p.get("most", 8)); drop = cuts[0]
+    t = T[key]; cuts, strong = cut_times(path(key), t["drop_timestamp"], t["bpm"], p.get("most", 9)); drop = cuts[0]
     if len(cuts) - 1 < 6: raise SystemExit(f"{Path(key).name} leaves room for only {len(cuts) - 1} shots after its drop; pick another song.")
-    act1 = float(np.clip(p.get("act1", 8.0), 7, 10)); offset = drop - act1; shots = p["shots"][-(len(cuts) - 1):]
-    if len(shots) < 6: raise SystemExit(f"Only {len(shots)} close-ups; this style needs 6 to 8.")
+    setup = p["setup"] if isinstance(p["setup"], list) else [{"source": p["setup"]["source"], "t": p["setup"]["start"], "hold": 9}]      # an older plan had one long scene
+    act1 = float(np.clip(p.get("act1", 8.0), 7, 10)); 
+    if len(setup) < OPEN_SHOTS: raise SystemExit(f"Act 1 has {len(setup)} different shots; it needs {OPEN_SHOTS}, or one of them stays on screen too long.")
+    setup = spread(setup, act1); act1 = int(min(act1, drop, sum(map(stay, setup))) * FPS) / FPS; offset = drop - act1; shots = p["shots"][:len(cuts) - 1]
+    if len(shots) < 6: raise SystemExit(f"Only {len(shots)} close-ups; this style needs 6 to 9.")
     cuts = cuts[:len(shots) + 1]; lengths = [b - a for a, b in zip(cuts, cuts[1:])]; lengths[-1] += TAIL
-    edges = np.round((act1 + np.concatenate([[0], np.cumsum(lengths)])) * FPS).astype(int); total = edges[-1] / FPS; n1 = edges[0]
-    title = title_layer(p.get("title", "THE GOAT:")); word = (p.get("watermark") or branding.channels()["channel_lumacue"]["wordmark"]).upper(); mark = marks(word)
+    edges = np.round((act1 + np.concatenate([[0], np.cumsum(lengths)])) * FPS).astype(int); total = edges[-1] / FPS; n1 = int(edges[0])
+    title = title_layer(p.get("title", "THE GOAT:"), float(np.clip(p.get("title_y", TITLE_Y), TITLE_Y, .77))); word = (p.get("watermark") or branding.channels()["channel_lumacue"]["wordmark"]).upper(); mark = marks(word)
     silent = work / f"{out.stem}_v.mp4"
-    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", *encoder(), "-pix_fmt", "yuv420p", str(silent)], stdin=subprocess.PIPE)
+    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", FILM, "-sws_flags", SWS, *encoder(quality=16), "-pix_fmt", "yuv420p", str(silent)], stdin=subprocess.PIPE)
     def write(img, i):
         now = i / FPS; typed = min(len(word), int(max(0, now - .3) / .11)); m = mark[typed, typed < len(word) or int(now * 2) % 2 == 0]
         if m: over(img, m)
         left = total - now
         if left < FADE: img = (img * max(0.0, (left - 1 / FPS) / FADE)).astype(np.uint8)
         enc.stdin.write(np.ascontiguousarray(img).tobytes())
-    # Act 1
-    s = p["setup"]; src = path(s["source"])
-    cx = follow(src, s["start"], n1 / FPS); sw, sh, _ = probe(src); i = 0; peak = None
-    for fr in decode(src, s["start"], n1 / FPS + .2, FPS, sw, sh, f"{GRADE},cas=0.6"):
-        if i >= n1: break
-        c = float(np.interp(i * 10 / FPS, np.arange(len(cx)), cx)); img = halation(look.reframe(fr, c, min(MOST_ZOOM, 1.0 + .04 * i / n1)))
-        over(img, title, min(1.0, i / (.45 * FPS))); write(img, i); i += 1; last = img
-    if i == 0: raise SystemExit("The setup scene could not be read.")
-    while i < n1: write(last.copy(), i); i += 1
-    # Act 2
-    for k, shot in enumerate(shots):
-        src = path(shot["source"]); sw, sh, sfps = probe(src); n = edges[k + 1] - edges[k]; dur = n / FPS
-        F = list(decode(src, shot["t"], min(.5 + .45 * dur + .25, shot.get("hold", 9)), sfps, sw, sh, f"{GRADE},cas=0.6"))      # never past the next camera cut
-        if not F: raise SystemExit(f"Shot {k + 1} could not be read.")
-        x0 = shot.get("x", .5); x1 = shot.get("x2", x0)
-        for f in range(n):
-            tau = f / FPS; u = min(1.0, tau / ENTRY); ease = 1 - (1 - u) ** 3
-            pos = (.45 * tau + .5 * ease) * sfps; a = min(int(pos), len(F) - 1); b = min(a + 1, len(F) - 1); frac = pos - int(pos)
-            smooth = np.abs(F[a][::16, ::16].astype(np.int16) - F[b][::16, ::16]).mean() < 6            # blend only when the two frames are nearly alike, so nothing ghosts
-            src_img = cv2.addWeighted(F[a], 1 - frac, F[b], frac, 0) if smooth else F[a if frac < .5 else b]
-            img = halation(look.reframe(src_img, x0 + (x1 - x0) * min(1, tau / dur), min(MOST_ZOOM, 1.0 + .08 * (1 - ease) + .02 * tau / dur)))
-            if f < 3:                                                        # whip in from one side, then the flash
-                side = 1 if k % 2 == 0 else -1
-                img = cv2.warpAffine(img, np.float32([[1, 0, side * SLIDE[f]], [0, 1, 0]]), (W, H), borderMode=cv2.BORDER_REPLICATE)
-                img = cv2.filter2D(img, -1, np.full((1, BLUR[f]), 1 / BLUR[f], np.float32))
-                img = cv2.addWeighted(img, 1 - FLASH[f], np.full_like(img, (238, 248, 255)), FLASH[f], 0)
-            if peak is None and k == len(shots) - 1 and tau >= .6: peak = img.copy()
-            write(img, edges[k] + f)
+    from concurrent.futures import ThreadPoolExecutor
+    ahead = ThreadPoolExecutor(2)                                          # the next pictures are prepared while the last ones are drawn
+    # Act 1: slow, then slower for the last 1.2 s
+    i = 0; peak = None; starts = []; acts = opening(setup, act1, [b - offset for b in beat_map.beats(path(key))["beat_times"]]); ends = [min(n1, int(round(e * FPS))) for e in np.cumsum([x for _, x in acts])]; ends[-1] = n1
+    todo = []
+    for k, (q, _) in enumerate(acts):
+        n = ends[k] - i; starts.append(round(i / FPS, 3)); hold = q.get("hold", 9); near, push = (1.06, .06) if q.get("close") else (1.0, .09 if q.get("moves", 2) < 2 else .05)      # the camera moves in more where the picture itself is still
+        ramp = min(int(RAMP * FPS), n) if k == len(acts) - 1 else 0; pieces = [(q["t"], n - ramp, PACE, hold), (q["t"] + (n - ramp) / FPS * PACE, ramp, RAMP_PACE, hold - (n - ramp) / FPS * PACE)]
+        todo += [(q, start, frames, pace, room, i, n, near, push) for start, frames, pace, room in pieces if frames > 0]; i = ends[k]
+    i = 0; slow = lambda k: ahead.submit(lambda q, start, frames, pace, room, *_: list(play(path(q["source"]), start, frames / FPS, pace, max(.2, room), pace == RAMP_PACE)), *todo[k]) if k < len(todo) else None
+    waiting = [slow(0), slow(1)]
+    for k, (*_, first, n, near, push) in enumerate(todo):
+        frames = waiting.pop(0).result(); waiting.append(slow(k + 2))
+        for fr, cx, top in frames: img = shot_frame(fr, cx, top, near + push * (i - first) / max(1, n)); over(img, title, min(1.0, i / (.4 * FPS))); write(img, i); i += 1
+    del frames
+    # Act 2: hard cuts, each on a sharp frame
+    ready = lambda k: ahead.submit(lambda: list(play(path(shots[k]["source"]), shots[k]["t"], int(edges[k + 1] - edges[k]) / FPS, POWER_PACE, shots[k].get("hold", 9)))) if k < len(shots) else None
+    coming = ready(0)
+    for k in range(len(shots)):
+        frames = coming.result(); coming = ready(k + 1); n = int(edges[k + 1] - edges[k]); hit = 2 if k == 0 else 1 if any(abs(cuts[k] - s) < .02 for s in strong) else 0
+        for f, (fr, cx, top) in enumerate(frames):
+            ease = 1 - (1 - min(1.0, f / (.4 * FPS))) ** 3; zoom = 1 + (.10 * ease + .015 * f / n if hit == 2 else .06 * ease if hit else .035 * f / n)
+            img = shot_frame(fr, cx, top, zoom, *(SHAKE[f] if hit == 2 and f < len(SHAKE) else (0, 0)))
+            if hit and f < len(BLOOM): img = bloom(img, BLOOM[f] * (1 if hit == 2 else .55))
+            if peak is None and k == 0 and f >= .4 * FPS: peak = img.copy()
+            write(img, int(edges[k]) + f)
     enc.stdin.close()
     if enc.wait(): sys.exit("ffmpeg failed")
-    # sound: the scene's own words until the drop, then the song at full
+    # sound: the song alone, its build-up under Act 1 (words cannot be slowed to 0.65x without sounding wrong)
     N = int(round(total * mixer.SR)); sound = np.zeros((N, 2), np.float32)
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path(key)), "-vn", "-af", "bass=g=3:f=90", "-ac", "2", "-ar", str(mixer.SR), "-f", "f32le", "-"], check=True, capture_output=True).stdout
     song = np.frombuffer(raw, np.float32).reshape(-1, 2).copy(); song /= max(1e-4, np.percentile(np.abs(song), 99.5)); song *= .6
     a = int(round(offset * mixer.SR)); lead = max(0, -a); part = song[max(0, a):max(0, a) + N - lead]; sound[lead:lead + len(part)] = part
-    d = int(round(act1 * mixer.SR)); dialogue = bool(s.get("dialogue", True)); gain = np.ones(N, np.float32); gain[:d] = mixer.db(-18 if dialogue else -7); r = int(.02 * mixer.SR); gain[d - r:d] = np.linspace(gain[0], 1, r)
+    d = int(round(act1 * mixer.SR)); gain = np.ones(N, np.float32); gain[:d] = mixer.db(-4); r = int(.02 * mixer.SR); gain[d - r:d] = np.linspace(gain[0], 1, r); s = int(.25 * mixer.SR); gain[:s] *= np.linspace(0, 1, s)
     sound *= gain[:, None]
-    if dialogue:
-        said = ROOT / f"work/{path(s['source']).stem}.json"; until = s["start"] + act1
-        if said.exists(): until = speech.clear([w for g in json.loads(said.read_text(encoding="utf-8"))["segments"] for w in g["words"]], until)      # the song never cuts a word in half
-        v = mixer.read(path(s["source"]), s["start"], act1)[:int(max(0.0, until - s["start"]) * mixer.SR)]
-        if len(v):
-            v *= .5 / max(1e-4, np.percentile(np.abs(v), 99.5)); k = int(.03 * mixer.SR); v[:k] *= np.linspace(0, 1, k)[:len(v[:k]), None]; v[-k:] *= np.linspace(1, 0, k)[-len(v[-k:]):, None]; sound[:len(v)] += v
     f = int(FADE * mixer.SR); sound[-f:] *= np.linspace(1, 0, f, dtype=np.float32)[:, None]
     wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, tail=False)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", str(out)], check=True)
     silent.unlink(); wav.unlink()
     if peak is not None: cv2.imwrite(str(out.with_name(out.stem + "_cover.jpg")), peak, [cv2.IMWRITE_JPEG_QUALITY, 92])
-    pic, x, y = title; heights = [probe(path(q["source"]))[1] for q in [s, *shots]]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": act1, "box": [x / W, y / H, (x + pic.shape[1]) / W, (y + pic.shape[0]) / H]}], "story": [], "gate": "edges", "edge_problems": [], "cuts": [round(e / FPS, 3) for e in edges[:-1]], "source_height": min(heights), "preset": "kdrama_velocity", "peak": round(act1 + .6, 2), "title": p.get("title", "")}), encoding="utf-8")
-    print(f"{total:.1f}s, drop at {act1:.1f}s, {len(shots)} shots, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
+    pic, x, y = title; sizes = [probe(path(q["source"])) for q in [*setup, *shots]]
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": act1, "box": [x / W, y / H, (x + pic.shape[1]) / W, (y + pic.shape[0]) / H]}], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
+    print(f"{total:.1f}s, drop at {act1:.2f}s, {len(setup)} + {len(shots)} shots, cuts every {min(lengths[:-1]):.2f}-{max(lengths[:-1]):.2f}s, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
     return out
 
 # ---------------------------------------------------------------- finding scenes and close-ups
@@ -236,110 +304,105 @@ def windows(info, length, most=2):
         if len(got) == most: break
     return got or [round(max(0.0, dur * q - length / 2), 1) for q in (.4, .65)][:most]
 
-def close_ups(src):
-    """Moments with one large, sharp, tense face that hold for a second without a cut. Best first: (score, time, x, x later)."""
-    import mp_vision
-    sw, sh, _ = probe(src); w, h = 960, int(960 * sh / sw / 2) * 2; fps = 8; det = mp_vision.face_landmarker(faces=2); seen = []; prev = None
-    for i, f in enumerate(decode(src, 0, 600, fps, w, h)):
-        g = cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (64, 36)).astype(np.int16); cut = prev is not None and np.abs(g - prev).mean() > 26; prev = g
-        r = det.detect(mp_vision.image(cv2.cvtColor(f, cv2.COLOR_BGR2RGB))); best = None
-        for pts, shapes in zip(r.face_landmarks, r.face_blendshapes):
-            xs = [q.x for q in pts]; ys = [q.y for q in pts]; tall = max(ys) - min(ys)
-            if best and tall <= best[0]: continue
-            b = {c.category_name: c.score for c in shapes}
-            tense = sum(max(b.get(n + "Left", 0), b.get(n + "Right", 0)) for n in ("browDown", "eyeWide", "eyeSquint", "mouthFrown", "mouthPress")) + b.get("browInnerUp", 0) + b.get("jawOpen", 0)
-            crop = cv2.cvtColor(f[max(0, int(min(ys) * h)):int(max(ys) * h) + 1, max(0, int(min(xs) * w)):int(max(xs) * w) + 1], cv2.COLOR_BGR2GRAY)
-            sharp = cv2.Laplacian(cv2.resize(crop, (96, 128)), cv2.CV_64F).var() if crop.size else 0; light = crop.mean() if crop.size else 0
-            best = (tall, (min(xs) + max(xs)) / 2, tense, sharp, light)
-        seen.append((i / fps, cut, best))
-    det.close(); out = []
-    for i, (t, _, face) in enumerate(seen):
-        hold = seen[i:i + 9]                                                  # about a second
-        if not face or len(hold) < 9 or face[0] < .22 or face[3] < 25 or not 35 < face[4] < 215 or any(c for _, c, _ in hold[1:]): continue
-        later = [q[2] for q in hold if q[2]]
-        if len(later) < 7: continue
-        out.append((face[0] * min(face[3], 400) ** .5 * (1 + .5 * face[2]), round(t, 3), round(face[1], 3), round(later[-1][1], 3)))
-    return sorted(out, reverse=True)
-
-def best_shots(files, most=8, apart=1.3):
-    """The strongest close-ups from all sections, not two from the same moment, weakest first so the edit builds."""
-    pool = sorted(((s, str(f), t, x, x2) for f in files for s, t, x, x2 in close_ups(f)), reverse=True); picked = []; seen = []
-    look_of = lambda q: next(iter(decode(q[1], q[2], .3, 8, 64, 36)), None)
-    for unlike in (18, 9):                                                  # first only clearly different pictures, then fill up
-        for q in pool:
-            if len(picked) == most: break
-            if q in picked or any(q[1] == p[1] and abs(q[2] - p[2]) < apart for p in picked): continue
-            small = look_of(q)
-            if small is None or any(np.abs(small.astype(np.int16) - other).mean() < unlike for other in seen): continue
-            picked.append(q); seen.append(small.astype(np.int16))
-    return [{"source": f, "t": t, "x": x, "x2": x2} for _, f, t, x, x2 in sorted(picked)]
-
 def camera_shots(src):
     """[(start, end)] of every camera shot, a touch inside the cuts."""
-    fps = 8; prev = None; cuts = [0]; n = 0
+    src = proxy(src); fps = 12; prev = None; cuts = [0]; n = 0
     for i, f in enumerate(decode(src, 0, 600, fps, 160, 90)):
-        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.int16); n = i + 1
-        if prev is not None and np.abs(g - prev).mean() > 26: cuts.append(i)
+        g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY); n = i + 1
+        if prev is not None and is_cut(prev, g): cuts.append(i)
         prev = g
-    return [(a / fps + .13, b / fps - .13) for a, b in zip(cuts, cuts[1:] + [n]) if b / fps - a / fps >= .85]
+    return [(a / fps + .1, b / fps - .1) for a, b in zip(cuts, cuts[1:] + [n]) if b / fps - a / fps >= .85]
 
-def centre(src, t):
-    """Where to crop a moment with no close face: the largest face, else the middle."""
-    img = next(iter(decode(src, t, .2, 10, 640, 360)), None)
-    if img is None: return .5
-    found = cv2.FaceDetectorYN.create(str(ROOT / "tools/models/yunet.onnx"), "", (640, 360), .6).detect(img)[1]
-    return .5 if found is None else round(float(max((q[0] + q[2] / 2 for q in found), key=lambda x: -abs(x - 320))) / 640, 3)
+def sharp_start(src, a, b, need):
+    """The best frames to land a cut on, best first, up to three: (time, sharpness there, the share of it that stays while the shot plays, how much the picture moves). Sharpness is measured where the crop will be."""
+    fps = 12; x, _, _, _ = track(src, a, b - a); w, h = 960, 540; cw = int(h * W / H); S, D = [], []; prev = None
+    for i, f in enumerate(decode(proxy(src), a, b - a, fps, w, h)):
+        c = float(np.interp(i * 10 / fps, np.arange(len(x)), x)) * w; lo = int(np.clip(c - cw / 2, 0, w - cw)); g = cv2.cvtColor(f[int(.05 * h):int(.7 * h), lo:lo + cw], cv2.COLOR_BGR2GRAY)
+        S.append(cv2.Laplacian(cv2.GaussianBlur(g, (0, 0), .8), cv2.CV_64F).var() / max(8.0, g.std()) ** 2 * 1000); small = cv2.resize(f, (64, 36)).astype(np.int16); D.append(0 if prev is None else np.abs(small - prev).mean()); prev = small
+    if not S: return [(a, 0.0, 0.0, 99.0)]
+    S, D = np.array(S), np.array(D); n = max(1, int(need * fps)); last = max(1, len(S) - n)
+    value = [S[i] * (.5 + .5 * S[i:i + n].min() / max(1e-6, S[i])) for i in range(last)]; picks = []
+    for i in np.argsort(value)[::-1]:
+        if len(picks) < 3 and value[i] >= .6 * max(value) and all(abs(i - j) > .25 * fps for j in picks): picks.append(int(i))
+    return [(round(a + i / fps, 3), float(S[i]), float(np.percentile(S[i:i + n], 20) / max(1e-6, S[i])), float(D[i + 1:i + n + 1].mean() if len(D) > i + 1 else 0)) for i in picks]
 
-def hero_shots(scenes, most=8):
-    """One moment per camera shot: first the ones the vision director picked, then the best other faces, then other angles. In story order."""
-    picked = []; seen = []; spare = []
-    def add(f, a, b, t, x, x2, unlike):
-        t = round(min(max(a, t), max(a, b - 1.0)), 3)
-        if len(picked) >= most or any(q["source"] == str(f) and q["shot"] == a for q in picked): return
-        small = next(iter(decode(f, t, .3, 8, 64, 36)), None)
-        if small is None or any(np.abs(small.astype(np.int16) - other).mean() < unlike for other in seen): return
-        seen.append(small.astype(np.int16)); picked.append({"source": str(f), "shot": a, "t": t, "x": x, "x2": x2, "hold": round(b - t, 3)})
-    looked = []
-    for f, heroes in scenes:
-        shots = camera_shots(f); faces = close_ups(f)                       # faces: best first
-        inside = lambda a, b, faces=faces: next((q for q in faces if a <= q[1] <= b), None)
-        looked.append((f, heroes, shots, inside)); spare += [(f, a, b, inside(a, b)) for a, b in shots]
-    for i in range(max((len(h) for _, h, _, _ in looked), default=0)):      # the sections take turns, so one fighter or angle does not fill Act 2
-        for f, heroes, shots, inside in looked:
-            if i >= len(heroes): continue
-            t = heroes[i]; got = next(((a, b) for a, b in shots if a - .2 <= t <= b + .2), None)
-            if not got: continue
-            q = inside(*got); x = centre(f, t) if not q else q[2]
-            add(f, *got, q[1] if q else t, x, q[3] if q else x, 6)
-    for f, a, b, q in sorted(spare, key=lambda s: -(s[3][0] if s[3] else 0)):
-        if len(picked) >= most: break
-        t = q[1] if q else (a + b) / 2 - .4; x = q[2] if q else centre(f, t); add(f, a, b, t, x, q[3] if q else x, 12)
-    when = lambda q: (int(m[1]) if (m := re.search(r"_(\d+)_\d+(?:_nobars)?_hd$", Path(q["source"]).stem)) else 0, q["t"])      # the story's own order
-    return [{k: v for k, v in q.items() if k != "shot"} for q in sorted(picked, key=when)]
+def eyes_open(det, src, t):
+    """Are the eyes open from this moment on for half a second? None when no face is read (a profile, a far shot)."""
+    import mp_vision
+    shut = []
+    for f in decode(proxy(src), t, .5, 10, 960, 540):
+        r = det.detect(mp_vision.image(cv2.cvtColor(f, cv2.COLOR_BGR2RGB)))
+        if not r.face_landmarks: continue
+        big = max(range(len(r.face_landmarks)), key=lambda k: np.ptp([q.y for q in r.face_landmarks[k]])); b = {c.category_name: c.score for c in r.face_blendshapes[big]}; shut.append((b.get("eyeBlinkLeft", 0) + b.get("eyeBlinkRight", 0)) / 2)
+    return None if len(shut) < 2 else bool(max(shut) < .55)
+
+def shot_pool(files, most=36):
+    """Every usable camera shot: where to cut in, how sharp, how the face sits in a 9:16 crop. Near-copies of the same angle are left out."""
+    import mp_vision
+    pool, seen, det = [], [], mp_vision.face_landmarker(faces=2)
+    for k, f in enumerate(files):
+        for a, b in camera_shots(f):
+            picks = sharp_start(f, a, b, CUT_MAX * POWER_PACE); looks = []
+            for q in picks:
+                looks.append(eyes_open(det, f, q[0]))
+                if looks[-1]: break
+            best = looks.index(True) if True in looks else 0; (t, sharp, stays, moves), eyes = picks[best], looks[best]; _, top, chin, tall = track(f, t, min(1.0, b - t)); small = next(iter(decode(proxy(f), t, .2, 10, 64, 36)), None)
+            if small is None or small.mean() < 12: continue                # black, or a title card on black
+            small = small.astype(np.int16); same = next((q for q, o in seen if np.abs(small - o).mean() < 9), None)
+            q = {"source": str(f), "part": k, "t": t, "from": round(a, 3), "hold": round(b - t, 3), "sharp": sharp, "stays": stays, "moves": moves, "eyes": eyes, "top": top, "chin": chin, "tall": tall}
+            if same is not None:
+                if sharp > same["sharp"]: same.update(q)
+                continue
+            pool.append(q); seen.append((q, small))
+    det.close()
+    if len(pool) > most: keep = sorted(pool, key=lambda q: -(q["sharp"] * (2 if q["tall"] and .12 <= q["tall"] <= .55 else 1) * (.3 + q["stays"])))[:most]; pool = [q for q in pool if q in keep]
+    limit = .4 * float(np.median([q["sharp"] for q in pool])) if pool else 0
+    for q in pool: q["power"] = bool(q["sharp"] >= limit and q["stays"] > .45 and q["eyes"] is not False and q["tall"] and q["tall"] < .62 and q["top"] > -.06)      # sharp, steady, whole head, eyes open
+    return pool
+
+def sheet(pool, out):
+    """One numbered frame for each shot, as it will look when the cut lands on it."""
+    tiles = []
+    for i, q in enumerate(pool, 1):
+        sw, sh, _ = probe(q["source"]); img = next(iter(decode(proxy(q["source"]), q["t"], .3, 8, 300, int(300 * sh / sw / 2) * 2)), None)
+        img = np.zeros((168, 300, 3), np.uint8) if img is None else cv2.resize(img, (300, 168)); cv2.rectangle(img, (0, 0), (44, 32), (0, 0, 0), -1); cv2.putText(img, str(i), (5, 25), cv2.FONT_HERSHEY_SIMPLEX, .8, (0, 255, 255), 2, cv2.LINE_AA); tiles.append(img)
+    tiles += [np.zeros_like(tiles[0])] * (-len(tiles) % 6); cv2.imwrite(str(out), np.vstack([np.hstack(tiles[i:i + 6]) for i in range(0, len(tiles), 6)]), [cv2.IMWRITE_JPEG_QUALITY, 88]); return out
+
+def two_acts(pool, seen, most=9):
+    """(Act 1 shots, Act 2 shots, height of the title). The vision director's picks where they are sharp and well framed, filled up by measurement. Act 1 never shares a shot with Act 2."""
+    pick = lambda key: [pool[n - 1] for n in (seen or {}).get(key, []) if n <= len(pool)]
+    text = {id(q) for q in pick("text_shots")}; clean = [q for q in pool if id(q) not in text]
+    two = [q for q in pick("act2") + pick("spare") + pick("world") if q["power"] and id(q) not in text]; one = [q for q in pick("act1") if id(q) not in text and q["hold"] + q["t"] - q["from"] >= 1.0]
+    best = sorted((q for q in clean if q["power"]), key=lambda q: -q["sharp"] * (.5 + (q["tall"] or 0)))
+    if not seen: quiet = sorted((q for q in clean if q["tall"]), key=lambda q: q["moves"] - 3 * q["hold"])[:3]; one = sorted(quiet, key=lambda q: (q["part"], q["t"]))
+    for q in best:
+        if len(two) >= most: break
+        if q not in two and q not in one: two.append(q)
+    two = two[:most]; one = [q for q in one if q not in two and q["tall"]]      # Act 1 shows a face too
+    if two: hero = max(two[:6], key=lambda q: q["sharp"] * (q["tall"] or .1)); two.remove(hero); two.insert(0, hero)      # the drop lands on the sharpest, closest stare
+    one = [q for q in one if (q["chin"] or 0) < .73] or one                 # the title must fit under the chin
+    world = pick("world"); rest = [q for q in clean if q not in two and q not in one and q not in world and q["tall"] and (q["chin"] or 0) < .73 and min((abs(q["t"] - o["t"]) for o in two if o["part"] == q["part"]), default=99) > 4]      # not from a place of Act 2
+    for q in sorted(rest, key=lambda q: q["moves"]):
+        if len(one) >= 4 and sum(min(OPEN_MOST, (o["hold"] + o["t"] - o["from"]) / PACE) for o in one) >= 8: break
+        one.append(q)
+    one = one[:5]
+    if one and one[0]["moves"] < STILL:                                     # a still face does not open the video
+        lively = max(one, key=lambda q: q["moves"]); one.remove(lively); one.insert(0, lively)
+    slim = lambda q, whole=False: {"source": q["source"], "t": q["from"] if whole else q["t"], "hold": round(q["hold"] + (q["t"] - q["from"] if whole else 0), 3), **({"moves": round(q["moves"], 2)} if whole else {})}
+    return [slim(q, True) for q in one], [slim(q) for q in two], round(float(np.clip(max((q["chin"] or 0) for q in one) + .05 if one else 0, TITLE_Y, .77)), 3)      # the title goes under the lowest chin
 
 def words_of(f):
     subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
     return [w for q in json.loads((ROOT / f"work/{Path(f).stem}.json").read_text(encoding="utf-8"))["segments"] for w in q["words"]]
 
-def setup_scene(f, shots, length=10.0):
-    """Where Act 1 starts: a sentence beginning with talk after it and a face on screen; with no talk, the stretch with the fewest shot moments."""
-    subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
-    words = [w for q in json.loads((ROOT / f"work/{Path(f).stem}.json").read_text(encoding="utf-8"))["segments"] for w in q["words"]]
-    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout)
-    starts = [w["s"] for i, w in enumerate(words) if w["s"] + length <= dur and (not i or w["s"] - words[i - 1]["e"] > .5)]
-    said = lambda a: sum(a <= w["s"] < a + 8 for w in words)
-    good = [a for a in starts if said(a) >= 6]
-    if good: return round(max(0, max(good, key=said) - .15), 2), True
-    used = [q["t"] for q in shots if q["source"] == str(f)]
-    return min((round(a, 1) for a in np.arange(0, max(.1, dur - length), 1.0)), key=lambda a: sum(a - 1 <= t <= a + length for t in used)), False
-
-NOT_A_SCENE = re.compile(r"trailer|teaser|preview|예고|interview|behind|making of|reaction|review|recap|explained|eng ?sub|\bamv\b|\bfmv\b|#shorts", re.I)
+PACK = re.compile(r"scene ?packs?|twixtor|clips? (?:for|to) edit|editing clips|logo-?less", re.I)      # made for editors: many scenes, no subtitles
+NOT_A_SCENE = re.compile(r"trailer|teaser|preview|예고|interview|behind|making of|reaction|review|recap|explained|eng ?sub|with sub|hot scenes?|\bamv\b|\bfmv\b|#shorts", re.I)
 
 def found(cfg, channel, most=10):
     """Uploads for the channel's queries and their scenepacks, then the official channels. Metadata only.
     Official uploads carry the studio's logo and often subtitles, which rules them out, so other uploads are tried first."""
     got = {}; c = cfg["channels"][channel]; official_names = cfg.get("official_channels", {})
-    queries = c["queries"] + [q.replace(" scene 4k", " scenepack 4k") for q in c["queries"] if " scene 4k" in q]
+    queries = c["queries"]
     targets = [(f"ytsearch12:{q}", None, 12) for q in queries] + [(f"{u}/search?query={q.replace(' ', '+')}", n, 3) for n, u in official_names.items() for q in c.get("shows", [])]
     for target, official, end in targets:
         _, out, err = ytdlp("--flat-playlist", "--dump-json", "--ignore-errors", "--no-warnings", "--playlist-end", str(end), target, timeout=150, cookies=CI)
@@ -349,9 +412,9 @@ def found(cfg, channel, most=10):
             except ValueError: continue
             name = v.get("title") or ""; low = name.lower()
             if not v.get("id") or not 40 <= (v.get("duration") or 0) <= cfg.get("max_minutes", 20) * 60: continue            # never a full episode
-            if NOT_A_SCENE.search(name) or "edit" in low and "pack" not in low or not any(w in low for w in c.get("match", [])): continue
+            if NOT_A_SCENE.search(name) or "edit" in low and not PACK.search(name) or not any(w in low for w in c.get("match", [])): continue
             got[v["id"]] = {**v, "official": bool(official) or (v.get("channel") or "") in official_names}
-    return sorted(got.values(), key=lambda v: (v["official"], -(v.get("view_count") or 0)))[:most]
+    return sorted(got.values(), key=lambda v: (v["official"], not PACK.search(v.get("title") or ""), -(v.get("view_count") or 0)))[:most]      # scene packs first
 
 def plan(url, cfg, channel, title=None):
     """Downloads up to two short sections and writes the plan. Returns (plan file, None) or (None, why it was passed over)."""
@@ -363,37 +426,36 @@ def plan(url, cfg, channel, title=None):
     else: return None, outcome.reason(err) or "YouTube did not describe it"
     info = json.loads(out); dur = float(info.get("duration") or 0); vid = info["id"]; c = cfg["channels"][channel]; length = float(cfg.get("section_seconds", 30))
     if dur > cfg.get("max_minutes", 20) * 60: return None, "too long: full episodes are never fetched"
-    if (info.get("height") or 0) < 1080: return None, "no 1080p version"
-    files = []
-    for a in windows(info, length):
-        f, _ = slices.fetch(url, a, min(dur, a + length), vod_miner.yt); marked = hud.logo(f)
+    if (info.get("height") or 0) < 1080 and (info.get("width") or 0) < 1900: return None, "no 1080p version"      # a wide film is 1920x960
+    files = []; pack = bool(PACK.search(info.get("title") or "")); n = min(4, max(1, int(dur // length))) if pack else 2
+    if pack and dur <= 5 * length or pack and not info.get("heatmap"): parts = [round(max(0.0, 5 + i * (dur - 5 - length) / max(1, n - 1)), 1) for i in range(n)]      # a pack holds many scenes: look all over it
+    else: parts = windows(info, length, n)
+    for a in sorted(parts):
+        f, _ = slices.fetch(url, a, min(dur, a + length), vod_miner.yt, MOST_HEIGHT); marked = hud.logo(f)
         if marked: f.unlink(missing_ok=True); print(f"  section at {a:.0f}s skipped: {marked}", flush=True); continue
         files.append(crop_bars(f))
     if not files: return None, "every section carries a mark (a mark is never cropped away)"
-    judged = []; why = []
-    for f in files:                                                        # look at each section before anything is cut
-        v = visual_director.judge(f, " ".join(w["w"] for w in words_of(f)), "kdrama_action" if channel == "lumacue" else "kdrama", title=info.get("title", ""), hits=[t for t, _ in beat_map.hits(f)])
-        if v and not CI: print(f"  seen: {v['score']}/100{', text or logo on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
-        if v and (v["burned_text"] or not v["passed"]): why.append("subtitles or a mark on screen" if v["burned_text"] else visual_director.verdict(v)); continue
-        judged.append((f, v))
-    if not judged: return None, "; ".join(why)
-    judged.sort(key=lambda q: -(q[1]["score"] if q[1] else 0)); best_file, v = judged[0]
-    if v:
-        shots = hero_shots([(f, q["hero_closeups"] if q else []) for f, q in judged])
-    else:
-        shots = best_shots([f for f, _ in judged])                         # no vision model: faces, sound and movement decide, as before
-    if len(shots) < 6: return None, f"only {len(shots)} different camera angles"
-    extra = {}
-    if v:                                                                  # Act 1 leads up to the peak the director saw
-        act1 = float(np.clip(v["climax_sec"] - v["setup_start"], 7, 10)); W = words_of(best_file)
-        start = max(0.0, min(v["climax_sec"] - act1, v["setup_start"]) if v["climax_sec"] - v["setup_start"] < 7 else v["climax_sec"] - act1)
-        start = next((max(0.0, w["s"] - .15) for i, w in enumerate(W) if abs(w["s"] - start) <= 1 and (not i or w["s"] - W[i - 1]["e"] > .4)), start)
-        start = round(max(0.0, min(start, visual_director.length(best_file) - act1 - .1)), 2); extra = {"act1": round(act1, 2)}
-        dialogue = sum(start <= w["s"] < start + act1 for w in W) >= 4
-    else: start, dialogue = setup_scene(best_file, shots)
+    if not pack:                                                           # one scene: each section must hold a strong, complete moment
+        judged = []; why = []
+        for f in files:
+            v = visual_director.judge(f, " ".join(w["w"] for w in words_of(f)), "kdrama_action" if channel == "lumacue" else "kdrama", title=info.get("title", ""), hits=[t for t, _ in beat_map.hits(f)])
+            if v and not CI: print(f"  seen: {v['score']}/100{', text or logo on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
+            if v and (v["burned_text"] or not v["passed"]): why.append("subtitles or a mark on screen" if v["burned_text"] else visual_director.verdict(v)); continue
+            judged.append(f)
+        if not judged: return None, "; ".join(why)
+        files = judged
+    pool = shot_pool(files)
+    if len(pool) < 9: return None, f"only {len(pool)} different camera angles"
+    v = visual_director.arc(sheet(pool, ROOT / f"work/kdrama_{vid}_shots.jpg"), len(pool), channel, info.get("title", ""))      # all shots together, sorted into the two acts
+    if v and not CI: print(f"  the edit: {v['score']}/100 {v.get('scores')}{', text on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
+    if v and v["burned_text"] and len(v["text_shots"]) > .25 * len(pool): return None, "subtitles or a mark on screen"
+    if v and not v["passed"]: return None, visual_director.verdict(v)
+    setup, shots, title_y = two_acts(pool, v)
+    if len(shots) < 6: return None, f"only {len(shots)} sharp power shots"
+    if len(setup) < OPEN_SHOTS: return None, f"only {len(setup)} different shots for the build-up"
     pick = int(hashlib.md5(vid.encode()).hexdigest(), 16); title = title or (v and v["line"]) or c["titles"][pick % len(c["titles"])]
     songs = [k for k, t in tracks(c["moods"]) if t["mood"] == c["moods"][0] and t["drop_timestamp"] >= 7]           # take turns between the account's own sounds
-    p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "title": title, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "music": songs[pick % len(songs)] if songs else "auto", "source_url": url, **extra, "setup": {"source": str(best_file), "start": float(start), "dialogue": dialogue}, "shots": shots, "out": f"output/kdrama/{channel}_{vid}.mp4"}
+    p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "credit": info.get("uploader") or "", "title": title, "title_y": title_y, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "music": songs[pick % len(songs)] if songs else "auto", "source_url": url, "setup": setup, "shots": shots, "out": f"output/kdrama/{channel}_{vid}.mp4"}
     f = ROOT / f"plans/kdrama_{channel}_{vid}.json"; f.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8"); return f, None
 
 def route(title, cfg):
@@ -428,7 +490,7 @@ def run(url=None, channel="both", title=None, yes=False, send=False):
         used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps([*used, v["url"].split("v=")[-1][:11]][-200:]), encoding="utf-8")
         print(f"{channel}: an edit was made", flush=True)
         if send:
-            sent = notify.ready() and notify.video(video, f"kdrama_velocity for {channel} (not posted)")
+            sent = notify.ready() and notify.video(video, f"kdrama_velocity for {channel}\nFOR REVIEW, not posted\nfootage collected by: {json.loads(p.read_text(encoding='utf-8')).get('credit') or '?'}")
             print("sent to Telegram:", bool(sent)); return 0 if sent else 1
         return 0
     if send: notify.message(outcome.report(who, tried))
