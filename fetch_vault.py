@@ -26,7 +26,7 @@ if __name__ == "__main__" and "--yes" in sys.argv and "--force" not in sys.argv 
     if not UNSEEN: print(not_now())
     sys.exit(0)
 
-import argparse, json, os, subprocess
+import argparse, json, os, re, socket, subprocess
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 if UNSEEN and __name__ == "__main__":
     LOGS.mkdir(exist_ok=True); sys.stdout = sys.stderr = open(LOGS / "fetch_vault.log", "w", encoding="utf-8", errors="replace", buffering=1)      # only the last run
@@ -68,6 +68,32 @@ def fed(most=4):
 
 def sources(): f = ROOT / "config/vault_sources.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
 
+def connected():
+    try: socket.create_connection(("www.youtube.com", 443), 8).close(); return True
+    except OSError: return False
+
+def online(wait=1800):
+    """Waits for the internet to come back, half an hour at most."""
+    end = time.time() + wait; told = False
+    while not connected():
+        if time.time() > end: return False
+        if not told: print("  no internet: waiting for it to come back", flush=True); told = True
+        time.sleep(20)
+    return True
+
+def tried(make):
+    """(plan, why not) of one video. A try that failed while the internet was gone is made again when it is back."""
+    for _ in range(2):
+        if not online(): return None, "could not be used: no internet"
+        try: p, why = make()
+        except SLOW as x: p, why = None, outcome.reason(x) or f"could not be used ({type(x).__name__}: {str(x)[:90]})"
+        if p or connected(): break
+    return p, why
+
+def for_good(why):
+    """Whether a video will be refused for the same reason next time (a logo, a low score), so that it is not downloaded again."""
+    return not re.search(r"did not describe|not a bot|too many requests|could not be|no vision model|nobody", why, re.I)
+
 def drama(channel, n):
     """Action (Lumacue) or romance (NEARR) K-drama edits. Yields plan files."""
     import kdrama
@@ -75,8 +101,8 @@ def drama(channel, n):
     for v in kdrama.found(cfg, channel):
         if made >= n: return
         if v["id"] in memory(name): continue
-        try: p, why = kdrama.plan(f"https://www.youtube.com/watch?v={v['id']}", cfg, channel)
-        except SLOW as x: p, why = None, outcome.reason(x) or f"could not be used ({type(x).__name__}: {str(x)[:90]})"
+        p, why = tried(lambda: kdrama.plan(f"https://www.youtube.com/watch?v={v['id']}", cfg, channel))
+        if not p and for_good(why): remember(name, v["id"])
         if not p: print("  skipped: " + why, flush=True); continue
         remember(name, v["id"]); made += 1; yield p
 
@@ -86,9 +112,8 @@ def aura(n):
     for v in fed() + found[:20]:
         if made >= n: return
         if v["id"] in memory("football_aura_used"): continue
-        try: p, why = director.aura_plan(f"https://www.youtube.com/watch?v={v['id']}", cfg)
-        except SLOW as x: p, why = None, outcome.reason(x) or f"could not be used ({type(x).__name__}: {str(x)[:90]})"
-        remember("football_aura_used", v["id"])
+        p, why = tried(lambda: director.aura_plan(f"https://www.youtube.com/watch?v={v['id']}", cfg))
+        if p or for_good(why): remember("football_aura_used", v["id"])
         if not p: print("  skipped: " + why, flush=True); continue
         made += 1; yield p
 
@@ -100,6 +125,7 @@ def streamers(n):
     for m in director.moments(S[:cfg["streams_to_check"] * 2], "streamers", h.get("used", []), (), 3 * n):
         if made >= n: return
         vid = f"{m['video']}_{int(m['start'])}"
+        if not online(): return
         try: files = slices.fetch_all([(m["url"], m["start"], m["end"] + 30)], vod_miner.yt); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
         except (*SLOW, director.Unresolved) as x: print(f"  skipped: {outcome.reason(x) or str(x)[:120]}", flush=True); continue
         if not r: print("  skipped: no complete story in this moment", flush=True); continue
@@ -136,6 +162,7 @@ def main():
         have = len(r2.listing(f"raw/{c}/")); need = max(0, vault.keep(c) * max(1, min(7, a.days)) - have); print(f"{c}: {have} waiting, {need} needed", flush=True)
         if not a.yes: continue
         short += need
+        if need: online()                                                  # the search itself needs it too
         before = kept; parts = ROOT / "temp/slices"; had = set(parts.glob("*")) if parts.exists() else set()
         for p in jobs(c, need) if need else ():
             try: kept += bool(send(p))
