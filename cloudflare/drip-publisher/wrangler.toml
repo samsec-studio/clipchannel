@@ -5,12 +5,10 @@ compatibility_date = "2026-12-01"
 workers_dev = true
 preview_urls = false
 
-# Cron cadence. Each tick starts the clip of a slot that is due, or finishes one Instagram is still processing.
-# Note: a Reel posts across two ticks (start container -> wait for FINISHED -> publish), so the actual post can
-# land up to one cadence after its slot. "*/30" (your spec) can post up to ~30 min after a slot; "*/5" posts within
-# ~5 min, i.e. closest to the exact WAT slot. Change this line if you want tighter timing.
+# Every 5 minutes (user, 2026-12-30): start the clip of a slot that is due, or finish one that Instagram is still processing.
+# A Reel takes two looks (Instagram prepares it, then it goes live), so it is public about 5 minutes after its slot.
 [triggers]
-crons = ["*/30 * * * *"]
+crons = ["*/5 * * * *"]
 
 [[r2_buckets]]
 binding = "VAULT"
