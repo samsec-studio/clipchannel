@@ -185,7 +185,7 @@ def action_plan(url, title, seconds=16.0, section=38.0):
     W = [w for q in json.loads((ROOT / f"work/{g.stem}.json").read_text(encoding="utf-8"))["segments"] for w in q["words"]]
     import visual_director
     seen = visual_director.judge(g, " ".join(w["w"] for w in W), "action", title=title, hits=[t for t, _ in H])
-    if seen and (not seen["passed"] or seen["burned_text"]): return None, "marks or subtitles on screen" if seen["burned_text"] else (seen["why"] or f"below the bar ({seen['score']}/100)")
+    if seen and (not seen["passed"] or seen["burned_text"]): return None, "marks or subtitles on screen" if seen["burned_text"] else visual_director.verdict(seen)
     if seen:                                                              # the stretch is built round the frame where it lands
         s = round(min(max(0.0, seen["climax_sec"] - .65 * seconds), max(0.0, L - seconds)), 2); inside = [(t, v) for t, v in H if s <= t < s + seconds - .5] or [(seen["climax_sec"], 10.0)]
     said = " ".join(w["w"] for w in W if s <= w["s"] < s + seconds); hook = (seen and seen["line"]) or brain_hook(title, said)

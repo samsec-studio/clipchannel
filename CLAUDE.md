@@ -59,13 +59,13 @@ Single clips 12-18 s (`wasted_meme` 10-18 s), a Top 5 up to about 55 s. Automati
 `OPENAI_API_KEY` first (`gpt-5.4-mini`, else `gpt-4o-mini`), then `GEMINI_API_KEY`, then `GROQ_API_KEY`, then the built-in rules. Keys go in `.env` (never committed) or GitHub secrets. Transcript lines are sent to the provider, and with OpenAI the contact sheet too (`VISION_CHECK=off` stops that). The AI only suggests: captions still pass `caption_linter.py` and timestamps the story gate.
 
 ## Vision director
-`visual_director.py` looks before cutting: a time-stamped frame grid (`work/*_story_grid.jpg`) goes to OpenAI, else Gemini. The pass score is 90/100 (user, 2026-12-30), and an action or punchline that is cut off, or a moment that is not strong (drama: heartbreak, villain confrontation, standoff, entrance, rescue; creator clips: a shock, fail, skill or punchline), scores 0. It picks setup, climax, end and close-ups and writes the line from the frames. Used by `kdrama_velocity`, `action_cinema` and meme plans (a link picked by hand is only warned about), and each finished single stream clip; not by the stream Top 5. No key, no answer or `VISION_CHECK=off`: the audio and motion director decides.
+`visual_director.py` looks before cutting: a time-stamped frame grid (`work/*_story_grid.jpg`) goes to OpenAI, else Gemini. The pass score is 82/100 (user, 2026-12-30), and an action or punchline that is cut off, or a moment that is not strong (drama: heartbreak, villain confrontation, standoff, entrance, rescue; creator clips: a shock, fail, skill or punchline), scores 0. It picks setup, climax, end and close-ups and writes the line from the frames. Used by `kdrama_velocity`, `action_cinema` and meme plans (a link picked by hand is only warned about), and each finished single stream clip; not by the stream Top 5. No key, no answer or `VISION_CHECK=off`: the audio and motion director decides.
 
 ## Slots and sounds
 Upper right (x 75-95%, y 18-35%) stays empty for a sponsor (`tools/sponsor.py`, off by default). The user's own tracks go in `assets/audio/trending/`; that folder and `assets/sponsors/` are never committed.
 
 ## Cloud
-`--cloud-quality` is on by itself in GitHub Actions. The tournament renders six singles per channel and keeps two. The hourly sniper stays off until the repository variable `TREND_SNIPER` is `on`. Logs of a public repository are public: print no titles, quotes or logins there.
+`--cloud-quality` is on by itself in GitHub Actions. The tournament renders six singles per channel and keeps two. The hourly sniper stays off until the repository variable `TREND_SNIPER` is `on`. Logs of a public repository are public: print no titles, quotes or logins there. A channel that makes nothing sends its reasons to Telegram (`tools/outcome.py`).
 No file-hash jitter or other tricks to get past a platform's duplicate check.
 
 ## Drama edits (kdrama_velocity, user, 2026-12-29)

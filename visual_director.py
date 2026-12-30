@@ -1,6 +1,6 @@
 """Looks at a candidate before anything is cut. A grid of time-stamped frames (story_grid.jpg, one every 1.5 s, 16 at most) and the
 words said go to OpenAI (gpt-5.4-mini), or to Gemini Flash if that does not answer. Back comes: how much happens on screen (0-100;
-under 90 is passed over, and a cut-off action or a weak moment scores 0), where the setup, the climax and the end are, the best close-ups, and a caption or title written from the frames.
+under 82 is passed over, and a cut-off action or a weak moment scores 0), where the setup, the climax and the end are, the best close-ups, and a caption or title written from the frames.
 No key, no answer or VISION_CHECK=off: judge() returns None and the audio and motion director decides as before.
 
     python visual_director.py video.mp4 [--kind kdrama|wasted_meme|couples_meme|stream|action] [--start 10 --end 40]"""
@@ -11,7 +11,7 @@ import cv2
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 import auto_director as brain, caption_linter
 
-MIN_SCORE, STEP, MOST, COLUMNS, TILE = 90, 1.5, 16, 4, 320
+MIN_SCORE, STEP, MOST, COLUMNS, TILE = 82, 1.5, 16, 4, 320
 PAYOFF = {     # what a moment must be to count at all; "false" scores 0, however good it looks
     "kdrama": "true only for a high-stakes drama moment: intense emotion or heartbreak, a cold villain confrontation, a tense standoff, a hero's entrance, or someone being saved or protected. "
               "false for casual walking, everyday talk or filler",
@@ -54,6 +54,10 @@ def grid(video, out, start=0.0, end=None):
     tiles += [np.zeros_like(tiles[0])] * (-len(tiles) % COLUMNS)
     cv2.imwrite(str(out), np.vstack([np.hstack(tiles[i:i + COLUMNS]) for i in range(0, len(tiles), COLUMNS)]), [cv2.IMWRITE_JPEG_QUALITY, 85])
     return times
+
+def verdict(v):
+    """A rejected clip in a few words, for the owner."""
+    return f"0/100: {v['why']}" if v["why"] else f"scored {v['score']}/100, needs {MIN_SCORE}"
 
 def ready(): return brain.setting("VISION_CHECK").lower() != "off" and any(brain.setting(f"{w}_API_KEY") for w in ("OPENAI", "GEMINI"))
 

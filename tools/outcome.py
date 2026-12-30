@@ -1,0 +1,41 @@
+"""Why a run ended without a clip, in plain words, for the owner's Telegram. Standard library only: the job that sends it has no packages.
+What the tools print (titles, links) is kept out of the public build log: only the reason goes there."""
+import collections, contextlib, os, re, sys
+CI = bool(os.environ.get("GITHUB_ACTIONS"))
+KNOWN = [(r"not a bot|confirm you.{0,3}re not", 'YouTube refused this machine ("confirm you\'re not a bot")'),
+         (r"IP address is unable to access|blocked by network", "Reddit blocked this machine"),
+         (r"Pullpush gave no answer", "the Reddit archive (Pullpush) did not answer"),
+         (r"\b429\b|Too Many Requests", "the site said: too many requests"),
+         (r"Requested format is not available", "no 1080p version of the video"),
+         (r"No streams read from", "YouTube gave no list of streams"),
+         (r"no English captions yet", "the newest streams have no captions yet")]
+
+NO_VIDEO = "the video could not be downloaded"
+FETCH = {words for _, words in KNOWN[:-1]} | {NO_VIDEO}      # these happen before a clip exists
+
+def reason(text):
+    """The first known cause found in what a tool said, or None."""
+    return next((words for pattern, words in KNOWN if re.search(pattern, str(text), re.I)), None)
+
+class Heard:
+    def __init__(self, out): self.out, self.parts = out, []
+    def write(self, s):
+        self.parts.append(s)
+        if not CI: self.out.write(s)
+        return len(s)
+    def flush(self): self.out.flush()
+    def text(self): return "".join(self.parts)
+
+@contextlib.contextmanager
+def listen():
+    """Remembers what is printed inside. On GitHub it is not shown, on your own PC it still is."""
+    h = Heard(sys.stdout)
+    with contextlib.redirect_stdout(h): yield h
+
+def report(who, reasons, missing=0):
+    """The message for a channel that made nothing. reasons: one line for every clip that was tried."""
+    lines = [f"{who}: 0 clips this run, nothing was posted."]
+    if reasons: lines += ["What happened:"] + [f"• {n}x {r}" if n > 1 else f"• {r}" for r, n in collections.Counter(reasons).most_common(8)]
+    if missing: lines.append(f"• {missing} job{'s' if missing > 1 else ''} stopped without a report (look for a red job on GitHub)")
+    if reasons and all(r in FETCH for r in reasons): lines.append("The videos could not be fetched, so the score was never reached.")
+    return "\n".join(lines)

@@ -13,7 +13,7 @@ import hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 import numpy as np
 import cv2
-import beat_map, branding, look, mixer, speech
+import beat_map, branding, look, mixer, outcome, speech
 from common import FONTS, FONT, ROOT, encoder, ytdlp
 
 W, H, FPS = 1080, 1920, 30
@@ -342,7 +342,8 @@ def found(cfg, channel, most=10):
     queries = c["queries"] + [q.replace(" scene 4k", " scenepack 4k") for q in c["queries"] if " scene 4k" in q]
     targets = [(f"ytsearch12:{q}", None, 12) for q in queries] + [(f"{u}/search?query={q.replace(' ', '+')}", n, 3) for n, u in official_names.items() for q in c.get("shows", [])]
     for target, official, end in targets:
-        _, out, _ = ytdlp("--flat-playlist", "--dump-json", "--ignore-errors", "--no-warnings", "--playlist-end", str(end), target, timeout=150, cookies=CI)
+        _, out, err = ytdlp("--flat-playlist", "--dump-json", "--ignore-errors", "--no-warnings", "--playlist-end", str(end), target, timeout=150, cookies=CI)
+        if not out.strip() and outcome.reason(err): print(f"search refused: {err.strip()[-200:]}")
         for line in out.splitlines():
             try: v = json.loads(line)
             except ValueError: continue
@@ -357,9 +358,9 @@ def plan(url, cfg, channel, title=None):
     import hud, slices, vod_miner, visual_director
     from auto_director import crop_bars
     for wait in (150, 300):                                                # it sometimes does not answer the first time
-        code, out, _ = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=wait, cookies=CI)
+        code, out, err = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=wait, cookies=CI)
         if not code and out.strip().startswith("{"): break
-    else: return None, "YouTube did not describe it"
+    else: return None, outcome.reason(err) or "YouTube did not describe it"
     info = json.loads(out); dur = float(info.get("duration") or 0); vid = info["id"]; c = cfg["channels"][channel]; length = float(cfg.get("section_seconds", 30))
     if dur > cfg.get("max_minutes", 20) * 60: return None, "too long: full episodes are never fetched"
     if (info.get("height") or 0) < 1080: return None, "no 1080p version"
@@ -373,7 +374,7 @@ def plan(url, cfg, channel, title=None):
     for f in files:                                                        # look at each section before anything is cut
         v = visual_director.judge(f, " ".join(w["w"] for w in words_of(f)), "kdrama", title=info.get("title", ""), hits=[t for t, _ in beat_map.hits(f)])
         if v and not CI: print(f"  seen: {v['score']}/100{', text or logo on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
-        if v and (v["burned_text"] or not v["passed"]): why.append("subtitles or a mark on screen" if v["burned_text"] else v["why"] or f"below the bar ({v['score']}/100)"); continue
+        if v and (v["burned_text"] or not v["passed"]): why.append("subtitles or a mark on screen" if v["burned_text"] else visual_director.verdict(v)); continue
         judged.append((f, v))
     if not judged: return None, "; ".join(why)
     judged.sort(key=lambda q: -(q[1]["score"] if q[1] else 0)); best_file, v = judged[0]
@@ -410,14 +411,17 @@ def run(url=None, channel="both", title=None, yes=False, send=False):
     if channel == "both": return max(run(None, name, title, yes, send) for name in cfg["channels"])
     if channel not in cfg["channels"]: print("Channels: " + ", ".join(cfg["channels"])); return 1
     used_file = ROOT / f"state/kdrama_used_{channel}.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
-    L = [{"url": url, "title": ""}] if url else [{"url": f"https://www.youtube.com/watch?v={v['id']}", "title": v.get("title", ""), "views": v.get("view_count")} for v in found(cfg, channel) if v["id"] not in used]                 # never the same scene twice
+    with outcome.listen() as heard: scenes = [] if url else found(cfg, channel)
+    L = [{"url": url, "title": ""}] if url else [{"url": f"https://www.youtube.com/watch?v={v['id']}", "title": v.get("title", ""), "views": v.get("view_count")} for v in scenes if v["id"] not in used]                 # never the same scene twice
+    who = f"{branding.channels()[f'channel_{channel}']['handle']} (K-drama)"; tried = []
+    if not L and send: notify.message(outcome.report(who, [outcome.reason(heard.text()) or "the search found no scene that was not used before"]))
     if not L: print("SKIPPED: no scenes found." if CI else "No scenes found."); return 0 if CI else 1      # in the cloud a skip is not a failure
     for v in [] if CI else L: print(f"  {v.get('views') or 0:>12,} views  {v['url']}  {v['title'][:70]}")
     if not yes: print("Studios own this footage and can mute, block or strike it. Run again with --yes to download short sections and edit them."); return 0
     for v in L:
         try: p, why = plan(v["url"], cfg, channel, title)
-        except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, SystemExit) as x: p, why = None, f"could not be used ({type(x).__name__}" + ("" if CI else f": {str(x)[:90]}") + ")"
-        if not p: print("skipped: " + why, flush=True); continue
+        except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, SystemExit) as x: p, why = None, outcome.reason(x) or f"could not be used ({type(x).__name__}" + ("" if CI else f": {str(x)[:90]}") + ")"
+        if not p: tried.append(why); print("skipped: " + why, flush=True); continue
         if not CI: print(f"plan: {p}", flush=True)
         subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(p)], cwd=ROOT, check=True, capture_output=CI)
         video = ROOT / json.loads(p.read_text(encoding="utf-8"))["out"]
@@ -427,4 +431,5 @@ def run(url=None, channel="both", title=None, yes=False, send=False):
             sent = notify.ready() and notify.video(video, f"kdrama_velocity for {channel} (not posted)")
             print("sent to Telegram:", bool(sent)); return 0 if sent else 1
         return 0
+    if send: notify.message(outcome.report(who, tried))
     print("SKIPPED: no scene passed the checks." if CI else "No scene passed the checks."); return 0 if CI else 1

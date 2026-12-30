@@ -141,6 +141,7 @@ jobs:
         env:
           UPLOAD: ${{ (github.event_name == 'schedule' && vars.UPLOAD == 'true') || inputs.upload }}
           KEEP: ${{ inputs.keep || vars.KEEP || '1' }}
+          CHANNEL: ${{ matrix.channel }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python render_tournament.py pick --keep "$KEEP"
@@ -151,6 +152,13 @@ jobs:
         with:
           path: state/history.json
           key: history-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Say so on Telegram when this job breaks
+        if: ${{ always() && job.status != 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WHO: ${{ matrix.channel }}
+        run: python -c "import os, sys; sys.path.insert(0, 'tools'); import notify; notify.message(os.environ['WHO'] + ' - this job broke before it could finish. Open the red job on GitHub to see the step.')" || true
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state locked
@@ -196,6 +204,13 @@ jobs:
         with:
           path: state/kdrama_used_${{ matrix.channel }}.json
           key: kdrama-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Say so on Telegram when this job breaks
+        if: ${{ always() && job.status != 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WHO: K-drama ${{ matrix.channel }}
+        run: python -c "import os, sys; sys.path.insert(0, 'tools'); import notify; notify.message(os.environ['WHO'] + ' - this job broke before it could finish. Open the red job on GitHub to see the step.')" || true
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state
@@ -236,6 +251,13 @@ jobs:
         with:
           path: state/couples_used.json
           key: couples-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Say so on Telegram when this job breaks
+        if: ${{ always() && job.status != 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WHO: channel_nearr couples
+        run: python -c "import os, sys; sys.path.insert(0, 'tools'); import notify; notify.message(os.environ['WHO'] + ' - this job broke before it could finish. Open the red job on GitHub to see the step.')" || true
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state source

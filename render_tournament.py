@@ -7,7 +7,7 @@ The score is about picture and sound: the quality check, sharpness, movement, cu
 import argparse, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-import notify, outlier_multiplier, vault_scheduler, youtube_scheduler as yts
+import notify, outcome, outlier_multiplier, vault_scheduler, youtube_scheduler as yts
 DIR, COUNT, CI = ROOT / "output/tournament", 6, bool(os.environ.get("GITHUB_ACTIONS"))
 
 def motion(f):
@@ -26,30 +26,42 @@ def score(report, moved, sync, sharp_warn):
     sharp = float(value("sharpness (Laplacian)") or 0); lufs = str(value("loudness") or "-20").split()[0]; lufs = float(lufs) if lufs != "None" else -20
     return round(report["score"] + 10 * min(sharp / (2 * sharp_warn), 1) + 10 * min(moved / 8, 1) + 10 * (sync or 0) - 5 * min(abs(lufs + 14), 4), 1)
 
+def skip(name, why):
+    """Leaves the reason beside the candidates, so that pick() can send it."""
+    DIR.mkdir(parents=True, exist_ok=True); (DIR / f"{name}.status").write_text(why, encoding="utf-8"); print(f"{name}: SKIPPED, {why}")
+
 def render(niche, slot):
     import auto_director as director, branding, promo, qa_check, slices, viral_radar as radar, vod_miner
     DIR.mkdir(parents=True, exist_ok=True); cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")); h = yts.history(); name = f"{niche}_{slot}"
+    for old in DIR.glob(f"{name}.*"): old.unlink()                      # this slot's last result
+    heard = None
     try:                                                              # a stream YouTube will not hand over is a skip, not a broken build
+      with outcome.listen() as heard:
         S = [s for s in radar.streams() if s["posted"] > time.time() - cfg["newest_days"] * 86400]; follow = outlier_multiplier.pending(h)
         if follow and follow["niche"] == niche and follow.get("who"): S = [s for s in S if s["who"] == follow["who"]] or S
         ms = director.moments(S[:cfg["streams_to_check"] * 2], niche, h.get("used", []), set(follow["words"] if follow else ()), COUNT)      # every slot sees the same list
-        if slot >= len(ms): print(f"{name}: SKIPPED, only {len(ms)} moments today"); return
+      if slot >= len(ms): skip(name, outcome.reason(heard.text()) or f"only {len(ms)} new moments in the newest streams"); return
+      with outcome.listen() as heard:
         m = ms[slot]; extra = 8                                    # room to let the last line finish
         files = slices.fetch_all([(m["url"], m["start"], m["end"] + extra)], vod_miner.yt); out = DIR / f"{name}.mp4"
         r = director.plan([m], files, niche, str(out), promo.badge(niche), 1)
-    except (SystemExit, RuntimeError, OSError, subprocess.CalledProcessError) as x: print(f"{name}: SKIPPED, the stream was not available ({type(x).__name__})"); return
-    if not r: print(f"{name}: SKIPPED, no complete story in this moment"); return
+    except (SystemExit, RuntimeError, OSError, subprocess.CalledProcessError) as x: skip(name, outcome.reason(f"{x}\n{heard.text() if heard else ''}") or f"the stream was not available ({type(x).__name__})"); return
+    if not r: skip(name, "no complete story in this moment"); return
     plan, used, meta = r; plan["fps"] = cfg.get("fps", 60); p = ROOT / f"plans/auto_tournament_{name}.json"; p.parent.mkdir(exist_ok=True); p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
     c = subprocess.run([sys.executable, "tools/make_clip.py", str(p), "--no-qa"], cwd=ROOT, capture_output=CI)
     for f, _ in files: Path(f).unlink(missing_ok=True)
-    if c.returncode or not out.exists(): sys.exit(f"{name}: the render failed (exit {c.returncode})")
+    if c.returncode or not out.exists(): skip(name, "the render failed"); sys.exit(f"{name}: the render failed (exit {c.returncode})")
     import vision_critic
     seen = vision_critic.gate(p, out); report = qa_check.check(out, quiet=True); side = ROOT / f"work/{out.stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
     moved, sync = motion(out), beat_sync(q.get("cuts"), q.get("beats"))
     import visual_director                                             # the finished clip, as a viewer gets it
     eye = visual_director.judge(out, words_in(plan), "stream", title=meta["title"])
     if eye: print(f"{name}: seen {eye['score']}/100" + (f" ({eye['why']})" if eye["why"] else ""))
-    out.with_suffix(".json").write_text(json.dumps({"name": name, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and (not eye or eye["passed"]), "beat_sync": sync, "motion": round(moved, 2),
+    why = [visual_director.verdict(eye)] if eye and not eye["passed"] else []
+    if not report["passed"]: why.append("failed the picture and sound check")
+    why += seen["problems"][:2]
+    if yts.length(out) > yts.MAX_SECONDS + .5: why.append(f"longer than {yts.MAX_SECONDS} seconds")
+    out.with_suffix(".json").write_text(json.dumps({"name": name, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and (not eye or eye["passed"]), "why": why, "beat_sync": sync, "motion": round(moved, 2),
         "moment": {"video": m["video"], "start": m["start"], "end": m["end"]}, "who": director.names(used), "title": meta["title"], "description": meta["description"], "tags": meta["tags"]}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{name}: rendered and measured")
 
@@ -65,13 +77,21 @@ def rank(rows):
     """Passing the quality check comes first, then the score."""
     return sorted(rows, key=lambda r: (r["passed"], r["score"]), reverse=True)
 
+def nothing(rows):
+    """No winner: tell the owner what happened to every candidate."""
+    import instagram_publisher as insta
+    skipped = [f.read_text(encoding="utf-8") for f in sorted(DIR.glob("*.status"))] if DIR.exists() else []; channel = os.environ.get("CHANNEL") or (insta.channel_for(rows[0]["niche"]) if rows else "")
+    reasons = [" + ".join(r.get("why") or ["failed the check"]) for r in rows] + skipped
+    text = outcome.report(insta.channels().get(channel, {}).get("handle", "Tournament"), reasons, max(0, COUNT - len(reasons))); print(f"no winner among {len(reasons)} candidates" if CI else text)
+    if notify.ready(): notify.message(text)
+
 def pick(keep):
     rows = rank([json.loads(f.read_text(encoding="utf-8")) for f in DIR.glob("*.json")]) if DIR.exists() else []
+    if not any(r["passed"] for r in rows): nothing(rows)
     if not rows: print("SKIPPED: no candidates to choose from today."); return
     for i, r in enumerate(rows): print(f"{i + 1}. {r['name']}: score {r['score']}" + ("" if r["passed"] else " (failed the check)") + ("  <- winner" if i < keep and r["passed"] else ""))
     h = yts.history(); win = ROOT / "output/winners"; win.mkdir(parents=True, exist_ok=True)
     won = [r for r in rows[:keep] if r["passed"]]
-    if not won and notify.ready(): notify.message(f"No {rows[0]['niche']} clip met the bar in this run, so nothing was posted.")
     for r in won:
         f = win / winner_name(r); shutil.copyfile(DIR / f"{r['name']}.mp4", f)
         f.with_suffix(".txt").write_text(f"{r['title']}\n\n{r['description']}\n\nTags: {', '.join(r['tags'])}\n", encoding="utf-8")
@@ -97,22 +117,22 @@ def reel(best, video):
 def couples(keep):
     """The couples channel: popular Reddit posts made into memes and sent to Telegram with the creator's name and link.
     They are other people's videos, so nothing here uploads or queues them. Public logs get no titles, names or links."""
-    import contextlib, io, qa_check, reddit_scout
+    import qa_check, reddit_scout
     import auto_director, visual_director                 # loaded before the output is muted: they set up the real one
-    quiet = lambda: contextlib.redirect_stdout(io.StringIO() if CI else sys.stdout)
     used_file = ROOT / "state/couples_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
-    with quiet(): posts = [p for p in reddit_scout.posts("couples_meme") if p["id"] not in used]
-    print(f"{len(posts)} posts to look at"); made = 0
+    with outcome.listen() as heard: posts = [p for p in reddit_scout.posts("couples_meme") if p["id"] not in used]
+    print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [outcome.reason(heard.text()) or "no couples post that was not used before"]
     for post in posts[:15]:
         if made >= keep: break
         try:
-            with quiet(): plan = reddit_scout.plan_of(post["url"], "couples_meme", "not asked: creator credited in the caption", strict=True)
+            with outcome.listen(): plan = reddit_scout.plan_of(post["url"], "couples_meme", "not asked: creator credited in the caption", strict=True)
             used.append(post["id"])
-            if not plan: print("passed over: dull, or not about a couple"); continue
+            if not plan:
+                eye = ROOT / f"state/vision/reddit_{post['id']}.json"; tried.append(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else "not from a couples subreddit"); print("passed over: " + tried[-1]); continue
             subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
             video = ROOT / f"output/{plan.stem}.mp4"
-            if not qa_check.check(video, quiet=True)["passed"]: print("passed over: failed the quality check"); continue
-        except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x: print(f"passed over: could not be used ({type(x).__name__})"); continue
+            if not qa_check.check(video, quiet=True)["passed"]: tried.append("failed the picture and sound check"); print("passed over: " + tried[-1]); continue
+        except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x: tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be made ({type(x).__name__})")); print("passed over: " + tried[-1]); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
         held = notify.hold(video, post["id"], {"title": caption, "description": f"{caption}\n\n{credit}\n\n#shorts"})      # for the approval button
@@ -120,7 +140,7 @@ def couples(keep):
         made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
     print(f"{made} couples memes made")
-    if not made and notify.ready(): notify.message("@nearr.couples: no couples clip met the bar in this run")
+    if not made and notify.ready(): notify.message(outcome.report("@nearr.couples", tried))
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
