@@ -332,15 +332,16 @@ def plan(ms, files, niche, out, cta=None, want=5):
             if i: g["transition"] = "none" if abs(q[0] - parts[i - 1][1]) < .06 else "cut"
             if q[0] <= c < q[1]: g.update(climax_time=c, punch=[c], shake=[c])
             seg.append(g)
-        info = meta(used, niche, [], "clip")
-        return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": True, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c}, used, info
+        info = meta(used, niche, [], "clip"); doom = branding.channel_of({"niche": niche}) == "channel_doomroast"
+        if doom: seg[-1]["linger"] = 3.5                                   # 3.5 s past the punchline's pause, so the talk finishes (user, 2026-12-30)
+        return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": not doom, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c}, used, info
     seg, labels = [], []
     for k, (s, m, f, off, parts) in enumerate(reversed(top)):                # the best one last, as #1
         r = n - k; l = label(s["words"], s["climax"] - off, labels); labels.append(l); c = s["climax"]
         seg.append({"rank": r, "rank_label": l, "source": f, "offset": off, "source_url": m["url"], "parts": parts, "climax_time": c if r == 1 else None, "hype_words": s["hype_words"], "punch": [c], "shake": [c], "tension": round(.4 + .6 * k / max(1, n - 1), 2)})
-    info = meta(used, niche, labels)
+    info = meta(used, niche, labels); doom = branding.channel_of({"niche": niche}) == "channel_doomroast"
     best = max(q[0] for q in S); score = ab_hook_engine.viral_score(S[0][0], best)
-    return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "hook_title": header(used, niche, n), "music": "auto", "gate": "edges", "reaction_pip": True, "debate_tag": hook_optimizer.debate(int(used[0]["start"])), "viral_score": score, "out": out, "cta_text": cta, "page": page, "segments": seg}, used, info
+    return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "hook_title": header(used, niche, n), "music": "auto", "gate": "edges", "reaction_pip": not doom, **({"rank_buffer": 5.3, "top_buffer": 5.5} if doom else {}), "debate_tag": hook_optimizer.debate(int(used[0]["start"])), "viral_score": score, "out": out, "cta_text": cta, "page": page, "segments": seg}, used, info
 
 def meme_plan(m, f, off, ws, out):
     """A wasted_meme plan for one moment: its best story, and three caption drafts. ws: the words of the part, on its own clock."""

@@ -78,6 +78,14 @@ def font(names, size):
             if p.exists(): return ImageFont.truetype(str(p), size)
     return ImageFont.truetype(str(FONT), size)
 
+# the last word of the title: Windows' script font, else Damion (free, in the repository; drawn larger so it fills the same width)
+CURSIVE = [("segoescb.ttf", 1.0), ("Damion-Regular.ttf", 1.4), ("georgiaz.ttf", 1.0), ("LiberationSerif-BoldItalic.ttf", 1.0)]
+
+def cursive_font(size):
+    for name, scale in CURSIVE:
+        if any((folder / name).exists() for folder in (FONTS, Path("C:/Windows/Fonts"), Path("/usr/share/fonts/truetype/liberation"))): return font([name], int(size * scale))
+    return font([], size)
+
 def glowing(ink, glow=12, strength=.75, dark=.55):
     """The white lettering with a soft white glow and a faint dark edge behind it, cut down to what is drawn."""
     from PIL import Image, ImageFilter
@@ -98,8 +106,8 @@ def title_layer(title):
     size = 92
     while size > 48 and sum(font(["Montserrat-Black.ttf"], size).getlength(c) for c in head) + .3 * size * len(head) > 940: size -= 2
     y = TITLE_Y * H; big = int(size * 2)
-    while big > 80 and font(["segoescb.ttf", "georgiaz.ttf", "LiberationSerif-BoldItalic.ttf"], big).getlength(accent.lower()) > 940: big -= 4
-    cursive = font(["segoescb.ttf", "georgiaz.ttf", "LiberationSerif-BoldItalic.ttf"], big)
+    while big > 80 and cursive_font(big).getlength(accent.lower()) > 940: big -= 4
+    cursive = cursive_font(big)
     if head: spaced(d, font(["Montserrat-Black.ttf"], size), head, W / 2, y - size * .75, size * .3)
     d.text((W / 2, y + (size * .7 if head else 0)), accent.lower(), font=cursive, fill=(255, 255, 255, 255), anchor="mm")
     return glowing(ink, 16, .7, .8)
@@ -398,7 +406,7 @@ def run(url=None, channel="both", title=None, yes=False, send=False):
     if channel not in cfg["channels"]: print("Channels: " + ", ".join(cfg["channels"])); return 1
     used_file = ROOT / f"state/kdrama_used_{channel}.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
     L = [{"url": url, "title": ""}] if url else [{"url": f"https://www.youtube.com/watch?v={v['id']}", "title": v.get("title", ""), "views": v.get("view_count")} for v in found(cfg, channel) if v["id"] not in used]                 # never the same scene twice
-    if not L: print("No scenes found."); return 1
+    if not L: print("SKIPPED: no scenes found." if CI else "No scenes found."); return 0 if CI else 1      # in the cloud a skip is not a failure
     for v in [] if CI else L: print(f"  {v.get('views') or 0:>12,} views  {v['url']}  {v['title'][:70]}")
     if not yes: print("Studios own this footage and can mute, block or strike it. Run again with --yes to download short sections and edit them."); return 0
     for v in L:
@@ -414,4 +422,4 @@ def run(url=None, channel="both", title=None, yes=False, send=False):
             sent = notify.ready() and notify.video(video, f"kdrama_velocity for {channel} (not posted)")
             print("sent to Telegram:", bool(sent)); return 0 if sent else 1
         return 0
-    print("No scene passed the checks."); return 1
+    print("SKIPPED: no scene passed the checks." if CI else "No scene passed the checks."); return 0 if CI else 1

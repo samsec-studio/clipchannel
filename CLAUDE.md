@@ -38,7 +38,7 @@ A ranking is framed at 100-102% zoom, never more: do not zoom further to dodge t
 Tests are the real 1080x1920 file (CRF 18, source 1080p or better): no small preview copies. `tools/notify.py` lowers only the bit rate when a file is over Telegram's limit.
 
 ## Captions for wasted_meme
-Deadpan group-chat voice: 8-11 words, all lowercase, one emoji at the end, no filler. No subtitles unless the plan says `"force_subtitles": true`. Layout (user, 2026-12-29): ONE meme per video, 10-18 s, on pure black 1080x1920; white bold lowercase caption 50 px above the video's top edge, never above y 8% (user, 2026-12-29); the whole video centred at y 24-78%, never cropped or zoomed; handle small grey in the bottom black area. Needs a 1080p source; light contrast and sharpness grade. `wasted_trilogy` is off (a plan needs `"allow_trilogy": true`).
+Deadpan group-chat voice: 8-11 words, all lowercase, one emoji at the end, no filler. No subtitles unless the plan says `"force_subtitles": true`. Layout (user, 2026-12-29): ONE meme per video, 10-18 s, on pure black 1080x1920; white bold lowercase caption 50 px above the video's top edge, never above y 8% (user, 2026-12-29); the whole video centred at y 24-78%, never cropped or zoomed; handle small grey in the bottom black area. Needs a 1080p source; light contrast and sharpness grade (couples: the warm `ROMANCE` grade, and the caption plays off any writing already in the video). `wasted_trilogy` is off (a plan needs `"allow_trilogy": true`).
 Watch the frames first, then write the caption yourself: three drafts, pick the sharpest, check it with `caption_linter.py`. The built-in drafts are only a fallback.
 
 ## Apps and branding
@@ -53,7 +53,7 @@ Reddit, TikTok and YouTube finds are for research. Download one for posting only
 
 ## Goal and lengths (user, 2026-12-29)
 The goal is views, shares and watch time for brand promos and app funnels, not ad revenue. Sports highlights, film / K-drama / anime scenes and streamer clips are allowed as sources; say once that rights holders can still mute or remove them.
-Single clips 12-18 s (`wasted_meme` 10-18 s), a Top 5 up to about 55 s. No rank is cut before its action or punchline ends: the builder holds to the next clean speech pause plus 1.8 s (`"buffer": 0` on a segment keeps an end you checked on frames). Rank by views per hour and shares.
+Single clips 12-18 s (`wasted_meme` 10-18 s), a Top 5 up to about 55 s. Automatic `channel_doomroast` plans have no reaction box and hold 3.5 s longer at the end (user, 2026-12-30). No rank is cut before its action or punchline ends: the builder holds to the next clean speech pause plus 1.8 s (`"buffer": 0` on a segment keeps an end you checked on frames). Rank by views per hour and shares.
 
 ## AI brain (optional)
 `OPENAI_API_KEY` first (`gpt-5.4-mini`, else `gpt-4o-mini`), then `GEMINI_API_KEY`, then `GROQ_API_KEY`, then the built-in rules. Keys go in `.env` (never committed) or GitHub secrets. Transcript lines are sent to the provider, and with OpenAI the contact sheet too (`VISION_CHECK=off` stops that). The AI only suggests: captions still pass `caption_linter.py` and timestamps the story gate.

@@ -9,7 +9,7 @@ import argparse, json, os, re, shutil, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools")); TEMP = ROOT / "temp"
-import ab_hook_engine, resilient_scout, vision_critic, notify, outlier_multiplier, auto_director as director, promo, slices, viral_radar as radar, vod_miner, youtube_scheduler as yts
+import ab_hook_engine, branding, resilient_scout, vision_critic, notify, outlier_multiplier, auto_director as director, promo, slices, viral_radar as radar, vod_miner, youtube_scheduler as yts
 NICHES = ["streamers", "football", "mixed"]
 
 def check(f, plan):
@@ -57,7 +57,7 @@ def make(a):
         raise RuntimeError("No new moments found in the newest streams.")
     for m in [] if os.environ.get("GITHUB_ACTIONS") else ms: print(f"  {m['score']:5.1f}  {m['who']} {radar.hms(m['start'])}  {m['text'][:110]}")
     if a.dry_run: return None
-    files = slices.fetch_all([(m["url"], m["start"], m["end"]) for m in ms], vod_miner.yt); name = f"auto_{datetime.now():%Y%m%d_%H%M}_{niche}"; out = f"output/{name}.mp4"; r = director.plan(ms, files, niche, out, promo.badge(niche), 1 if a.single else want)
+    extra = 6 if branding.channel_of({"niche": niche}) == "channel_doomroast" else 0; files = slices.fetch_all([(m["url"], m["start"], m["end"] + extra) for m in ms], vod_miner.yt); name = f"auto_{datetime.now():%Y%m%d_%H%M}_{niche}"; out = f"output/{name}.mp4"; r = director.plan(ms, files, niche, out, promo.badge(niche), 1 if a.single else want)
     if not r: raise RuntimeError("No complete story in the downloaded parts.")
     plan, used_ms, meta = r; plan["fps"] = cfg.get("fps", 60); (ROOT / "plans").mkdir(exist_ok=True); p = ROOT / f"plans/{name}.json"; p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8"); (ROOT / "output").mkdir(exist_ok=True)
     subprocess.run([sys.executable, "tools/make_clip.py", str(p), *(["--mode", "ranking"] if "hook_title" in plan else []), *(["--preview"] if a.preview else [])], cwd=ROOT, check=True, stdout=subprocess.DEVNULL if os.environ.get("GITHUB_ACTIONS") else None)

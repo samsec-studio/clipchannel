@@ -27,15 +27,18 @@ def score(report, moved, sync, sharp_warn):
     return round(report["score"] + 10 * min(sharp / (2 * sharp_warn), 1) + 10 * min(moved / 8, 1) + 10 * (sync or 0) - 5 * min(abs(lufs + 14), 4), 1)
 
 def render(niche, slot):
-    import auto_director as director, promo, qa_check, slices, viral_radar as radar, vod_miner
+    import auto_director as director, branding, promo, qa_check, slices, viral_radar as radar, vod_miner
     DIR.mkdir(parents=True, exist_ok=True); cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")); h = yts.history(); name = f"{niche}_{slot}"
-    S = [s for s in radar.streams() if s["posted"] > time.time() - cfg["newest_days"] * 86400]; follow = outlier_multiplier.pending(h)
-    if follow and follow["niche"] == niche and follow.get("who"): S = [s for s in S if s["who"] == follow["who"]] or S
-    ms = director.moments(S[:cfg["streams_to_check"] * 2], niche, h.get("used", []), set(follow["words"] if follow else ()), COUNT)      # every slot sees the same list
-    if slot >= len(ms): print(f"{name}: only {len(ms)} moments today, nothing to do"); return
-    m = ms[slot]; files = slices.fetch_all([(m["url"], m["start"], m["end"])], vod_miner.yt); out = DIR / f"{name}.mp4"
-    r = director.plan([m], files, niche, str(out), promo.badge(niche), 1)
-    if not r: print(f"{name}: no complete story in this moment"); return
+    try:                                                              # a stream YouTube will not hand over is a skip, not a broken build
+        S = [s for s in radar.streams() if s["posted"] > time.time() - cfg["newest_days"] * 86400]; follow = outlier_multiplier.pending(h)
+        if follow and follow["niche"] == niche and follow.get("who"): S = [s for s in S if s["who"] == follow["who"]] or S
+        ms = director.moments(S[:cfg["streams_to_check"] * 2], niche, h.get("used", []), set(follow["words"] if follow else ()), COUNT)      # every slot sees the same list
+        if slot >= len(ms): print(f"{name}: SKIPPED, only {len(ms)} moments today"); return
+        m = ms[slot]; extra = 6 if branding.channel_of({"niche": niche}) == "channel_doomroast" else 0      # room for the longer ending
+        files = slices.fetch_all([(m["url"], m["start"], m["end"] + extra)], vod_miner.yt); out = DIR / f"{name}.mp4"
+        r = director.plan([m], files, niche, str(out), promo.badge(niche), 1)
+    except (SystemExit, RuntimeError, OSError, subprocess.CalledProcessError) as x: print(f"{name}: SKIPPED, the stream was not available ({type(x).__name__})"); return
+    if not r: print(f"{name}: SKIPPED, no complete story in this moment"); return
     plan, used, meta = r; plan["fps"] = cfg.get("fps", 60); p = ROOT / f"plans/auto_tournament_{name}.json"; p.parent.mkdir(exist_ok=True); p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
     c = subprocess.run([sys.executable, "tools/make_clip.py", str(p), "--no-qa"], cwd=ROOT, capture_output=CI)
     for f, _ in files: Path(f).unlink(missing_ok=True)
@@ -53,7 +56,7 @@ def rank(rows):
 
 def pick(keep):
     rows = rank([json.loads(f.read_text(encoding="utf-8")) for f in DIR.glob("*.json")]) if DIR.exists() else []
-    if not rows: sys.exit("No candidates to choose from.")
+    if not rows: print("SKIPPED: no candidates to choose from today."); return
     for i, r in enumerate(rows): print(f"{i + 1}. {r['name']}: score {r['score']}" + ("" if r["passed"] else " (failed the check)") + ("  <- winner" if i < keep and r["passed"] else ""))
     h = yts.history(); win = ROOT / "output/winners"; win.mkdir(parents=True, exist_ok=True)
     for r in [r for r in rows[:keep] if r["passed"]]:

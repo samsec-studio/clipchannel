@@ -66,8 +66,10 @@ jobs:
         run: |
           mkdir -p locked
           for f in output/tournament/*; do
-            [ -f "$f" ] && openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:ARTIFACT_KEY -in "$f" -out "locked/$(basename "$f").enc"
+            [ -f "$f" ] || continue
+            openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:ARTIFACT_KEY -in "$f" -out "locked/$(basename "$f").enc"
           done
+          [ -n "$(ls -A locked)" ] || echo "SKIPPED: this candidate made no clip, so there is nothing to lock."
       - uses: actions/upload-artifact@v4
         with:
           name: candidate-${{ matrix.channel }}-${{ matrix.slot }}
@@ -114,7 +116,8 @@ jobs:
         run: |
           mkdir -p output/tournament
           for f in locked/*.enc; do
-            [ -f "$f" ] && openssl enc -d -aes-256-cbc -pbkdf2 -pass env:ARTIFACT_KEY -in "$f" -out "output/tournament/$(basename "$f" .enc)"
+            [ -f "$f" ] || continue
+            openssl enc -d -aes-256-cbc -pbkdf2 -pass env:ARTIFACT_KEY -in "$f" -out "output/tournament/$(basename "$f" .enc)"
           done
       - name: Write the logins
         env:
