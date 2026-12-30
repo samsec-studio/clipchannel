@@ -67,6 +67,7 @@ def check(f, quiet=False):
         import sponsor
         used = [u["name"] for u in q.get("ui", []) if sponsor.overlaps(u["box"])] + (["captions"] if any(sponsor.overlaps(o[1:5]) for o in boxes or []) else [])
         add("sponsor slot clear", ", ".join(used) or "empty", not used, "x 75-95%, y 18-35% empty", True)
+    if q.get("off_beat") is not None: add("cuts on real kicks and snares", f"{q['off_beat']:.3f}s off at most", q["off_beat"] <= .05, "within 0.05s", True)
     if q.get("preset") in ("streamer_hype", "football_aura") or q.get("subtitles"): add("kinetic captions", f"{len(boxes or [])} frames with words", bool(boxes), "present")
     if q.get("story"):
         for s in q["story"]:

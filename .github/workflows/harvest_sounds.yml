@@ -25,6 +25,10 @@ jobs:
         env:
           YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
         run: python tools/ci_secrets.py
+      - name: New music that may be used with a credit (drop found, slowed version where the licence allows it)
+        env:
+          JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
+        run: python sound_harvester.py --safe --yes --count 6 || true      # YouTube often refuses GitHub's machines; the PC does this every day too
       - name: Fetch ten new sounds
         run: python sound_harvester.py --yes --count 10
       - name: Beat-map and DSP-treat your own tracks (slowed+reverb; no-op if none are present)

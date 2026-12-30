@@ -37,6 +37,7 @@ def crypt(src, dst, decrypt=False):
 def hold(path, post, meta):
     """Puts a clip and its caption in the release until it is approved. Its id (which says nothing about the post), or None when that is not possible here."""
     if not (shutil.which("gh") and shutil.which("openssl") and os.environ.get("ARTIFACT_KEY") and os.environ.get("GH_TOKEN")): return None
+    import mixer; meta = {**meta, "description": mixer.with_credit(meta.get("description", ""), path), "music_tag": mixer.credit_of(path, short=True)}      # the song's credit goes with it
     vid = hmac.new(os.environ["ARTIFACT_KEY"].encode(), str(post).encode(), "sha256").hexdigest()[:16]
     try:
         with tempfile.TemporaryDirectory() as d:

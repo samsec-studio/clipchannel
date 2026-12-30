@@ -72,6 +72,11 @@ def fed(most=4):
 
 def sources(): f = ROOT / "config/vault_sources.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
 
+def music(count=3):
+    """A few new songs a day that may be used with a credit."""
+    try: subprocess.run([sys.executable, str(ROOT / "sound_harvester.py"), "--safe", "--yes", "--count", str(count)], cwd=ROOT, timeout=1500)
+    except (OSError, subprocess.TimeoutExpired) as x: print(f"  music: {type(x).__name__}")
+
 def connected():
     try: socket.create_connection(("www.youtube.com", 443), 8).close(); return True
     except OSError: return False
@@ -202,6 +207,7 @@ def main():
         reference_learner.sync()
         try: reference_learner.work(links=True)                            # links you sent to the bot with /learn
         except (*SLOW, r2.R2Error) as x: print(f"  references: {type(x).__name__}")
+        music()
     kept = short = 0
     for c in vault.CHANNELS:
         if a.only and c != f"channel_{a.only}": continue

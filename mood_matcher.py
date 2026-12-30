@@ -44,6 +44,28 @@ def harvested(preset, anchor=None, total=None):
         return r
     return str(ROOT / min(T, key=rank)[0]) if T else None
 
+def safe_first():
+    f = ROOT / "config/sounds.json"
+    try: d = json.loads(f.read_text(encoding="utf-8")); return isinstance(d, dict) and d.get("safe_first") is True
+    except (OSError, ValueError): return False
+
+USED = ROOT / "state/music_used.json"
+def turn(files):
+    """The one of these tracks that was used longest ago, and a note that it is used now."""
+    used = json.loads(USED.read_text(encoding="utf-8")) if USED.exists() else {}; k = min(files, key=lambda q: used.get(q, 0)); used[k] = max(used.values(), default=0) + 1
+    USED.parent.mkdir(exist_ok=True); USED.write_text(json.dumps(used, indent=1), encoding="utf-8"); return k
+
+def cleared(preset, anchor=None, total=None):
+    """A song that may be used with a credit (sound_harvester.py --safe) and fits the style, or None. The good ones take turns."""
+    f = ROOT / "assets/audio/audio_manifest.json"
+    if not f.exists(): return None
+    T = [(k, t) for k, t in json.loads(f.read_text(encoding="utf-8"))["tracks"].items() if t.get("licence") and t["mood"] in MOODS.get(preset, ()) and (ROOT / k).exists()]; slow = preset == "cinematic_drama"
+    def rank(q):
+        t = q[1]; d = t["drop_timestamp"]; r = MOODS[preset].index(t["mood"]) * 1.5 + (0 if (t.get("version") == "slowed") == slow else .4) - min(3, t.get("power", 0)) * .3
+        if anchor is not None: r += (0 if d >= anchor else min(2, (anchor - d) / 10)) + (2 if total and t["duration"] - d < total - anchor else 0)
+        return r
+    T.sort(key=rank); good = [k for k, t in T if rank((k, t)) <= rank(T[0]) + 1.0][:6] if T else []; return str(ROOT / turn(good)) if good else None
+
 def tagged():
     """{file: mood} for linked sounds, whose mood is a preset name."""
     f = ROOT / "assets/audio/audio_manifest.json"
@@ -52,6 +74,9 @@ def tagged():
 
 def choose(preset, quiet=True, anchor=None, total=None):
     """Path of the best track for a style, or None when there is no preference."""
+    if safe_first():
+        got = cleared(preset, anchor, total)
+        if got: print("music: a song that may be used with a credit (the credit goes into the caption)"); return got
     T = tagged(); mine = sorted(k for k, mood in T.items() if mood == preset)
     if mine: print("music: your linked sound for this style (someone else's music: a platform can mute or claim the video)"); return str(ROOT / mine[0])
     w = WANT.get(preset); L = [t for t in library() if t["file"] not in T]

@@ -172,17 +172,17 @@ def main():
             for i in range(c, 0, -1):                                      # before the climax: count back from it
                 q = P[i]
                 if not q["trans"]: continue
-                layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; d = near(q["at"], mixer.beat_grid(beat, music[2] + anchor - an, total + 2)); new = q["a"] + d * q["speed"]
+                layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; d = near(q["at"], mixer.hit_grid(music[0], beat, music[2] + anchor - an, total + 2)); new = q["a"] + d * q["speed"]
                 if abs(d) <= .18 and slide(P[i - 1], q, "a", new, ok): snaps += 1
             for i in range(c + 1, len(P)):                                 # after it: stretch or trim the piece before the cut
                 q = P[i]; b4 = P[i - 1]
                 if not q["trans"]: continue
-                layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; d = near(q["at"], mixer.beat_grid(beat, music[2] + anchor - an, total + 2)); new = b4["b"] + d * b4["speed"]
+                layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; d = near(q["at"], mixer.hit_grid(music[0], beat, music[2] + anchor - an, total + 2)); new = b4["b"] + d * b4["speed"]
                 if abs(d) <= .18 and slide(b4, q, "b", new, ok): snaps += 1
         total = layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; music = (music[0], beat, music[2] + anchor - an)
     if a.seconds: total = min(total, a.seconds)
-    grid = mixer.beat_grid(music[1], music[2], total) if music else None
-    def snap(t): return float(grid[np.abs(grid - t).argmin()]) if t is not None and grid is not None and len(grid) and p.get("beat_snap", True) and np.abs(grid - t).min() <= .18 else t
+    grid = mixer.beat_grid(music[1], music[2], total) if music else None; real = mixer.hit_grid(*music, total) if music else None      # real: the kicks and snares themselves
+    def snap(t): return float(real[np.abs(real - t).argmin()]) if t is not None and real is not None and len(real) and p.get("beat_snap", True) and np.abs(real - t).min() <= .18 else t
     def events(k):
         """(clip time, item) for a list given for the whole plan or inside one segment."""
         o = []
@@ -354,7 +354,7 @@ def main():
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "film": natural, "peak": round(peak, 2), "title": clip_title}, ensure_ascii=False), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "film": natural, "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title}, ensure_ascii=False), encoding="utf-8")
     if peak_final is not None: cover = out.with_name(out.stem + "_cover.jpg"); cover.write_bytes(cv2.imencode(".jpg", peak_final, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes())    # it already carries its words
     else: cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")

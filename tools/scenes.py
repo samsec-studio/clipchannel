@@ -58,6 +58,16 @@ def bounds(start, climax, end, words, cuts, length, span=(LEAST, LONGEST)):
     if speech.clear(words, e) >= climax: e = speech.clear(words, e)         # whatever was chosen: never through the middle of a word
     return round(s, 2), round(e, 2)
 
+def impact(f, c, hits, reach=1.2):
+    """The exact moment of the climax. The vision model reads it off pictures 2 to 3 s apart; the loudest hit near it, or the biggest movement, is where the drop belongs."""
+    import kdrama, numpy as np
+    near = [(v, t) for t, v in hits if abs(t - c) <= reach]
+    if near: return max(near)[1]
+    a = max(0.0, c - reach); F = [q.astype(np.int16) for q in kdrama.decode(kdrama.proxy(f), a, 2 * reach, 12, 160, 90)]
+    if len(F) < 6: return c
+    D = np.array([np.abs(x - y).mean() for x, y in zip(F, F[1:])]); cut = np.array([kdrama.is_cut(x[..., 1], y[..., 1]) for x, y in zip(F, F[1:])]); D[cut] = 0
+    return round(a + (int(D.argmax()) + 1) / 12, 2) if D.max() > 2.5 * np.median(D) + 1 else c
+
 def light(f, a, b):
     """How bright the chosen part is, 0 to 1: the middle of nine pictures."""
     import numpy as np, style
@@ -98,7 +108,7 @@ def plan(url, p, channel, folder="scenes"):
     if not seen: return None, "no vision model answered, so nobody could judge the scene"
     if seen["burned_text"] and not p.get("own_channel"): return None, "marks or subtitles on screen"
     if not seen["passed"]: return None, visual_director.verdict(seen)
-    shots = kdrama.camera_shots(g); cuts = sorted({round(x, 2) for a0, b0 in shots for x in (a0 - .06, b0 + .08) if x > .1}); c = seen["climax_sec"]
+    shots = kdrama.camera_shots(g); cuts = sorted({round(x, 2) for a0, b0 in shots for x in (a0 - .06, b0 + .08) if x > .1}); c = impact(g, seen["climax_sec"], H) if p["kind"] in ("movie_action", "anime", "sport") else seen["climax_sec"]
     s, e = bounds(seen["setup_start"], c, seen["end_sec"], W, cuts, L, span)
     if e - s < LEAST - 1: return None, f"only {e - s:.0f} s of it can be used"
     if light(g, s, e) < DARK: return None, "too dark to see on a phone"

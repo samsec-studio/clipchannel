@@ -12,11 +12,16 @@ cues() turns a track's drop and the Act-2 beat times into a sound-effect cue lis
 cuts). The mixer already ducks everything under the dialogue envelope, so voices stay clear; this only
 decides what plays and when. Onsets come from tools/beat_map (numpy), so nothing new is installed.
 
-Only run process() on music you have the right to use. Do NOT point it at assets/audio/harvested/
-(other people's tracks): slowing a copyrighted song does not make it yours, and a platform can still
-mute, claim or strike a video that uses it."""
-import argparse, subprocess, sys
+find_drop() listens to a whole track and says where its strongest drop is; window() keeps only the build-up before
+it and what follows. slowed() is the same treatment as process() with a real hall (tools/slowed.py) instead of an echo.
+outro() lets the music die away in a hall at the end of an edit instead of being cut off.
+
+Only change music whose licence allows changes. Files in assets/audio/harvested/ are refused unless their entry in the
+sound list says so (CC BY does; NoCopyrightSounds forbids it and White Bat Audio does not say): slowing a copyrighted
+song does not make it yours, and a platform can still mute, claim or strike a video that uses it."""
+import argparse, json, subprocess, sys, tempfile
 from pathlib import Path
+import numpy as np
 ROOT = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(ROOT / "tools"))
 import beat_map
 
@@ -48,6 +53,61 @@ def process(src, out, rate=0.86, reverb=0.34, sub_gain=6.0, sub_hz=85.0, width=1
     except subprocess.CalledProcessError as x:
         print(f"DSP failed on {src.name}: {(x.stderr or b'').decode('utf-8', 'replace')[-200:]}")
         return None
+
+
+def may_change(src):
+    """May this track be slowed? Your own tracks yes; a harvested one only when its licence allows changes."""
+    src = Path(src).resolve()
+    if HARVESTED not in src.parents: return True
+    f = ROOT / "assets/audio/audio_manifest.json"; T = json.loads(f.read_text(encoding="utf-8"))["tracks"] if f.exists() else {}
+    return (T.get(src.relative_to(ROOT).as_posix(), {}).get("licence") or {}).get("changes") is True
+
+
+LEAD, AFTER = 8.0, 14.0                                         # seconds wanted before the drop, and at least after it
+
+
+def find_drop(path, lead=LEAD, after=AFTER):
+    """(seconds of the strongest drop, how strong it is) of a whole track, or None when the track is too short.
+    Where the sub-bass, the loudness and the number of onsets jump most and stay up. A calm piece without bass gives its biggest swell."""
+    y = beat_map.load(path); S = beat_map.spectrum(y / (np.abs(y).max() + 1e-9)); f = np.fft.rfftfreq(beat_map.WIN, 1 / beat_map.SR); fps = beat_map.FPS; n = len(S)
+    if n / fps < lead + after: return None
+    level = lambda a, b: np.maximum(20 * np.log10(np.sqrt((S[:, (f >= a) & (f < b)] ** 2).mean(1)) + 1e-4), -60)
+    sub, full = level(35, 120), level(35, 9000); flux = np.maximum(0, np.diff(np.log1p(30 * S), axis=0, prepend=np.log1p(30 * S[:1]))).mean(1); flux /= flux.mean() + 1e-9
+    mean = lambda x: (lambda c: lambda a, b: (c[np.clip(b, 0, n)] - c[np.clip(a, 0, n)]) / np.maximum(1, np.clip(b, 0, n) - np.clip(a, 0, n)))(np.concatenate([[0], np.cumsum(x)]))
+    q = np.arange(int(lead * fps), int(n - after * fps)); s = lambda x: int(x * fps); low, loud, busy = mean(sub), mean(full), mean(flux)
+    score = np.clip(low(q, q + s(2)) - low(q - s(2), q), 0, 24) / 12 + .5 * np.clip(low(q, q + s(8)) - np.median(sub), -10, 10) / 10 + np.clip(loud(q, q + s(4)) - loud(q - s(4), q), 0, 12) / 8 + .6 * np.clip(busy(q, q + s(6)) - busy(q - s(4), q), -1, 1)
+    i = int(q[np.argmax(score)]); k = np.arange(max(0, i - s(.35)), min(n, i + s(.35))); near = [t for t, _ in beat_map.kicks(path) if abs(t - i / fps) < .35]
+    at = min(near, key=lambda t: abs(t - i / fps)) if near else float(k[np.argmax(flux[k])] / fps)      # on the kick itself
+    return round(float(at), 3), round(float(score.max()), 2)
+
+
+def save(x, out):
+    """Stereo samples -> an mp3 at -14 LUFS. A punchy track loses loudness in the limiter, so it is measured and raised again."""
+    import mixer
+    out = Path(out); out.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as d:
+        w = Path(d) / "raw.wav"; subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(mixer.SR), "-ac", "2", "-i", "-", "-c:a", "pcm_s16le", str(w)], input=(x / max(1e-6, np.abs(x).max()) * .9).astype(np.float32).tobytes(), check=True); gain = -14 - mixer.lufs(x / max(1e-6, np.abs(x).max()) * .9)
+        for _ in range(4):
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(w), "-af", f"volume={gain:.2f}dB,alimiter=limit=0.84:level=false", "-ar", "44100", "-b:a", "192k", str(out)], check=True, capture_output=True); off = -14 - mixer.lufs(mixer.read(out))
+            if abs(off) < .4: break
+            gain += off * 1.3
+    return out
+
+
+def slowed(x, rate=.86, reverb=.34, sub=5.0):
+    """Slowed and lowered to `rate`, a long cathedral reverb, more sub-bass. Samples in, samples out."""
+    import slowed as tape
+    y = tape.slow(x.astype(np.float32), rate); wet = tape.convolve(y, tape.hall(3.8)); wet *= np.sqrt((y ** 2).mean()) / max(1e-6, np.sqrt((wet ** 2).mean())); y = tape.tone(y * (1 - .35 * reverb) + wet * reverb)
+    f = np.fft.rfftfreq(len(y), 1 / tape.SR); return np.fft.irfft(np.fft.rfft(y, axis=0) * (10 ** (sub / 20 / (1 + (f / 85) ** 4)))[:, None], len(y), axis=0).astype(np.float32)
+
+
+def outro(x, seconds=1.6):
+    """The end of an edit's music: the song steps back while its own hall reverb rings out, silent on the last sample."""
+    import slowed as tape
+    n = min(len(x), int(seconds * tape.SR))
+    if n < tape.SR // 2: return x
+    part = x[-min(len(x), n + 2 * tape.SR):]; wet = tape.convolve(part, tape.hall(2.6)); wet *= np.sqrt((part ** 2).mean()) / max(1e-6, np.sqrt((wet ** 2).mean())); t = np.linspace(0, 1, n, dtype=np.float32)[:, None]
+    y = x.copy(); y[-n:] = x[-n:] * np.cos(np.pi / 2 * np.clip(t / .6, 0, 1)) ** 2 + wet[-n:] * .8 * np.sin(np.pi / 2 * np.clip(t / .3, 0, 1)) * (1 - t) ** .8; return y
 
 
 def onsets(path):
@@ -98,8 +158,8 @@ if __name__ == "__main__":
     a = ap.parse_args()
     if a.src:
         p = Path(a.src)
-        if HARVESTED in p.resolve().parents:
-            sys.exit("Refusing: that track is under assets/audio/harvested/ (other people's work). Use your own / CC / royalty-free library.")
+        if not may_change(p):
+            sys.exit("Refusing: that track is under assets/audio/harvested/ and its licence does not allow changes. Use your own tracks or CC BY ones.")
         o = process(p, a.out or p.with_name(p.stem + "_sr.mp3"), a.rate)
         if not o:
             sys.exit(1)

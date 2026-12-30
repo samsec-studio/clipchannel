@@ -44,6 +44,26 @@ def beat_grid(b, m0, total, key="beat_times"):
     if t[0] > 0: t = np.concatenate([np.arange(t[0] - step, 0, -step)[::-1], t])
     return t[(t >= 0) & (t <= total)]
 
+def hit_grid(path, b, m0, total):
+    """The real kicks and snares on the clip's own clock; the counted beats where a track has hardly any."""
+    t = np.array(beat_map.transients(path)) - m0; t = t[(t >= 0) & (t <= total)]; return t if len(t) > total / 2 else beat_grid(b, m0, total)
+
+def licence(track):
+    """The licence of a saved track ({"name", "credit", "tag", "changes"}), or None for a sound nobody cleared."""
+    f = AUDIO / "audio_manifest.json"; p = Path(track); p = p if p.is_absolute() else ROOT / p
+    try: return json.loads(f.read_text(encoding="utf-8"))["tracks"][p.resolve().relative_to(ROOT).as_posix()].get("licence")
+    except (OSError, KeyError, ValueError): return None
+
+def credit_of(video, short=False):
+    """The music credit a finished video needs in its caption, or ""."""
+    f = ROOT / f"work/{Path(video).stem}.qa.json"
+    try: q = json.loads(f.read_text(encoding="utf-8")).get("music")
+    except (OSError, ValueError): return ""
+    got = licence(q) if q else None; return (got.get("tag") if short else got["credit"]) or "" if got else ""
+
+def with_credit(text, video):
+    c = credit_of(video); return f"{text}\n\n{c}".strip() if c and c not in text else text
+
 def envelope(active, up, down):
     """Smooth a 0/1 signal at 100 steps a second; up and down are times in seconds."""
     y = np.zeros(len(active)); v = 0.0
@@ -71,7 +91,8 @@ def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, mu
     if music:
         path, b, m0 = music; m = read(path); bar = 240 / b["bpm"]; L = int(max(1, len(m) / SR // bar) * bar * SR) if len(m) / SR > bar else len(m)
         idx = np.arange(N) + int(round(m0 * SR)); inside = (idx >= 0) & (idx < len(m)); m = m[np.where(inside, np.clip(idx, 0, len(m) - 1), idx % L)]
-        m *= db(music_db[1] - lufs(m)) * db((music_db[0] - music_db[1]) * talk)[:, None]; fo = int(min(.7, total / 5) * SR); m[-fo:] *= np.linspace(1, 0, fo)[:, None]
+        m *= db(music_db[1] - lufs(m)) * db((music_db[0] - music_db[1]) * talk)[:, None]; 
+        import dsp; m = dsp.outro(m, min(1.6, total / 5))
         if cutout: a, c = int(cutout[0] * SR), int(cutout[1] * SR); q = int(.02 * SR); m[a:c] = 0; m[max(0, a - q):a] *= np.linspace(1, 0, len(m[max(0, a - q):a]))[:, None]
         if music_drop is not None: j = int(music_drop * SR); q = min(SR // 8, N - j); m[j:j + q] *= np.linspace(1, .12, q)[:, None]; m[j + q:] *= .12
         out += m

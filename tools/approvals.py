@@ -110,7 +110,7 @@ def schedule_one(vid, when, index):
                 else: insta.post_once(video, caption, channel, vid, yts); done.append("Instagram")
             except (subprocess.CalledProcessError, RuntimeError, OSError, KeyError, ValueError) as x: bad.append(f"Instagram failed ({type(x).__name__})")
         if tiktok.key_for(channel) and vid not in yts.history().get("tiktok", []):
-            st = tiktok.schedule(video, meta.get("title", caption)[:150], channel, when)
+            st = tiktok.schedule(video, f"{meta.get('title', caption)[:90]} {meta.get('music_tag', '')}".strip()[:150], channel, when)
             if st == "scheduled": h = yts.history(); h.setdefault("tiktok", []).append(vid); yts.save(h); done.append("TikTok")
             else: bad.append(f"TikTok {st}")
         said = f"{channel}: " + ", ".join(done + bad)

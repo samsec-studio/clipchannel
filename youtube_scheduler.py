@@ -101,7 +101,7 @@ def next_slot(h, now=None):
 
 def upload(file, title, description="", tags=(), at=None, niche="mixed", comment=None, extra=None, privacy="private"):
     """at: None = private, 'next' = next free time, or a UK time. comment: True = from promo_comments.json, or your own text. Returns the history entry."""
-    file = Path(file); h = history(); size = file.stat().st_size
+    file = Path(file); h = history(); size = file.stat().st_size; import mixer; description = mixer.with_credit(description, file)      # the song's credit
     if length(file) > MAX_SECONDS + .05: raise RuntimeError(f"the video is longer than {MAX_SECONDS} seconds, so it was not uploaded")
     when = next_slot(h) if at == "next" else None
     if at and not when: d = datetime.fromisoformat(at); d = d.astimezone(timezone.utc) if d.tzinfo else (lambda q: q - (uk(q) - q))(d.replace(tzinfo=timezone.utc)); when = d.strftime("%Y-%m-%dT%H:%M:%SZ")

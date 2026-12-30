@@ -81,6 +81,20 @@ def snares(p):
     """Snare and clap hits as [(seconds, strength)]: sudden rises between 1.5 and 6 kHz."""
     return kicks(p, 1500, 6000)
 
+def transients(p):
+    """Every kick, snare and clap of a track as sorted seconds: what a cut may land on. Kept beside the track."""
+    p = Path(p); b = beats(p)
+    if "transients" not in b:
+        got = []
+        for t, _ in sorted(kicks(p) + snares(p), key=lambda q: -q[1]):
+            if all(abs(t - o) > .06 for o in got): got.append(t)
+        b["transients"] = sorted(got); p.with_suffix(p.suffix + ".beats.json").write_text(json.dumps(b))
+    return b["transients"]
+
+def off_beat(p, times):
+    """How far the worst of these times (on the track's clock) is from a real hit."""
+    T = np.array(transients(p)); return max((float(np.abs(T - t).min()) for t in times), default=0.0) if len(T) else 9.0
+
 MUSIC = ROOT / "assets/audio/music_tension"
 def hits(p, gap=1.0, most=24):
     """Sharp loud transients (punches, shots, crashes) as [(seconds, strength in dB)], in time order."""

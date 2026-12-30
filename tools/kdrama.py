@@ -43,6 +43,35 @@ def tracks(moods, need=7.5):
     ok = [(k, t) for k, t in T.items() if t["mood"] in moods and (ROOT / k).exists() and t["duration"] - t["drop_timestamp"] >= need]
     return sorted(ok, key=lambda q: (moods.index(q[1]["mood"]), q[1]["drop_timestamp"] < 7, -q[1]["duration"]))
 
+@lru_cache(maxsize=None)
+def on_hits(k, most=9):
+    """Does every cut of Act 2 land on a real kick or snare of this song (within 0.05 s)?"""
+    t = json.loads(MANIFEST.read_text(encoding="utf-8"))["tracks"][k]; cuts, _ = cut_times(ROOT / k, t["drop_timestamp"], t["bpm"], most); return len(cuts) > most and beat_map.off_beat(ROOT / k, cuts) <= .05
+
+def song(moods, number):
+    """The song of an edit: one that may be used with a credit where there is one with a hit for every cut (they take turns), else one of the account's own sounds."""
+    import mood_matcher
+    T = [(k, t) for k, t in tracks(moods) if t["drop_timestamp"] >= 7]
+    if mood_matcher.safe_first():
+        free = [(k, t) for k, t in T if t.get("licence") and on_hits(k)]; best = [k for k, t in free if t["mood"] == free[0][1]["mood"]]
+        if best: return mood_matcher.turn(best)
+    own = [k for k, t in T if t["mood"] == moods[0] and not t.get("licence")]; return own[number % len(own)] if own else T[0][0] if T else "auto"
+
+def settle(shots, lengths):
+    """Moves each shot of Act 2 by up to 0.7 s inside its own camera shot, so that its action starts on the cut and has come to rest before the next one: no cut through the middle of a movement."""
+    out = []
+    for q, seconds in zip(shots, lengths):
+        need = seconds * POWER_PACE; spare = min(.7, q.get("hold", 0) - need - .1)
+        if spare < .15: out.append(q); continue
+        F = [cv2.cvtColor(f, cv2.COLOR_BGR2GRAY).astype(np.float32) for f in decode(proxy(q["source"]), q["t"], need + spare + .1, 24, 240, 136)]
+        if len(F) < int((need + spare) * 24) - 2: out.append(q); continue
+        D = np.array([0.0] + [float(np.abs(a - b).mean()) for a, b in zip(F, F[1:])]); L = np.array([cv2.Laplacian(f, cv2.CV_32F).var() for f in F]); top = D.max() + 1e-6; n = int(need * 24); best = (1e9, 0)
+        for i in range(0, int(spare * 24) + 1):
+            if L[i] < .75 * L[0] or i + n >= len(D) + 1: continue          # a smeared first frame is worse than any end
+            end = D[max(i, i + n - 4):i + n].mean() / top; hit = D[i:i + 8].max() / top if n > 8 else 0; best = min(best, (end - .5 * hit + .25 * i / 24, i))
+        i = best[1] if best[0] < 1e9 else 0; out.append({**q, "t": round(q["t"] + i / 24, 3), "hold": round(q["hold"] - i / 24, 3)})
+    return out
+
 def cut_times(path, drop, bpm, most=9):
     """([the drop, then a cut on the strongest kick or snare 0.65 to 1.10 s later, again and again], the cuts that sit on a strong snare)."""
     K, S = beat_map.kicks(path), beat_map.snares(path); near = [q for q in K if abs(q[0] - drop) <= .12]
@@ -289,7 +318,7 @@ def render(p, plan_name, t0=None, preview=False):
     act1 = int(min(act1, drop, sum(map(stay, setup))) * FPS) / FPS; offset = drop - act1; shots = p["shots"][:len(cuts) - 1]
     if len(shots) < 6: raise SystemExit(f"Only {len(shots)} close-ups; this style needs 6 to 9.")
     cuts = last_hit(path(key), cuts[:len(shots) + 1]); lengths = [b - a for a, b in zip(cuts, cuts[1:])]; lengths[-1] += TAIL
-    edges = np.round((act1 + np.concatenate([[0], np.cumsum(lengths)])) * FPS).astype(int); total = edges[-1] / FPS; n1 = int(edges[0])
+    late = beat_map.off_beat(path(key), cuts); edges = np.round((act1 + np.concatenate([[0], np.cumsum(lengths)])) * FPS).astype(int); total = edges[-1] / FPS; n1 = int(edges[0])
     title = title_layer(p.get("title", "THE GOAT:"), float(np.clip(p.get("title_y", TITLE_Y), TITLE_Y, .77))); word = (p.get("watermark") or branding.channels()["channel_lumacue"]["wordmark"]).upper(); mark = marks(word)
     silent = work / f"{out.stem}_v.mp4"
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", FILM, "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE)
@@ -343,8 +372,8 @@ def render(p, plan_name, t0=None, preview=False):
     silent.unlink(); wav.unlink()
     if peak is not None: cv2.imwrite(str(out.with_name(out.stem + "_cover.jpg")), peak, [cv2.IMWRITE_JPEG_QUALITY, 92])
     pic, x, y = title; sizes = [probe(path(q["source"])) for q in [*setup, *shots]]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": act1, "box": [x / W, y / H, (x + pic.shape[1]) / W, (y + pic.shape[0]) / H]}], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", "film": True, "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
-    print(f"{total:.1f}s, drop at {act1:.2f}s, {len(setup)} + {len(shots)} shots, none before the drop over {longest:.2f}s, cuts every {min(lengths[:-1]):.2f}-{max(lengths[:-1]):.2f}s, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": act1, "box": [x / W, y / H, (x + pic.shape[1]) / W, (y + pic.shape[0]) / H]}], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", "film": True, "music": key, "off_beat": round(late, 3), "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
+    print(f"{total:.1f}s, drop at {act1:.2f}s, {len(setup)} + {len(shots)} shots, none before the drop over {longest:.2f}s, cuts every {min(lengths[:-1]):.2f}-{max(lengths[:-1]):.2f}s, each within {late:.3f}s of a kick or snare, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
     return out
 
 # ---------------------------------------------------------------- finding scenes and close-ups
@@ -519,8 +548,9 @@ def plan(url, cfg, channel, title=None, world=None):
     if len(shots) < 6: return None, f"only {len(shots)} sharp medium shots (tight faces are not used)"
     if len(setup) < OPEN_SHOTS: return None, f"only {len(setup)} different shots for the build-up"
     pick = int(hashlib.md5(vid.encode()).hexdigest(), 16); title = title or (v and v["line"]) or c["titles"][pick % len(c["titles"])]
-    songs = [k for k, t in tracks(c["moods"]) if t["mood"] == c["moods"][0] and t["drop_timestamp"] >= 7]           # take turns between the account's own sounds
-    p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "credit": info.get("uploader") or "", "title": title, "title_y": title_y, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "music": songs[pick % len(songs)] if songs else "auto", "source_url": url, "setup": setup, "shots": shots, "out": f"output/kdrama/{channel}_{vid}.mp4"}
+    music = song(c["moods"], pick)
+    if music != "auto": t = json.loads(MANIFEST.read_text(encoding="utf-8"))["tracks"][music]; cuts, _ = cut_times(ROOT / music, t["drop_timestamp"], t["bpm"]); shots = settle(shots, [min(b - a + .1, CUT_MAX) if i < len(shots) - 1 else CUT_MAX + TAIL for i, (a, b) in enumerate(zip(cuts, cuts[1:]))]) + shots[len(cuts) - 1:]
+    p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "credit": info.get("uploader") or "", "title": title, "title_y": title_y, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "music": music, "source_url": url, "setup": setup, "shots": shots, "out": f"output/kdrama/{channel}_{vid}.mp4"}
     f = ROOT / f"plans/kdrama_{channel}_{vid}.json"; f.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
     crowd = (v or {}).get("people", []); star = characters.lead(crowd, (v or {}).get("act2", [])); characters.remember(vid, show, channel, star and star["look"], [q["look"] for q in crowd if q is not star]); return f, None
 
