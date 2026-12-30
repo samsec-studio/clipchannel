@@ -16,6 +16,9 @@ MIN_SCORE, LOOKS, STEP, MOST, COLUMNS, TILE = 82, 3, 1.5, 16, 4, 320
 PAYOFF = {     # what a moment must be to count at all; "false" scores 0, however good it looks
     "kdrama": "true only for a high-stakes drama moment: intense emotion or heartbreak, a cold villain confrontation, a tense standoff, a hero's entrance, or someone being saved or protected. "
               "false for casual walking, everyday talk or filler",
+    "kdrama_action": "true only for a badass or action moment: a fight, a stunt, a cold villain confrontation, a tense standoff, a revenge or a powerful entrance. "
+                     "false for romance, crying, casual walking, everyday talk or filler",
+    "football": "true only for a clear aura moment of a football player: a skill, a goal, a celebration, a stare or walk-out with presence, or a big emotion close to the camera; false for a crowd, a street or an interview",
     "wasted_meme": "true only if it clearly escalates into something funny or shocking, a fail or a punchline; false for plain talking or a flat reaction",
     "couples_meme": "true only if something clearly pays off between the two: a surprise, a tease that lands, a big or affectionate reaction; false for plain talking",
     "stream": "true only if it clearly escalates into something funny, shocking or skilful: a fail, a punchline, a trick, a goal or a big reaction; false for generic talking or a low-energy reaction",
@@ -24,6 +27,10 @@ SCALE = (" Use the whole scale: 90 to 100 is a clip a stranger would rewatch or 
 KINDS = {      # what counts, the name of the line to write, how to write it
     "kdrama": ("The video is a drama scene for a fast edit. High scores: a confrontation, a fight, a stunt, a plot twist, tears, an embrace or a kiss, visible shock.",
                "title", '2 to 4 words, at most 22 characters, a bold line about what is visibly happening, in the style of "DEFINE REVENGE:" or "LOWER YOUR VOICE."'),
+    "kdrama_action": ("The video is a drama scene for a fast action edit. High scores: a fight, a stunt, a confrontation, a standoff, a cold stare, an entrance with presence. Romance and crying score under 50.",
+                      "title", '2 to 4 words, at most 22 characters, a bold line about what is visibly happening, in the style of "DEFINE REVENGE:" or "LOWER YOUR VOICE."'),
+    "football": ("The video is football footage for an aura edit. High scores: a skill, a goal, a celebration, a stare or a walk-out with presence, a star player close to the camera. If it is not football, score under 30.",
+                 "hook", "3 to 7 words in capitals, one emoji at the end, about what is visibly happening; name the player only if the title does"),
     "wasted_meme": ("The video is a meme clip. High scores: a visible gag, fail, surprise or big reaction.",
                     "caption", "8 to 11 words, all lowercase, one emoji at the very end, deadpan group-chat voice, about what is visibly happening"),
     "couples_meme": ("The video is a couples meme. High scores: visible affection, teasing, a surprise or a big reaction between the two. If it does not show a couple, score under 50.",
@@ -93,7 +100,7 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=())
                     f"payoff ({PAYOFF[kind]}). "
                     "Also give: setup_start (where the moment begins), climax_sec (the frame of the peak: the kiss or hug, punch, fall, reaction or gag), end_sec (after the reaction has finished), "
                     "hero_closeups (6 to 8 times of the strongest dramatic frames, strongest first, each from a different camera angle; mix faces with hits, throws and falls, "
-                    "no more than three of the same person, none smeared by motion" + ("; prefer medium shots that keep whole heads and hands in the picture over tight face close-ups" if kind == "kdrama" else "") + "), "
+                    "no more than three of the same person, none smeared by motion" + ("; prefer medium shots that keep whole heads and hands in the picture over tight face close-ups" if kind.startswith("kdrama") else "") + "), "
                     + read + "burned_text (true only for something added on top of the film afterwards: subtitle lines, a channel or studio logo in a corner, a watermark or a handle. "
                     "Signs, banners, posters, neon and lettering on clothes are part of the scene and do not count, and neither do the yellow time labels), what (one short sentence of what is visible), "
                     + line_wanted + f"Use only what is visible; name nobody unless the title or words say who it is. Copy times from the frame labels. "
@@ -120,6 +127,7 @@ def look(got, kind, key, start, end):
     line = next((d for d in drafts if d and not caption_linter.problems(d) and not brain.blocked(d)), drafts[0] if drafts else "") if kind.endswith("meme") else (drafts[0] if drafts else "")
     if key == "title": line = line if 6 <= len(line) <= 24 and 2 <= len(line.split()) <= 4 and not brain.blocked(line) else None
     elif not key: line = None
+    elif key == "hook": line = line if 8 <= len(line) <= 48 and not brain.blocked(line) else None
     elif kind == "action": line = line if 8 <= len(line) <= 60 and not brain.blocked(line) else None
     else: line = line if line and not caption_linter.problems(line) and not brain.blocked(line) else None
     return {"score": score, "passed": score >= MIN_SCORE, "why": why, "what": str(got.get("what", ""))[:200], "setup_start": at(got.get("setup_start"), start), "climax_sec": climax, "end_sec": at(got.get("end_sec"), end),

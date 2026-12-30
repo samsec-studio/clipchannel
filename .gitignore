@@ -41,6 +41,7 @@ plans/meme_reddit_*
 # edit plans written by the director: they hold this PC's own file paths
 plans/action_*
 plans/kdrama_*
+plans/aura_*
 __pycache__/
 .claude/
 NEXT_STEPS.md

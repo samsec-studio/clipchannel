@@ -63,9 +63,11 @@ Right-click `tools/schedule_on_this_pc.ps1` > Run with PowerShell. It adds three
 - Words that must never appear: `config/blocked_words.txt`
 
 ## Part 3: the tournament and the trend sniper
-The same workflow also builds one `kdrama_velocity` edit for `channel_lumacue` and one for `channel_nearr` and sends them to Telegram only (needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`; a red job means no clean scene passed that day).
+Lumacue gets only its own edits: one `football_aura` and one action `kdrama_velocity` per run. NEARR gets a romance `kdrama_velocity` when the box is ticked. They go to Telegram only (needs `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`), which also gets the reason when nothing passed.
 
-The daily workflow renders six moments for `channel_doomroast` (streamers) and `channel_lumacue` (football), keeps the best two of each, and makes up to two `channel_nearr` couples memes from Reddit posts, sent to Telegram only with the creator's name and link (ask them before posting).
+To start a test run without the website: `git tag test-run-1`, then `git push origin test-run-1` (a new number each time). A test run never uploads.
+
+The daily workflow renders six moments for `channel_doomroast` (streamers), keeps the best one or two, and makes up to two `channel_nearr` couples memes from Reddit posts, sent to Telegram only with the creator's name and link (ask them before posting).
 
 | Name | What to paste |
 |---|---|

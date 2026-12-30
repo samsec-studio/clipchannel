@@ -43,9 +43,10 @@ def render(niche, slot):
         ms = director.moments(S[:cfg["streams_to_check"] * 2], niche, h.get("used", []), set(follow["words"] if follow else ()), COUNT)      # every slot sees the same list
       if slot >= len(ms): skip(name, outcome.reason(heard.text()) or f"only {len(ms)} new moments in the newest streams"); return
       with outcome.listen() as heard:
-        m = ms[slot]; extra = 8                                    # room to let the last line finish
+        m = ms[slot]; extra = 30                                   # room for the last line, and for the outcome of a scam or a giveaway
         files = slices.fetch_all([(m["url"], m["start"], m["end"] + extra)], vod_miner.yt); out = DIR / f"{name}.mp4"
         r = director.plan([m], files, niche, str(out), promo.badge(niche), 1)
+    except director.Unresolved as x: skip(name, str(x)); return
     except (SystemExit, RuntimeError, OSError, subprocess.CalledProcessError) as x: skip(name, outcome.reason(f"{x}\n{heard.text() if heard else ''}") or f"the stream was not available ({type(x).__name__})"); return
     if not r: skip(name, "no complete story in this moment"); return
     plan, used, meta = r; plan["fps"] = cfg.get("fps", 60); p = ROOT / f"plans/auto_tournament_{name}.json"; p.parent.mkdir(exist_ok=True); p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")

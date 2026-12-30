@@ -156,6 +156,23 @@
       "MovieDetails"
     ]
   },
+  "football_aura": {
+    "_help": "Real match footage with commentary for Lumacue (the captions need spoken words). Clips with a score box or logo in a corner are passed over. Sent to Telegram only.",
+    "section_seconds": 26,
+    "max_seconds": 180,
+    "queries": [
+      "cristiano ronaldo goal 4k 60fps free clip",
+      "cristiano ronaldo free kick 4k 60fps free clip",
+      "messi goal 4k 60fps free clip commentary",
+      "neymar goal 4k 60fps free clip commentary",
+      "mbappe goal 4k 60fps free clip commentary",
+      "lamine yamal goal 4k 60fps free clip commentary",
+      "ronaldinho goal 4k free clip commentary",
+      "zidane goal 4k 60fps free clip commentary"
+    ],
+    "match": "ronaldo|messi|neymar|mbapp|yamal|ronaldinho|zidane|haaland|bellingham|vinicius|rooney|kaka",
+    "never": "\\bedit\\b|reaction|efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|training|podcast|audio|interview|arabic|spanish|transition"
+  },
   "kdrama_velocity": {
     "_help": "Fight, confrontation, entrance and emotional scenes, official uploads first; never full episodes. Only short sections are downloaded. A section with a mark in a corner is skipped.",
     "section_seconds": 30,

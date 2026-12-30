@@ -1,5 +1,5 @@
 {
- "_help": "Every video is stamped with its channel's handle; kdrama_velocity types the wordmark instead. 'kinds' are the presets, niches and styles that belong to the channel. A plan's own \"channel\" wins. action_cinema belongs to none of the three, so it carries no handle.",
+ "_help": "'football' is football moments inside streamers' streams, so it belongs to Doomroast; Lumacue never gets a streamer clip (branding.wrong_channel). Every video is stamped with its channel's handle; kdrama_velocity types the wordmark instead. 'kinds' are the presets, niches and styles that belong to the channel. A plan's own \"channel\" wins. action_cinema belongs to none of the three, so it carries no handle.",
  "channel_doomroast": {
   "handle": "@doomroast.clips",
   "wordmark": "DOOMROAST",
@@ -9,7 +9,8 @@
    "top5",
    "streamer_hype",
    "streamers",
-   "mixed"
+   "mixed",
+   "football"
   ]
  },
  "channel_lumacue": {
@@ -17,8 +18,7 @@
   "wordmark": "LUMACUE",
   "kinds": [
    "football_aura",
-   "cinematic_drama",
-   "football"
+   "cinematic_drama"
   ]
  },
  "channel_nearr": {

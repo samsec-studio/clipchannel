@@ -5,6 +5,8 @@ on:
   # schedule:
   #   - cron: "17 7 * * *"
   #   - cron: "17 16 * * *"
+  push:
+    tags: ["test-run-*"]            # a test run without the website: git tag test-run-1 && git push origin test-run-1. It never uploads
   workflow_dispatch:
     inputs:
       upload:
@@ -17,7 +19,7 @@ on:
         options: ["1", "2"]
         default: "1"
       drama:
-        description: Also make the K-drama edits (Telegram only)
+        description: Also make NEARR's K-drama edit (Telegram only; Lumacue's always runs)
         type: boolean
         default: false
 permissions:
@@ -30,20 +32,18 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
   HF_HUB_DISABLE_TELEMETRY: "1"
 jobs:
-  candidates:                       # six moments per channel, rendered side by side
+  candidates:                       # Doomroast: six moments from the streamers' streams, rendered side by side. Lumacue never gets these
     name: ${{ matrix.channel }} candidate ${{ matrix.slot }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        channel: [channel_doomroast, channel_lumacue]
+        channel: [channel_doomroast]
         slot: [0, 1, 2, 3, 4, 5]
         include:
           - channel: channel_doomroast
             niche: streamers
-          - channel: channel_lumacue
-            niche: football
     steps:
       - uses: actions/checkout@v4
         with:
@@ -101,8 +101,6 @@ jobs:
         include:
           - channel: channel_doomroast
             token: YT_TOKEN_DOOMROAST
-          - channel: channel_lumacue
-            token: YT_TOKEN_LUMACUE
     steps:
       - uses: actions/checkout@v4
         with:
@@ -162,24 +160,25 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state locked
-  drama:                            # K-drama velocity edits: sent to Telegram only, never uploaded and never left as an artifact
-    name: kdrama_velocity channel_${{ matrix.channel }}
-    if: ${{ github.event_name == 'schedule' || inputs.drama }}
+  edits:                            # Lumacue: football aura and action K-drama. NEARR: romance K-drama when asked for. Telegram only, never uploaded and never left as an artifact
+    name: ${{ matrix.style }} channel_${{ matrix.channel }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        channel: [lumacue, nearr]
+        include: ${{ fromJSON((github.event_name == 'schedule' || inputs.drama) && '[{"channel":"lumacue","style":"football_aura"},{"channel":"lumacue","style":"kdrama_velocity"},{"channel":"nearr","style":"kdrama_velocity"}]' || '[{"channel":"lumacue","style":"football_aura"},{"channel":"lumacue","style":"kdrama_velocity"}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/cache/restore@v4          # the scenes already used
         with:
-          path: state/kdrama_used_${{ matrix.channel }}.json
-          key: kdrama-${{ matrix.channel }}-${{ github.run_id }}
-          restore-keys: kdrama-${{ matrix.channel }}-
+          path: |
+            state/kdrama_used_${{ matrix.channel }}.json
+            state/football_aura_used.json
+          key: ${{ matrix.style }}-${{ matrix.channel }}-${{ github.run_id }}
+          restore-keys: ${{ matrix.style }}-${{ matrix.channel }}-
       - name: Check that the video can be delivered
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -198,18 +197,20 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python auto_director.py --style kdrama_velocity --channel ${{ matrix.channel }} --yes --send
+        run: python auto_director.py --style ${{ matrix.style }} --channel ${{ matrix.channel }} --yes --send
       - uses: actions/cache/save@v4
         if: always()
         with:
-          path: state/kdrama_used_${{ matrix.channel }}.json
-          key: kdrama-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            state/kdrama_used_${{ matrix.channel }}.json
+            state/football_aura_used.json
+          key: ${{ matrix.style }}-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Say so on Telegram when this job breaks
         if: ${{ always() && job.status != 'success' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          WHO: K-drama ${{ matrix.channel }}
+          WHO: ${{ matrix.style }} ${{ matrix.channel }}
         run: python -c "import os, sys; sys.path.insert(0, 'tools'); import notify; notify.message(os.environ['WHO'] + ' - this job broke before it could finish. Open the red job on GitHub to see the step.')" || true
       - name: Wipe logins and temporary files
         if: always()

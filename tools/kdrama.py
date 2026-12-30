@@ -372,7 +372,7 @@ def plan(url, cfg, channel, title=None):
     if not files: return None, "every section carries a mark (a mark is never cropped away)"
     judged = []; why = []
     for f in files:                                                        # look at each section before anything is cut
-        v = visual_director.judge(f, " ".join(w["w"] for w in words_of(f)), "kdrama", title=info.get("title", ""), hits=[t for t, _ in beat_map.hits(f)])
+        v = visual_director.judge(f, " ".join(w["w"] for w in words_of(f)), "kdrama_action" if channel == "lumacue" else "kdrama", title=info.get("title", ""), hits=[t for t, _ in beat_map.hits(f)])
         if v and not CI: print(f"  seen: {v['score']}/100{', text or logo on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
         if v and (v["burned_text"] or not v["passed"]): why.append("subtitles or a mark on screen" if v["burned_text"] else visual_director.verdict(v)); continue
         judged.append((f, v))
@@ -393,7 +393,7 @@ def plan(url, cfg, channel, title=None):
     else: start, dialogue = setup_scene(best_file, shots)
     pick = int(hashlib.md5(vid.encode()).hexdigest(), 16); title = title or (v and v["line"]) or c["titles"][pick % len(c["titles"])]
     songs = [k for k, t in tracks(c["moods"]) if t["mood"] == c["moods"][0] and t["drop_timestamp"] >= 7]           # take turns between the account's own sounds
-    p = {"style": "kdrama_velocity", "title": title, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "music": songs[pick % len(songs)] if songs else "auto", "source_url": url, **extra, "setup": {"source": str(best_file), "start": float(start), "dialogue": dialogue}, "shots": shots, "out": f"output/kdrama/{channel}_{vid}.mp4"}
+    p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "title": title, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "music": songs[pick % len(songs)] if songs else "auto", "source_url": url, **extra, "setup": {"source": str(best_file), "start": float(start), "dialogue": dialogue}, "shots": shots, "out": f"output/kdrama/{channel}_{vid}.mp4"}
     f = ROOT / f"plans/kdrama_{channel}_{vid}.json"; f.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8"); return f, None
 
 def route(title, cfg):

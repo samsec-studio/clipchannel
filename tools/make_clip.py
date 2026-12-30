@@ -101,6 +101,7 @@ def main():
     raw = json.loads(path(a.plan).read_text(encoding="utf-8")); name = path(a.plan).stem
     if a.style: raw.update({"preset": a.style} if a.style in style.START else {"style": a.style})
     if raw.get("style") == "wasted_trilogy" and not raw.get("allow_trilogy"): sys.exit('wasted_trilogy is off: one meme per video ("style": "wasted_meme").')
+    if why := branding.wrong_channel(raw): sys.exit("Not rendered: " + why + ".")
     if raw.get("style") == "kdrama_velocity":
         import kdrama; out = kdrama.render(raw, name, t0, a.preview)
         if not a.no_qa: import qa_check; qa_check.check(out)

@@ -10,7 +10,7 @@
   "disclosure": "#ad",
   "sponsor": {"enabled": false, "sponsor_logo": "assets/sponsors/logo.png", "sponsor_audio": "", "audio_at": "end", "audio_db": -10},
   "aliases": {
-    "football": "football_aura",
+    "football": "streamer_hype",
     "streamers": "streamer_hype",
     "mixed": "streamer_hype",
     "top5": "streamer_hype"
