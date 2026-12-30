@@ -35,6 +35,14 @@ def edge_problems(parts, words):
             elif any(s + .06 < t < e - .06 for s, e in S): out.append(f"{side} inside a sentence at {t:.2f}")
     return out
 
+def recheck(rep, segments, words):
+    """The starts and ends of long clips once more, after the speech step has moved them. The first report is about the draft."""
+    for r in rep:
+        if r.get("note") != "starts and ends only": continue
+        g = [s for s in segments if (f"#{s['rank']} {s['rank_label']}" if s.get("rank") else "clip") == r["story"]]
+        e = edge_problems([[s["start"], s["end"]] for s in g], words(g)); r.update(ok=not e, why=e)
+        print(f"after the speech step: {r['story']}: {'ok' if not e else '; '.join(e[:3])}")
+
 length = lambda parts: sum((p[1] - p[0]) / (p[2] if len(p) > 2 else 1) for p in parts)
 def clock(parts, t):
     """Source time -> seconds from the start of the story."""

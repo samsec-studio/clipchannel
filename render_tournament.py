@@ -57,7 +57,7 @@ def render(niche, slot):
     moved, sync = motion(out), beat_sync(q.get("cuts"), q.get("beats"))
     import visual_director                                             # the finished clip, as a viewer gets it
     eye = visual_director.judge(out, words_in(plan), "stream", title=meta["title"])
-    if eye: print(f"{name}: seen {eye['score']}/100" + (f" ({eye['why']})" if eye["why"] else ""))
+    if eye: print(f"{name}: seen {eye['score']}/100, the middle of {eye['scores']}" + (f" ({eye['why']})" if eye["why"] else ""))
     why = [visual_director.verdict(eye)] if eye and not eye["passed"] else []
     if not report["passed"]: why.append("failed the picture and sound check")
     why += seen["problems"][:2]

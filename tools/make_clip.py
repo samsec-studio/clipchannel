@@ -69,6 +69,29 @@ def whole_words(s, ws):
         if a + .03 < s["start"] < b - .03: s["start"] = a - .05 if s["start"] - a < b - s["start"] or b >= s["end"] else b + .02
         if a + .03 < s["end"] < b - .03: s["end"] = b + .08
 
+def joined(segs, src_of):
+    """Which segments run straight on from the one before: the same footage with no gap."""
+    return [bool(i) and src_of(x) == src_of(y) and x.get("rank") == y.get("rank") and abs(x["end"] - y["start"]) < .06 for i, (x, y) in enumerate(zip([segs[0], *segs], segs))]
+
+def keep_words(segs, src_of, words_of):
+    """whole_words() for every real cut. Where the footage runs on nothing is cut, so that join stays put: moving its two sides apart played the word twice."""
+    on = [*joined(segs, src_of), False]
+    for i, s in enumerate(segs):
+        a, b = s["start"], s["end"]; whole_words(s, words_of(*src_of(s)))
+        if on[i]: s["start"] = a
+        if on[i + 1]: s["end"] = b
+    for x, y in zip(segs, segs[1:]):                                       # a real cut must not go back over what was already said
+        if src_of(x) == src_of(y) and x.get("rank") == y.get("rank") and x["start"] < y["start"] < x["end"] < y["end"]: y["start"] = x["end"]
+
+def slide(b4, q, side, new, ok):
+    """Puts the cut between two pieces on a beat. Where the footage runs on, both sides move together, so nothing is heard twice or lost. True when it moved."""
+    if b4["kind"] == q["kind"] == "main" and b4["src"] == q["src"] and abs(b4["b"] - q["a"]) < .02:
+        if new - b4["a"] <= .3 or q["b"] - new <= .3: return False
+        b4["b"] = q["a"] = new; return True
+    c = q if side == "a" else b4
+    if not ok(c, side, new): return False
+    c[side] = new; return True
+
 def transcript(src):
     f = ROOT / f"work/{src.stem}.json"; return [w for q in json.loads(f.read_text(encoding="utf-8"))["segments"] for w in q["words"] if w["w"]] if f.exists() else []
 
@@ -99,15 +122,21 @@ def main():
     def piece(kind, seg, s, x, y, speed=1.0, trans=None): f, o = src_of(s); P.append({"kind": kind, "seg": seg, "src": f, "offset": o, "a": x, "b": y, "speed": speed, "trans": trans, "focus": s.get("focus", "auto"), "bias": s.get("face_bias"), "tension": s.get("tension", p.get("tension", .5)), "fps": fps, "mute": s.get("mute", False), "smooth": s.get("smooth", False)})
     for s in p["segments"]: src_of(s)
     p, story = story_gate.enforce(p, src_of, lambda f: info[f][1], R.get("hold_speed", 1.0))
-    for s in p["segments"]: f, o = src_of(s); whole_words(s, [(w["s"] + o, w["e"] + o) for w in info[f][1]])
+    keep_words(p["segments"], src_of, lambda f, o: [(w["s"] + o, w["e"] + o) for w in info[f][1]])
     if p.get("gate") != "off":                                         # talk: start before the line, end after it ("gate": "off" is for music edits)
         said = lambda f, o: [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]
         for i, s in enumerate(p["segments"]):
             f, o = src_of(s); first = not i or p["segments"][i - 1].get("rank") != s.get("rank"); last = i + 1 == len(p["segments"]) or p["segments"][i + 1].get("rank") != s.get("rank")
             if first: s["start"] = talk.start_before(said(f, o), s["start"], o, f, o)
+            elif src_of(p["segments"][i - 1]) == (f, o) and s["start"] - (b4 := p["segments"][i - 1]["end"]) > .06: s["start"] = max(b4, talk.start_before(said(f, o), s["start"], b4))      # after a cut inside the clip: from the start of the sentence, if there is room
             if last and s.get("linger", 2.0):                              # "buffer": 0 on a segment keeps an end checked on frames
                 length = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout)
                 s["end"] = talk.end_after(said(f, o), s["end"], s.get("linger", 2.0), o + length - .05)
+        def spoken(g):
+            W = []
+            for f, o in sorted({src_of(s) for s in g}, key=lambda q: q[1]): W += [w for w in said(f, o) if not W or w["s"] > W[-1]["s"] + .02]
+            return W
+        story_gate.recheck(story, p["segments"], spoken)
     climax = p.get("climax_time"); cs = p.get("climax_seg", next((i for i, s in enumerate(p["segments"]) if climax is not None and s["start"] <= climax < s["end"]), None)); cold = p.get("hook_cold_open")
     if cold:
         s = p["segments"][cs or 0]; st = cold.get("start", (climax if climax is not None else s["end"]) - 1.1); piece("cold", -1, s, st, st + cold.get("dur", 1.5)); piece("freeze", -1, s, st, st + cold.get("freeze", .4))
@@ -142,12 +171,12 @@ def main():
                 q = P[i]
                 if not q["trans"]: continue
                 layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; d = near(q["at"], mixer.beat_grid(beat, music[2] + anchor - an, total + 2)); new = q["a"] + d * q["speed"]
-                if abs(d) <= .18 and ok(q, "a", new): q["a"] = new; snaps += 1
+                if abs(d) <= .18 and slide(P[i - 1], q, "a", new, ok): snaps += 1
             for i in range(c + 1, len(P)):                                 # after it: stretch or trim the piece before the cut
                 q = P[i]; b4 = P[i - 1]
                 if not q["trans"]: continue
                 layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; d = near(q["at"], mixer.beat_grid(beat, music[2] + anchor - an, total + 2)); new = b4["b"] + d * b4["speed"]
-                if abs(d) <= .18 and ok(b4, "b", new): b4["b"] = new; snaps += 1
+                if abs(d) <= .18 and slide(b4, q, "b", new, ok): snaps += 1
         total = layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; music = (music[0], beat, music[2] + anchor - an)
     if a.seconds: total = min(total, a.seconds)
     grid = mixer.beat_grid(music[1], music[2], total) if music else None
