@@ -67,6 +67,28 @@ def verdict(v):
     """A rejected clip in a few words, for the owner."""
     return f"0/100: {v['why']}" if v["why"] else f"scored {v['score']}/100, needs {MIN_SCORE}"
 
+def frame_score(video, t):
+    """A rough facial-intensity / contrast score for the frame at time t (sharpness x contrast x central weight). 0 when it cannot be read."""
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, t):.2f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=480:-2:flags=lanczos", "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True).stdout
+    img = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR) if raw else None
+    if img is None: return 0.0
+    g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY); h, w = g.shape
+    sharp = cv2.Laplacian(g, cv2.CV_64F).var(); contrast = float(g.std())
+    centre = float(g[h // 4:3 * h // 4, w // 4:3 * w // 4].std())                 # a bright, high-contrast centre reads as a strong face/subject
+    return round(sharp ** 0.5 * contrast * (1 + centre / 128.0), 2)
+
+def thumb_offset(video, v, start=0.0):
+    """Score the top 3 candidate hook frames (the climax and the strongest close-ups) and return the winner as
+    {'thumb_offset_sec','thumb_offset_ms','scored'}, relative to the judged segment. The renderer maps it onto the final clip."""
+    cands = []
+    for t in [v.get("climax_sec")] + list(v.get("hero_closeups", []))[:4]:
+        if isinstance(t, (int, float)) and t not in cands: cands.append(float(t))
+        if len(cands) >= 3: break
+    if not cands: return None
+    best = max(cands, key=lambda t: frame_score(video, t))
+    rel = max(0.0, best - start)
+    return {"thumb_offset_sec": round(rel, 2), "thumb_offset_ms": int(rel * 1000), "scored": sorted(cands)}
+
 def ask(prompt, picture):
     """The same question LOOKS times: the answers that came back. A refused extra look must not switch the model off for the next clip."""
     first = brain.llm(prompt, picture)
@@ -110,6 +132,8 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=())
     seen = [v for v in (look(got, kind, key, start, end) for got in answers) if v]
     if not seen: return None
     v = middle(seen)
+    try: v["thumb"] = thumb_offset(video, v, start)                      # best hook frame for the cover (Meta Reels thumb_offset)
+    except Exception: pass                                               # noqa: BLE001 - a thumbnail hint must never fail the judge
     (ROOT / "state/vision").mkdir(parents=True, exist_ok=True); (ROOT / f"state/vision/{video.stem}.json").write_text(json.dumps(v, ensure_ascii=False, indent=1), encoding="utf-8")
     return v
 

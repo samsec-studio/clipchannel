@@ -27,6 +27,8 @@ jobs:
         run: python tools/ci_secrets.py
       - name: Fetch ten new sounds
         run: python sound_harvester.py --yes --count 10
+      - name: Beat-map and DSP-treat your own tracks (slowed+reverb; no-op if none are present)
+        run: python sound_harvester.py --process || true
       - uses: actions/cache/save@v4
         if: always()
         with:

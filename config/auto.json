@@ -4,6 +4,14 @@
     "17:00",
     "20:30"
   ],
+  "_post_times_utc_help": "Staggered WAT peak slots as UTC (WAT = UTC+1, no DST): 09:00, 12:30, 16:00, 19:30, 22:00 WAT. Used by the one-tap batch approval (tools/batch.py / tools/approvals.py).",
+  "post_times_utc": [
+    "08:00",
+    "11:30",
+    "15:00",
+    "18:30",
+    "21:00"
+  ],
   "page": "",
   "streams_to_check": 4,
   "newest_days": 21,

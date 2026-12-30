@@ -1,10 +1,11 @@
 name: Daily Shorts
 on:
-  # The timer is switched off until the accounts are linked. To switch daily posting on, remove the # marks.
-  # Warm-up: two runs a day x 1 video = 2 a day per account. After 4 days set the repository variable KEEP = 2 for 4 a day.
-  # schedule:
-  #   - cron: "17 7 * * *"
-  #   - cron: "17 16 * * *"
+  # Once a day at 04:00 UTC (05:00 WAT): the Telegram preview batch + one-tap "Approve & Schedule All" card
+  # arrive before 06:00 WAT, so the first approved post can go out at the 09:00 WAT slot (08:00 UTC).
+  # Rendering only previews to Telegram; nothing is published until you tap approve AND the repository variable UPLOAD is true.
+  # Warm-up: KEEP=2 (6 videos/day across 3 channels). After 4 days set KEEP=5 (15/day). To pause, comment out the schedule.
+  schedule:
+    - cron: "0 4 * * *"
   push:
     tags: ["test-run-*"]            # a test run without the website: git tag test-run-1 && git push origin test-run-1. It never uploads
   workflow_dispatch:
@@ -270,3 +271,23 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state source
+  summary:                          # one Telegram card for everything waiting, with a single "Approve & Schedule All" button
+    name: Daily batch card
+    needs: [pick, edits, couples]
+    if: ${{ always() && github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Send the one-tap batch card
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python tools/batch.py summary || true
