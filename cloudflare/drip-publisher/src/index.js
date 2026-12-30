@@ -83,7 +83,9 @@ export async function step(env, channel, account, now) {
     await env.VAULT.put(`posted/${channel}/${p.id}.json`, JSON.stringify({ id: p.id, media, slot: p.slot, features: p.features, posted: at }));
     state.pending = null; state.first ||= at; await save();
     await env.VAULT.delete([p.key, `clips/${p.id}.mp4`, `clips/${p.id}.json`]);
-    console.log(`${channel}: ${p.id} posted`); await tell(env, `${channel}: a clip is live on Instagram (${p.slot} slot).`);
+    let note = "";                                                        // the clip is public and written down, so a comment that fails changes nothing and is not tried again
+    if (p.comment && media) { try { await graph(`${media}/comments`, account.token, { message: p.comment }); } catch { note = `\nThe first comment did not work (is instagram_manage_comments allowed?). To paste by hand: ${p.comment}`; } }
+    console.log(`${channel}: ${p.id} posted`); await tell(env, `${channel}: a clip is live on Instagram (${p.slot} slot).${note}`);
     return "posted";
   }
 
@@ -96,7 +98,7 @@ export async function step(env, channel, account, now) {
   if (done || !video || item.channel !== channel) { await env.VAULT.delete(next.key); console.log(`${channel}: ${item.id} left out`); return "left out"; }
   state.day = slot.day; state.used = [...slot.used, slot.slot];
   if (!(await save())) return "busy";                                    // the slot is taken before Instagram is asked, so it can never be used twice
-  state.pending = { id: item.id, key: next.key, slot: slot.slot, since: now, stage: "processing", features: item.features || {} };
+  state.pending = { id: item.id, key: next.key, slot: slot.slot, since: now, stage: "processing", features: item.features || {}, ...(item.comment ? { comment: String(item.comment).slice(0, 300) } : {}) };
   try { state.pending.box = (await graph(`${account.ig_id}/media`, account.token, { media_type: "REELS", video_url: await link(env, item.id, now), caption: item.caption, thumb_offset: String(item.thumb_offset || 0), share_to_feed: "true" })).id; }
   catch (x) {
     if (!x.unsure) return drop(x.message);

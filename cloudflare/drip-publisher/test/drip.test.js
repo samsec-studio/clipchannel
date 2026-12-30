@@ -65,3 +65,11 @@ test("video links: signed, short-lived, ranges", async () => {
   assert.equal((await ask(u, { headers: { range: "bytes=99-" } })).status, 416);
   assert.equal((await ask(u, { method: "POST" })).status, 404); assert.equal((await ask(u, { method: "HEAD" })).headers.get("content-length"), "10");
 });
+
+test("the question goes under the clip once; when that fails the clip stays posted", async () => {
+  const ask = (e) => e.VAULT.f.set(`queue/${C}/20270110T000000_${ID}.json`, JSON.stringify({ id: ID, channel: C, caption: "hi", thumb_offset: 0, comment: "Right or wrong?" }));
+  let e = ENV(); queued(e); ask(e); let calls = instagram(good); await step(e, C, ACC, at("12:01")); assert.equal(await step(e, C, ACC, at("12:06")), "posted");
+  const said = calls.filter((c) => c.url.endsWith("/M1/comments")); assert.equal(said.length, 1); assert.equal(said[0].form.message, "Right or wrong?");
+  e = ENV(); queued(e); ask(e); calls = instagram((url) => url.endsWith("/comments") ? { status: 403, body: { error: { message: "no permission" } } } : good(url)); await step(e, C, ACC, at("12:01")); assert.equal(await step(e, C, ACC, at("12:06")), "posted");
+  assert.ok(e.VAULT.f.has(`posted/${C}/${ID}.json`)); assert.equal(state(e).pending, null); assert.equal(await step(e, C, ACC, at("12:11")), "no slot now");
+});

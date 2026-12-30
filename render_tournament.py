@@ -64,7 +64,9 @@ def render(niche, slot):
     if not report["passed"]: why.append("failed the picture and sound check")
     why += seen["problems"][:2]
     if yts.length(out) > yts.MAX_SECONDS + .05: why.append(f"longer than {yts.MAX_SECONDS} seconds")
-    out.with_suffix(".json").write_text(json.dumps({"name": name, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and (not eye or eye["passed"]), "why": why, "vision": eye["score"] if eye else None, "beat_sync": sync, "motion": round(moved, 2),
+    good = report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and (not eye or eye["passed"]); channel = os.environ.get("CHANNEL") or "channel_doomroast"; import hook_lab
+    words = hook_lab.add(out, {"title": meta["title"], "channel": channel, "kind": niche}) if good else {}      # here, because the job that picks the winner has no picture tools
+    out.with_suffix(".json").write_text(json.dumps({"name": name, "words": {k: words[k] for k in ("youtube_title", "instagram", "tiktok", "comment") if k in words}, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": good, "why": why, "vision": eye["score"] if eye else None, "beat_sync": sync, "motion": round(moved, 2),
         "moment": {"video": m["video"], "start": m["start"], "end": m["end"]}, "who": director.names(used), "title": meta["title"], "description": meta["description"], "tags": meta["tags"]}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{name}: rendered and measured")
 
@@ -102,7 +104,7 @@ def pick(keep, niche="", review=False):
         f = win / winner_name(r); shutil.copyfile(DIR / f"{r['name']}.mp4", f)
         f.with_suffix(".txt").write_text(f"{r['title']}\n\n{r['description']}\n\nTags: {', '.join(r['tags'])}\n", encoding="utf-8")
         h.setdefault("used", []).append({**r["moment"], "made": f"auto_{time.strftime('%Y%m%d_%H%M')}_{r['niche']}"}); yts.save(h)
-        held = None if review or os.environ.get("UPLOAD") == "true" else notify.hold(f, f"{r['moment']['video']}_{int(r['moment']['start'])}", {"title": r["title"], "description": r["description"], "tags": r["tags"], "niche": r["niche"], "channel": os.environ.get("CHANNEL") or insta.channel_for(r["niche"])})      # waits for "Approve & Schedule All"
+        held = None if review or os.environ.get("UPLOAD") == "true" else notify.hold(f, f"{r['moment']['video']}_{int(r['moment']['start'])}", {**r.get("words", {}), "title": r["title"], "description": r["description"], "tags": r["tags"], "niche": r["niche"], "channel": os.environ.get("CHANNEL") or insta.channel_for(r["niche"])})      # waits for "Approve & Schedule All"
         if notify.ready(): print("  sent to Telegram" if notify.video(f, f"{r['title']}\n" + ("FOR REVIEW, not posted\n" if review or held else "") + (f"vision {r['vision']}/100, " if r.get("vision") is not None else "") + f"picture and sound {r['score']}", approve=held and f"one:{held}", skip=held) else "  not sent")
         if not review and not held: vault_scheduler.add(f, False, r["niche"], r["title"], r["description"], r["tags"]); h = yts.history()
     if review: return

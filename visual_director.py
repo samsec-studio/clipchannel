@@ -190,8 +190,8 @@ ARC = {        # the two worlds of a velocity edit
               "a tearful or longing person from the chest up", "the feeling between the two is strongest", "alone, crying, longing or waiting", "no lonely shot in act2",
               "In act2 prefer frames with both of them close together, with a clear feeling in face and hands. Score over 82 only for moments a viewer would feel: tears, a kiss, an embrace, a look full of love; when they mostly stand and talk, score under 60. ")}      # high emotion or lovely moments (user, 2026-12-30)
 
-def arc(picture, count, channel, title="", before=(), home=None):
-    """Sorts numbered camera shots (one tile each) into Act 1 and Act 2. channel: the kind of edit (ARC). home: the account it is for, when that is another one. before: the looks that led the last edits from this show. The middle of three looks, or None without a vision model."""
+def arc(picture, count, channel, title="", before=(), home=None, notes=""):
+    """Sorts numbered camera shots (one tile each) into Act 1 and Act 2. channel: the kind of edit (ARC). home: the account it is for, when that is another one. before: the looks that led the last edits from this show. notes: what an earlier look said about every shot. The middle of three looks, or None without a vision model."""
     if not ready(): return None
     what, longing, after, style, face, strongest, state, never, wish = ARC[channel]
     answers = ask(f"The picture shows {count} camera shots from drama footage, one numbered frame each (the number is in the top-left corner). They become {what}, cropped to a tall 9:16 phone screen. "
@@ -202,6 +202,7 @@ def arc(picture, count, channel, title="", before=(), home=None):
         f"The two acts must look like two different worlds: act1 shows the same person {state} in other places, light and clothes. No shot from the setting of act2 may be in act1, and {never}. In act2 pick only sharp, clean frames with the whole head and the eyes visible; "
         "never a smeared or out-of-focus one, never the back of a head, never two that look alike next to each other" + ("; nobody smiling, joking or chatting" if channel == "lumacue" else "") + ". " + wish +
         "people: the main people, up to 5, each with look (at most 10 words: hair, clothes, build; never a name) and shots (every number that shows this person). One of them is the lead of the edit: most of act2, its first shot and all of act1 show that same person. "
+        + (f"An assistant rated every shot from 0 to 100 and noted its feeling: {notes}. Build both acts from the highest-rated shots that fit, and check them with your own eyes. " if notes else "")
         + (f"The last edits were led by: {' | '.join(before)}. If another person here is just as strong, make that one the lead. " if before else "") +
         f"visual_score is 0 to 100 for how strong an edit these shots allow.{SCALE} {reference_learner.benchmarks(home or f'channel_{channel}', False)}payoff (true only if at least six shots truly fit act2). "
         "burned_text (true only for something added on top of the film afterwards: subtitles, a logo, a watermark or a handle; signs and clothes do not count, and neither do the yellow numbers). "

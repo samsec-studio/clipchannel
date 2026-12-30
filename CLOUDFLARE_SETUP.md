@@ -35,7 +35,7 @@ Posting is **off** until you switch it on in Part 5. The daily batch already run
 - [ ] Repository > **Settings > Secrets and variables > Actions > New repository secret**: add the first three names with the same values (`R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`).
 
 ## Part 3: Instagram
-- [ ] Do Part 4 of `GITHUB_CLOUD_SETUP.md` (three professional accounts, each linked to a Facebook Page). For the weekly brain, also tick the permission `instagram_manage_insights`.
+- [ ] Do Part 4 of `GITHUB_CLOUD_SETUP.md` (three professional accounts, each linked to a Facebook Page). For the weekly brain, also tick the permission `instagram_manage_insights`, and for the question that is posted as the first comment `instagram_manage_comments`.
 - [ ] You now have `credentials\instagram.json`. Never send it to anyone.
 
 ## Part 4: the publisher

@@ -234,7 +234,7 @@ def main():
     view = (W, y1 - y0); aspect = view[0] / view[1]
     stickers = [look.Sticker(q, x) for x, q in events("stickers")]; labels = events("labels"); freeze = next((q for q in P if q["kind"] == "freeze"), None)
     if freeze: labels.insert(0, (freeze["at"], {"text": cold.get("text", "WAIT FOR IT").upper(), "dur": freeze["n"] / fps, "color": "red", "size": 150, "y": .6}))
-    ranks = [(next(q["at"] for q in P if q["seg"] == i), r, l) for i, r, l in p.get("ranks", [])]; board = look.RankList(ranks) if ranks else None; words_on_top = p.get("hook_banner") or (p.get("header") if box else None); top_text = look.banner(words_on_top, size=p.get("hook_px", 60 if box else 56)) if words_on_top else None; header = look.Header(p["header"]) if p.get("header") and not box else None; hud = look.Hud(header, board) if board or header else None; banner = p.get("banner")
+    ranks = [(next(q["at"] for q in P if q["seg"] == i), r, l) for i, r, l in p.get("ranks", [])]; board = look.RankList(ranks) if ranks else None; words_on_top = p.get("hook_banner") or (p.get("header") if box else None); top_text = look.banner(words_on_top, top=float(p.get("hook_y", .13)), size=p.get("hook_px", 60 if box else 56)) if words_on_top else None; header = look.Header(p["header"]) if p.get("header") and not box else None; hud = look.Hud(header, board) if board or header else None; banner = p.get("banner")
     if banner and EMO.search(banner): stickers.append(look.Sticker({"emoji": EMO.search(banner)[0].replace("\u200d", "")[:2], "dur": 2.2, "x": .5, "y": .172, "size": 100}, 0)); banner = EMO.sub("", banner).strip()
 
     badge = None; kind = p.get("niche") or p.get("preset") or ("top5" if p.get("ranks") else None)

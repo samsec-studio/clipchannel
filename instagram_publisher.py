@@ -84,11 +84,14 @@ def post(video, caption, channel, wait=600, cover=None):
         time.sleep(10)
     return graph(f"{me}/media_publish", token, {"creation_id": cid})["id"]          # never retried: a second try could post twice
 
-def post_once(video, caption, channel, key, history, cover=None):
+def post_once(video, caption, channel, key, history, cover=None, comment=None):
     """Posts unless `key` is already in the history. history: youtube_scheduler (it keeps the file both use). Returns "posted" or "already"."""
     if any(p["file"] == key and p["channel"] == channel for p in history.history().get("instagram", [])): return "already"
     got = post(video, caption, channel, cover=cover)
     h = history.history(); h.setdefault("instagram", []).append({"file": key, "channel": channel, "id": got, "posted": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}); history.save(h)
+    if comment:                                                            # the clip is public already, so a comment that fails changes nothing
+        try: graph(f"{got}/comments", account(channel)["token"], {"message": comment[:300]})
+        except RuntimeError: print("The first comment could not be posted (does the login have the permission instagram_manage_comments?)")
     return "posted"
 
 if __name__ == "__main__":

@@ -121,9 +121,9 @@ def upload(file, title, description="", tags=(), at=None, niche="mixed", comment
     print(("Uploaded" if os.environ.get("GITHUB_ACTIONS") else f"Uploaded https://youtu.be/{r['id']}") + (f", goes public {when} (UTC)" if when else ", private")); return v
 
 def shown(v): return "a video" if os.environ.get("GITHUB_ACTIONS") else v["youtube_id"]          # public build logs do not name videos
-def comments():
-    """Post waiting comments on videos that are public now. Videos that are still private stay in the queue."""
-    h = history(); wait = [v for v in h["videos"] if v.get("comment_state") == "waiting"][-50:]; done = 0
+def comments(channel=None):
+    """channel: only its videos. Post waiting comments on videos that are public now. Videos that are still private stay in the queue."""
+    h = history(); wait = [v for v in h["videos"] if v.get("comment_state") == "waiting" and channel in (None, v.get("channel", "channel_nearr"))][-50:]; done = 0
     if not wait: print("No comments waiting."); return 0
     a = auth(); _, _, r = call(f"{API}/youtube/v3/videos?part=status,snippet&id=" + ",".join(v["youtube_id"] for v in wait), headers=a); live = {x["id"]: x for x in r.get("items", [])}; now = datetime.now(timezone.utc)
     for v in wait:

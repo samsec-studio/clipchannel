@@ -27,6 +27,7 @@ def fit(f, limit=47_000_000):
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(f), "-c:v", "libx264", "-preset", "medium", "-b:v", str(rate), "-maxrate", str(int(rate * 1.15)), "-bufsize", str(rate * 2), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)], check=True)
     return out
 
+CARDS = {}                                              # id of a clip -> the words for each platform, sent right after its video
 RELEASE = "cloud-drop"                                  # where clips wait for approval, encrypted: a public repository's files can be downloaded by anyone
 
 def gh(*args): return subprocess.run(["gh", "release", *args], capture_output=True, text=True, check=True).stdout
@@ -37,7 +38,7 @@ def crypt(src, dst, decrypt=False):
 def hold(path, post, meta):
     """Puts a clip and its caption in the release until it is approved. Its id (which says nothing about the post), or None when that is not possible here."""
     if not (shutil.which("gh") and shutil.which("openssl") and os.environ.get("ARTIFACT_KEY") and os.environ.get("GH_TOKEN")): return None
-    import mixer; meta = {**meta, "description": mixer.with_credit(meta.get("description", ""), path), "music_tag": mixer.credit_of(path, short=True)}      # the song's credit goes with it
+    import hook_lab, mixer; meta = hook_lab.add(path, meta); meta = {**meta, "description": mixer.with_credit(meta.get("description", ""), path), "music_tag": mixer.credit_of(path, short=True)}      # the song's credit goes with it
     vid = hmac.new(os.environ["ARTIFACT_KEY"].encode(), str(post).encode(), "sha256").hexdigest()[:16]
     try:
         with tempfile.TemporaryDirectory() as d:
@@ -48,7 +49,7 @@ def hold(path, post, meta):
             except subprocess.CalledProcessError: gh("create", RELEASE, "--title", RELEASE, "--notes", "Encrypted clips waiting for approval.", "--latest=false")
             gh("upload", RELEASE, str(locked), "--clobber")
     except (subprocess.CalledProcessError, OSError) as x: print(f"the clip could not be held for approval ({type(x).__name__})"); return None
-    return vid
+    CARDS[vid] = hook_lab.card(meta); return vid
 
 def video(path, caption="", approve=None, skip=None):
     """approve: an id from hold() (a NEARR Reddit clip), "one:<id>" for a held clip of any account, or "drip:<id>" for a clip in the vault, puts the approve button under the video. skip: an id from hold() adds a button that leaves the clip out of "Approve & Schedule All"."""
@@ -61,7 +62,9 @@ def video(path, caption="", approve=None, skip=None):
     b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1440"), ("height", "2560"),
         *([("reply_markup", json.dumps({"inline_keyboard": [row]}, ensure_ascii=False))] if row else [])))
     body += f'--{b}\r\nContent-Disposition: form-data; name="video"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
-    return _post("sendVideo", body, f"multipart/form-data; boundary={b}")
+    sent = _post("sendVideo", body, f"multipart/form-data; boundary={b}"); words = CARDS.pop(skip, None)
+    if sent and words: message(words)
+    return sent
 
 def summary(text, batch_id):
     """One card for the whole day's batch, with a single "Approve & Schedule All" button (callback approve_all:<batch_id>)."""

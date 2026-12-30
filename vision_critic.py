@@ -20,14 +20,14 @@ def covered(face, box):
     x, y, w, h = face; a = max(0, min(x + w, box[2] * W) - max(x, box[0] * W)); b = max(0, min(y + h, box[3] * H) - max(y, box[1] * H))
     return a * b / max(w * h, 1)
 
-def clashes(faces_at, words, graphics):
-    """faces_at: [(t, [face])]; words: [(t, x0, y0, x1, y1)]; graphics: [{name, from, to, box}]. Returns {what: [times]}; one half-second blink is forgiven."""
+def clashes(faces_at, words, graphics, loose=False):
+    """faces_at: [(t, [face])]; words: [(t, x0, y0, x1, y1)]; graphics: [{name, from, to, box}]. Returns {what: [times]}; one half-second blink is forgiven. loose: even a light touch counts."""
     hit = {}
     for t, F in faces_at:
         F = [f for f in F if f[2] >= 120]                                  # crowd faces in the distance do not count
         here = [("captions", w[1:5], .25) for w in words if abs(w[0] - t) <= .03] + [(u["name"], u["box"], .35) for u in graphics if u["from"] <= t < u["to"] and u["name"] not in SKIP]
         for name, box, limit in here:
-            if any(covered(f, box) > limit for f in F) and t not in hit.setdefault(name, []): hit[name].append(t)
+            if any(covered(f, box) > (.04 if loose else limit) for f in F) and t not in hit.setdefault(name, []): hit[name].append(t)
     return {k: v for k, v in hit.items() if len(v) >= 2}
 
 def tight(faces_at):
@@ -59,15 +59,15 @@ def ask_ai(picture):
     notes = [str(n)[:120] for n in got.get("notes", [])][:4] if isinstance(got.get("notes"), list) else []
     return (["AI check: a face is covered" + (f" ({notes[0]})" if notes else "")] if got.get("faces_covered") is True else []), notes
 
-def review(f, quiet=False):
+def review(f, quiet=False, ai=True):
     f = Path(f); F = frames(f); side = ROOT / f"work/{f.stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
     ass = ROOT / f"work/{q['ass']}" if q.get("ass") else None; words = qa_check.caption_boxes(ass, len(F) * STEP) if ass and ass.exists() else []
-    seen_at = [(i * STEP, look.faces(img)) for i, img in enumerate(F)]; hit = clashes(seen_at, words or [], q.get("ui", [])); near = tight(seen_at) if q.get("film") else 0
+    seen_at = [(i * STEP, look.faces(img)) for i, img in enumerate(F)]; hit = clashes(seen_at, words or [], q.get("ui", [])); touch = clashes(seen_at, words or [], q.get("ui", []), True); near = tight(seen_at) if q.get("film") else 0
     flat = float(np.median([cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).std() for img in F])) if len(F) else 0
     bad = [f"{k} on a face from {v[0]:.1f}s ({len(v) * STEP:.1f}s in all)" for k, v in hit.items()] + ([f"flat picture (contrast {flat:.0f})"] if flat < 25 else []) + ([f"tight face close-ups in {near:.0%} of the clip"] if near > MOST_TIGHT else []) + stuck(f)
     pic = f.with_name(f.stem + "_contact_sheet.jpg"); sheet(F, pic) if len(F) else None
-    seen, notes = ask_ai(pic); bad += seen
-    r = {"file": f.name, "ai_notes": notes, "passed": not bad, "problems": bad, "covered": list(hit), "contrast": round(flat, 1), "tight_faces": round(near, 2), "contact_sheet": str(pic)}
+    seen, notes = ask_ai(pic) if ai else ([], []); bad += seen
+    r = {"file": f.name, "ai_notes": notes, "passed": not bad, "problems": bad, "covered": list(hit), "touched": list(touch), "measured": bool(q.get("ui") or words), "contrast": round(flat, 1), "tight_faces": round(near, 2), "contact_sheet": str(pic)}
     (ROOT / "state/critic").mkdir(parents=True, exist_ok=True); (ROOT / f"state/critic/{f.stem}.json").write_text(json.dumps(r, indent=1), encoding="utf-8")
     if not quiet: print("critic: " + ("passed" if not bad else "REJECTED: " + "; ".join(bad)), flush=True)
     return r
@@ -81,11 +81,8 @@ def reframe(plan, report):
     return new if new != plan else None
 
 def gate(plan_file, video, extra=()):
-    """Review, re-frame once if that can help, review again."""
-    r = review(video); p = Path(plan_file); plan = json.loads(p.read_text(encoding="utf-8")); new = reframe(plan, r)
-    if not new: return r
-    print("critic: re-framing and rendering once more", flush=True); p.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
-    subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(p), *extra], cwd=ROOT, check=True, capture_output=True); return review(video)
+    """Review, correct and draw once more if that can help, keep the better one (tools/critic_loop.py)."""
+    import critic_loop; return critic_loop.polish(plan_file, video, extra)
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8"); r = review(sys.argv[1]); print(r["contact_sheet"]); sys.exit(0 if r["passed"] else 1)

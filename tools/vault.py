@@ -32,7 +32,7 @@ def cut_down(plan, d, vid):
     import kdrama
     from common import encoder
     plan = json.loads(json.dumps(plan)); path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; before = .4
-    for i, q in enumerate([*plan["setup"], *plan["shots"]]):
+    for i, q in enumerate([*plan["setup"], *plan["shots"], *plan.get("spares", [])]):
         need = q.get("hold", 9) if i < len(plan["setup"]) else min(q.get("hold", 9), (kdrama.CUT_MAX + kdrama.TAIL) * kdrama.POWER_PACE + .3); a = max(0.0, q["t"] - before); f = d / f"{vid}_s{i:02d}.mp4"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.3f}", "-i", str(path(q["source"])), "-t", f"{q['t'] - a + need + .15:.3f}", "-an", *encoder(1920, 1080, 16), str(f)], check=True)
         q.update(source=str(f), t=round(q["t"] - a, 3), hold=round(need, 3))
@@ -96,16 +96,12 @@ def unpack(tar):
     plan = {**got["plan.json"], "out": f"output/vault/{vid}.mp4"}; p = ROOT / f"plans/auto_vault_{vid}.json"; p.parent.mkdir(exist_ok=True); p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8"); return p, got["meta.json"]
 
 def problems(plan_file, video, meta):
-    """Why this clip may not go out: the same checks as every other clip, and for a talking clip the 82-point look at the finished video."""
-    import qa_check
-    why = [] if qa_check.check(video, quiet=True)["passed"] else ["failed the picture and sound check"]
+    """Why this clip may not go out: the same checks as every other clip, and for a talking clip the 82-point look at the finished video. The critic comes first, because it may draw the video again."""
+    import critic_loop, qa_check
+    seen = critic_loop.polish(plan_file, video)                            # looks at the finished video, corrects it once if it can, keeps the better one
+    why = seen["problems"][:2] + ([] if qa_check.check(video, quiet=True)["passed"] else ["failed the picture and sound check"])
     import youtube_scheduler as yts
     if yts.length(video) > yts.MAX_SECONDS + .05: why.append(f"longer than {yts.MAX_SECONDS} seconds")
-    if meta["kind"] in ("streamers", "football_aura"):
-        import vision_critic
-        why += vision_critic.gate(plan_file, video)["problems"][:2]
-    else:
-        import vision_critic; why += vision_critic.framing(video)              # a film or drama edit that is mostly tight faces
     if meta["kind"] == "streamers":
         import render_tournament, visual_director
         plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); eye = visual_director.judge(video, render_tournament.words_in(plan), "stream", title=meta["title"])
@@ -119,12 +115,12 @@ def features(video, meta, plan):
 
 def deliver(video, meta, about=None):
     """The clip in Instagram's shape goes to clips/ and to Telegram with its button. It is not in the queue yet."""
-    import cover_maker, instagram_publisher as insta, mixer
-    meta = {**meta, "caption": mixer.with_credit(meta["caption"], video)}   # the song's credit goes with it
+    import cover_maker, hook_lab, instagram_publisher as insta, mixer
+    meta = hook_lab.add(video, meta); rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *rest]), video)}   # the song's credit goes with it
     with tempfile.TemporaryDirectory() as d:
         cover = cover_maker.lock(video); vid = meta["id"]; r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d))
-    r2.put_json(f"clips/{vid}.json", {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
-    handle = insta.channels()[meta["channel"]]["handle"]; credit = f"\n\nfootage: {meta['credit']}" if meta.get("credit") else ""
+    r2.put_json(f"clips/{vid}.json", {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    notify.CARDS[vid] = hook_lab.card(meta); handle = insta.channels()[meta["channel"]]["handle"]; credit = f"\n\nfootage: {meta['credit']}" if meta.get("credit") else ""
     return notify.ready() and notify.video(video, f"{handle}\n{meta['title']}\nFOR REVIEW, not posted{credit}" + (f"\n{mixer.credit_of(video)}" if mixer.credit_of(video) else ""), approve=f"drip:{vid}", skip=vid)
 
 def render(key):
@@ -135,7 +131,7 @@ def render(key):
         video = ROOT / f"output/vault/{meta['id']}.mp4"; import reference_learner; reference_learner.sync()      # the owner's 10/10 clips, for the last look
         with outcome.listen(): why = problems(plan, video, meta)
         if not why:
-            sent = deliver(video, meta, features(video, meta, json.loads(plan.read_text(encoding="utf-8")))); r2.delete(key); print("made, and " + ("sent to Telegram" if sent else "NOT sent to Telegram")); return 0 if sent else 1
+            used = json.loads(plan.read_text(encoding="utf-8")); sent = deliver(video, {**meta, "source_title": used.get("source_title", "")}, features(video, meta, used)); r2.delete(key); print("made, and " + ("sent to Telegram" if sent else "NOT sent to Telegram")); return 0 if sent else 1
         r2.delete(key)                                                     # it would fail in the same way tomorrow
     except (subprocess.CalledProcessError, ValueError, KeyError, OSError, tarfile.TarError) as x: why = [f"could not be made ({type(x).__name__})"]
     finally: tar.unlink(missing_ok=True)
