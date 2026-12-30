@@ -5,9 +5,12 @@ compatibility_date = "2026-12-01"
 workers_dev = true
 preview_urls = false
 
-# Every 5 minutes: start the clip of a slot that is due, or finish one that Instagram is still processing.
+# Cron cadence. Each tick starts the clip of a slot that is due, or finishes one Instagram is still processing.
+# Note: a Reel posts across two ticks (start container -> wait for FINISHED -> publish), so the actual post can
+# land up to one cadence after its slot. "*/30" (your spec) can post up to ~30 min after a slot; "*/5" posts within
+# ~5 min, i.e. closest to the exact WAT slot. Change this line if you want tighter timing.
 [triggers]
-crons = ["*/5 * * * *"]
+crons = ["*/30 * * * *"]
 
 [[r2_buckets]]
 binding = "VAULT"
@@ -16,8 +19,9 @@ bucket_name = "clipchannel-vault"
 [vars]
 # Nothing is posted until this says "on".
 PUBLISH = "off"
-# Five slots a day, West Africa Time (UTC+1). In an account's first week only the 2nd and the 4th are used.
-SLOTS = "08:00,12:00,15:00,18:00,21:00"
+# Five slots a day, West Africa Time (UTC+1): 9:00 AM, 12:30 PM, 4:00 PM, 7:30 PM, 10:00 PM.
+# In an account's first week only the 2nd and the 4th are used (12:30 and 19:30 WAT).
+SLOTS = "09:00,12:30,16:00,19:30,22:00"
 UTC_OFFSET = "1"
 WARM_DAYS = "7"
 # This Worker's own address, printed by the first "wrangler deploy", without a / at the end. Instagram collects the video there.
