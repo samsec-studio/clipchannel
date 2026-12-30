@@ -65,7 +65,17 @@ def pick(keep):
         h.setdefault("used", []).append({**r["moment"], "made": f"auto_{time.strftime('%Y%m%d_%H%M')}_{r['niche']}"}); yts.save(h)
         if notify.ready(): print("  sent to Telegram" if notify.video(f, f"{r['title']}\nscore {r['score']}") else "  not sent")
         vault_scheduler.add(f, False, r["niche"], r["title"], r["description"], r["tags"]); h = yts.history()
+    if os.environ.get("UPLOAD") == "true": reel(next((r for r in rows[:keep] if r["passed"]), None), win)
     vault_scheduler.run(upload=os.environ.get("UPLOAD") == "true")
+
+def reel(best, folder):
+    """The best winner of the run also goes to the channel's Instagram. It is public at once, so one a run, not all."""
+    if not best: return
+    import instagram_publisher as insta
+    channel = insta.channel_for(best["niche"])
+    if not insta.account(channel): print("No Instagram login for this channel, so nothing went there."); return
+    try: got = insta.post_once(folder / f"{best['name']}.mp4", f"{best['title']}\n\n{best['description']}", channel, f"{best['moment']['video']}_{int(best['moment']['start'])}", yts); print("Posted on Instagram." if got == "posted" else "Already on Instagram.")
+    except (RuntimeError, OSError, subprocess.CalledProcessError) as x: print(f"Instagram: not posted ({x if isinstance(x, RuntimeError) else type(x).__name__})")
 
 def couples(keep):
     """The couples channel: popular Reddit posts made into memes and sent to Telegram with the creator's name and link.

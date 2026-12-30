@@ -1,12 +1,12 @@
 """Approve from your phone. A held clip waits, encrypted, in the repository's cloud-drop release; notify.hold() puts it there.
 This reads the taps on its Telegram button (telegram_approvals.yml, every 15 minutes), schedules the tapped clip on YouTube and removes it.
-Only YouTube: TikTok and Instagram are posted by hand. Nothing is uploaded unless the repository variable UPLOAD is true.
+It also posts on Instagram when that login is set up; TikTok is posted by hand. Nothing is uploaded unless the repository variable UPLOAD is true.
 Build logs are public: nothing here prints a title, a link or a name."""
 import json, os, re, subprocess, sys, tarfile, tempfile, urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-import notify, youtube_scheduler as yts
+import instagram_publisher as insta, notify, youtube_scheduler as yts
 KEEP_DAYS = 14                                             # a clip nobody approved is removed after this
 
 def api(method, **body):
@@ -32,14 +32,18 @@ def approve(vid, message):
     def say(text): api("sendMessage", chat_id=chat, text=text, reply_to_message_id=message["message_id"])
     if os.environ.get("UPLOAD") != "true": say("Got your approval, but uploading is switched off. Set the repository variable UPLOAD to true, then tap again."); return "uploading is off"
     if not yts.TOKEN.exists(): say("No YouTube login for @nearr.couples yet (secrets YT_CLIENT_SECRETS and YT_TOKEN_NEARR). Add them, then tap again."); return "no login"
-    if not any(v.get("file") == vid for v in yts.history()["videos"]):                        # never the same clip twice
+    done = any(v.get("file") == vid for v in yts.history()["videos"]); ig = bool(insta.account("channel_nearr"))           # never the same clip twice
+    if not done or (ig and not any(p["file"] == vid for p in yts.history().get("instagram", []))):
         with tempfile.TemporaryDirectory() as d:
             try:
                 video, meta = fetch(vid, Path(d))
-                yts.upload(video, meta["title"], meta["description"], ["couples", "shorts"], at="next", niche="couples_meme", extra={"file": vid})
+                if not done: yts.upload(video, meta["title"], meta["description"], ["couples", "shorts"], at="next", niche="couples_meme", extra={"file": vid}); done = True
+                if ig: insta.post_once(video, f"{meta['title']}\n\n{meta['description']}", "channel_nearr", vid, yts)
             except (subprocess.CalledProcessError, RuntimeError, OSError, KeyError, AttributeError, ValueError, tarfile.TarError) as x:
-                say("This one could not be queued" + (f": {str(x)[:200]}" if isinstance(x, RuntimeError) else " (it may have expired)") + "."); return f"failed ({type(x).__name__})"
-    api("editMessageCaption", chat_id=chat, message_id=message["message_id"], caption=("✅ Approved & Queued for Publishing\nYouTube only: post TikTok and Instagram by hand.\n\n" + message.get("caption", ""))[:1024])
+                why = f": {str(x)[:200]}" if isinstance(x, RuntimeError) else " (it may have expired)"
+                say(("YouTube is queued, but Instagram did not post" + why + ". Tap again to retry Instagram.") if done else ("This one could not be queued" + why + ".")); return f"failed ({type(x).__name__})"
+    where = "YouTube queued, Instagram posted: post TikTok by hand." if ig else "YouTube only: post TikTok and Instagram by hand."
+    api("editMessageCaption", chat_id=chat, message_id=message["message_id"], caption=(f"✅ Approved & Queued for Publishing\n{where}\n\n" + message.get("caption", ""))[:1024])
     remove(f"pending_{vid}.enc"); return "queued"
 
 def prune():

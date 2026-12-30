@@ -1,5 +1,6 @@
 """Uploads finished Shorts to YouTube and posts one comment after each goes public. Uses only the official YouTube API, no extra packages.
    python youtube_scheduler.py login                       once, on your own PC: opens the browser and saves credentials/token.json
+   python youtube_scheduler.py login --channel doomroast   one login per channel: credentials/token_doomroast.json (also lumacue, nearr)
    python youtube_scheduler.py check                       is the login still good? (never opens a browser)
    python youtube_scheduler.py upload output/x.mp4 --title "..." [--description ".."] [--tags a,b] [--at next|2026-12-30T17:00] [--niche football] [--comment ["your own text"]]
    python youtube_scheduler.py comments                    post the waiting comments for videos that are public now
@@ -30,12 +31,15 @@ def call(url, data=None, headers=None, method=None, timeout=60, tries=4):
 
 def history(): return json.loads(HISTORY.read_text(encoding="utf-8")) if HISTORY.exists() else {"videos": []}
 def save(h): HISTORY.parent.mkdir(exist_ok=True); t = HISTORY.with_suffix(".tmp"); t.write_text(json.dumps(h, ensure_ascii=False, indent=1), encoding="utf-8"); t.replace(HISTORY)
+def use(channel):
+    """Work with one channel's own login file."""
+    global TOKEN; TOKEN = ROOT / f"credentials/token_{channel}.json"
 def client(): c = json.loads(CLIENT.read_text(encoding="utf-8")); return c.get("installed") or c.get("web") or c
 
 def store(t): TOKEN.parent.mkdir(exist_ok=True); TOKEN.write_text(json.dumps(t, indent=1), encoding="utf-8"); (os.chmod(TOKEN, 0o600) if os.name != "nt" else None)
 def access():
     """A working access key. Refreshes and saves token.json by itself; never opens a browser."""
-    if not TOKEN.exists(): raise RuntimeError("No credentials/token.json. Run 'python youtube_scheduler.py login' once on your own PC.")
+    if not TOKEN.exists(): raise RuntimeError(f"No credentials/{TOKEN.name}. Run 'python youtube_scheduler.py login' once on your own PC.")
     t = json.loads(TOKEN.read_text(encoding="utf-8")); exp = t.get("expiry")
     if t.get("token") and exp and datetime.fromisoformat(exp.replace("Z", "+00:00")).astimezone(timezone.utc) > datetime.now(timezone.utc) + timedelta(minutes=5): return t["token"]
     c = {**(client() if CLIENT.exists() else {}), **{k: t[k] for k in ("client_id", "client_secret") if t.get(k)}}
@@ -64,7 +68,10 @@ def login():
     if "code" not in got: sys.exit("Login was not finished" + (f": {got['error']}" if "error" in got else "."))
     _, _, r = call("https://oauth2.googleapis.com/token", urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"], "code": got["code"], "code_verifier": verify, "redirect_uri": back, "grant_type": "authorization_code"}).encode())
     if "refresh_token" not in r: sys.exit("Google did not give a lasting login. Try again.")
-    store({"token": r["access_token"], "refresh_token": r["refresh_token"], "token_uri": "https://oauth2.googleapis.com/token", "client_id": c["client_id"], "client_secret": c["client_secret"], "scopes": SCOPES, "expiry": (datetime.now(timezone.utc) + timedelta(seconds=r.get("expires_in", 3600))).strftime("%Y-%m-%dT%H:%M:%SZ")}); print("Saved credentials/token.json. Keep it secret: it can post to your channel.")
+    store({"token": r["access_token"], "refresh_token": r["refresh_token"], "token_uri": "https://oauth2.googleapis.com/token", "client_id": c["client_id"], "client_secret": c["client_secret"], "scopes": SCOPES, "expiry": (datetime.now(timezone.utc) + timedelta(seconds=r.get("expires_in", 3600))).strftime("%Y-%m-%dT%H:%M:%SZ")}); print(f"Saved credentials/{TOKEN.name}. Keep it secret: it can post to your channel.")
+    try:                                                              # picking the wrong channel on Google's page is easy
+        _, _, me = call(API + "/youtube/v3/channels?part=snippet&mine=true", headers=auth()); n = me["items"][0]["snippet"]; print(f"This login posts to: {n['title']} {n.get('customUrl', '')}  <- if that is the wrong channel, run the login again")
+    except (RuntimeError, KeyError, IndexError): print("The channel's name could not be read: check that this Google account has a YouTube channel.")
 
 def uk(d):
     """UK clock for a UTC time: summer time runs from the last Sunday of March to the last Sunday of October, 01:00 UTC."""
@@ -107,16 +114,17 @@ def comments():
         x = live.get(v["youtube_id"])
         if not x: v["comment_state"] = "video removed"; continue
         if x["status"]["privacyStatus"] != "public":
-            if v.get("publish_at") and datetime.fromisoformat(v["publish_at"].replace("Z", "+00:00")) < now - timedelta(hours=6): print(f"NOTE: {shown(v)} should be public by now but YouTube still keeps it private. New Google apps need YouTube's approval first: see GITHUB_CLOUD_SETUP.md.")
+            if v.get("publish_at") and datetime.fromisoformat(v["publish_at"].replace("Z", "+00:00")) < now - timedelta(hours=6): print(f"NOTE: {shown(v)} should be public by now but YouTube still keeps it private. Look at it in YouTube Studio: it may have been blocked, or your account's upload default is private.")
             continue
         try: call(API + "/youtube/v3/commentThreads?part=snippet", json.dumps({"snippet": {"videoId": v["youtube_id"], "topLevelComment": {"snippet": {"textOriginal": v["comment"]}}}}).encode(), {**a, "Content-Type": "application/json"}, tries=1); v["comment_state"] = "posted"; done += 1; print(f"Comment posted on {shown(v)}. YouTube has no way for programs to pin it: pin it by hand in the app.")
         except RuntimeError as e: v["comment_tries"] = v.get("comment_tries", 0) + 1; print(f"Comment on {shown(v)} failed: {e}"); v["comment_state"] = "failed" if v["comment_tries"] >= 3 else "waiting"
     save(h); return done
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True); ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = ap.add_subparsers(dest="do", required=True); s.add_parser("login"); s.add_parser("check"); s.add_parser("comments"); u = s.add_parser("upload")
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True); ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); s = ap.add_subparsers(dest="do", required=True); li, ck = s.add_parser("login"), s.add_parser("check"); [q.add_argument("--channel", choices=["doomroast", "lumacue", "nearr"]) for q in (li, ck)]; s.add_parser("comments"); u = s.add_parser("upload")
     u.add_argument("file"); u.add_argument("--title", required=True); u.add_argument("--description", default=""); u.add_argument("--tags", default=""); u.add_argument("--at"); u.add_argument("--niche", default="mixed", choices=["football", "streamers", "mixed", "streamer_hype", "football_aura", "cinematic_drama", "wasted_meme", "couples_meme"]); u.add_argument("--comment", nargs="?", const=True)
     a = ap.parse_args()
+    if getattr(a, "channel", None): use(a.channel)
     try:
         if a.do == "login": login()
         elif a.do == "check": access(); print("The YouTube login works.")

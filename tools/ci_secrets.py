@@ -22,7 +22,7 @@ def is_json(v):
     try: return isinstance(json.loads(v), dict)
     except ValueError: return False
 
-for name, file, ok in (("YT_CLIENT_SECRETS", "client_secrets.json", is_json), ("YT_TOKEN_JSON", "token.json", is_json), ("YT_COOKIES_TXT", "cookies.txt", lambda v: ".youtube.com\t" in v),
+for name, file, ok in (("YT_CLIENT_SECRETS", "client_secrets.json", is_json), ("YT_TOKEN_JSON", "token.json", is_json), ("IG_ACCOUNTS_JSON", "instagram.json", is_json), ("YT_COOKIES_TXT", "cookies.txt", lambda v: ".youtube.com\t" in v),
                        ("IG_COOKIES_TXT", "ig_cookies.txt", lambda v: ".instagram.com\t" in v), ("REDDIT_COOKIES_TXT", "reddit_cookies.txt", lambda v: ".reddit.com\t" in v)):
     v = os.environ.get(name, "").strip().lstrip("\ufeff")
     if not v: print(f"{name}: not set"); continue

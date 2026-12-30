@@ -4,15 +4,22 @@ There are two free ways. Read "Before you start" first, it can save your account
 
 ## Before you start
 1. **GitHub's rules.** Free GitHub machines may only be used for building, testing and publishing the software project in the repository ([GitHub's terms](https://docs.github.com/en/site-policy/github-terms/github-terms-for-additional-products-and-features)). A daily video maker may break that rule, and GitHub can switch off Actions or the repository. The safe free way is **your own PC**: see the last part.
-2. **YouTube keeps uploads from new apps private.** Videos uploaded by a new Google project stay private until YouTube has checked the project ([YouTube's page](https://developers.google.com/youtube/v3/docs/videos/insert), form: [audit request](https://support.google.com/youtube/contact/yt_api_form)). Until then, make the videos here and post them by hand.
+2. **Check the first upload of each channel.** Since 2 November 2026 YouTube no longer locks uploads from unchecked apps to private ([revision history](https://developers.google.com/youtube/v3/revision_history)). One project allows 100 uploads a day.
 3. **Speed's videos belong to him.** Clips can be claimed or taken down, and three copyright strikes close a channel. Automatic posting means nobody looks first. Watch the first weeks yourself.
 
 ## Part 1: Google login (once, on your PC)
 1. Open https://console.cloud.google.com, make a project, and switch on **YouTube Data API v3**.
 2. **OAuth consent screen**: External. Add your own Google address. Then press **Publish app** so it says "In production". If it stays in "Testing", the login stops working after 7 days.
 3. **Credentials > Create credentials > OAuth client ID > Desktop app**. Download the file and save it as `credentials/client_secrets.json`.
-4. Run `.venv\Scripts\python youtube_scheduler.py login`. Your browser opens; choose the clip channel's account. Google may warn that the app is not verified: it is your own app.
-5. Run `.venv\Scripts\python youtube_scheduler.py check`. It should say "The YouTube login works."
+4. Make the three YouTube channels first (youtube.com > your picture > Settings > **Create a new channel**), one each for Doomroast, Lumacue and NEARR.
+5. Log in once per channel, picking that channel on Google's page. It prints the channel it connected:
+
+        .venv\Scripts\python youtube_scheduler.py login --channel doomroast
+        .venv\Scripts\python youtube_scheduler.py login --channel lumacue
+        .venv\Scripts\python youtube_scheduler.py login --channel nearr
+
+   Google may warn that the app is not verified: it is your own app. Each login is saved as `credentials/token_<channel>.json`.
+6. Put each file into its GitHub secret: `YT_TOKEN_DOOMROAST`, `YT_TOKEN_LUMACUE`, `YT_TOKEN_NEARR`; and `credentials/client_secrets.json` into `YT_CLIENT_SECRETS`.
 
 ## Part 2: cookies (only for GitHub)
 YouTube often blocks rented machines with "Sign in to confirm you're not a bot". Cookies from a signed-in browser can help, but not always.
@@ -70,7 +77,23 @@ The **Trend Sniper** runs hourly but does nothing until you add the repository v
 GitHub's terms do not allow using Actions for work that is not about the repository's software, and a video farm can get an account suspended. YouTube and Reddit also often refuse GitHub's computers.
 
 ## Approve from your phone (couples clips)
-Each couples clip made in the cloud arrives in Telegram with an **Approve & Auto-Post** button. Ask the creator first, then tap it. Within about 15 minutes (GitHub is often later) the clip is scheduled on the @nearr.couples YouTube channel. TikTok and Instagram are posted by hand.
+Each couples clip made in the cloud arrives in Telegram with an **Approve & Auto-Post** button. Ask the creator first, then tap it. Within about 15 minutes (GitHub is often later) the clip is scheduled on the @nearr.couples YouTube channel and, if Part 4 is done, posted on its Instagram. TikTok is posted by hand.
 
 Needed: the secrets `ARTIFACT_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `YT_CLIENT_SECRETS`, `YT_TOKEN_NEARR`, and the repository **variable** `UPLOAD` = `true`. Without `UPLOAD`, a tap only tells you it is switched off.
 
+## Part 4: Instagram (once)
+Posting uses Meta's official API. Uploading a file straight from the machine needs each Instagram account linked to a Facebook Page.
+1. Make a Facebook Page for each of the three accounts, and link it: Instagram app > Settings > Business tools and controls > Connect a Facebook Page.
+2. At https://developers.facebook.com make an app of type **Business** and add **Facebook Login for Business**. For your own accounts Standard Access is enough: no App Review.
+3. In **Tools > Graph API Explorer** pick your app, add the permissions `instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement` (and `business_management` if the Pages sit in a business portfolio), press **Generate Access Token** and tick all three Pages.
+4. Run `.venv\Scripts\python instagram_publisher.py connect` and paste the app ID, app secret and that token. It saves `credentials/instagram.json`; the Page logins in it do not run out unless you change your password or remove the app.
+5. Paste the whole file into the GitHub secret `IG_ACCOUNTS_JSON`.
+6. Post one test (`instagram_publisher.py post output\...mp4 --channel doomroast`) and check from another account that people can see it: Meta's pages do not say whether an app still in development mode posts publicly.
+
+A Reel is public the moment it is posted. Each tournament run posts its best clip only.
+
+## Switching hands-free on
+1. Run **Daily Shorts** by hand with **Upload** ticked once, and check YouTube and Instagram.
+2. Set the repository variable `UPLOAD` = `true`, and remove the `#` marks under `schedule:` in `.github/workflows/daily_shorts.yml`. To stop: set `UPLOAD` to `false`.
+
+Automatic: Doomroast and Lumacue clips. On your tap: couples (ask the creator first). By hand: K-drama edits, and everything on TikTok, whose rules do not accept a tool for posting to your own accounts ([guidelines](https://developers.tiktok.com/docs/en/content-sharing-guidelines)) and keep unaudited apps' posts private.
