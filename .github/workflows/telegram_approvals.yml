@@ -15,7 +15,7 @@ env:
 jobs:
   poll:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30            # Instagram can take minutes to process each video
     steps:
       - uses: actions/checkout@v4
         with:

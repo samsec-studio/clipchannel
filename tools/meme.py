@@ -10,7 +10,7 @@ import json, re, subprocess, sys, time
 from pathlib import Path
 import numpy as np
 import cv2
-import caps, look, mixer, story_gate
+import caps, look, mixer, speech, story_gate
 from global_twin import phrases, split
 import branding, cover_maker, sponsor
 from common import FONT, FONTS, ROOT, WINDOWS, encoder
@@ -70,7 +70,9 @@ def trim(segs, off, words, src, punch):
     F = np.frombuffer(b[:len(b) // 2304 * 2304], np.uint8).reshape(-1, 36, 64).astype(np.int16); cut = [i for i in range(1, len(F)) if np.abs(F[i] - F[i - 1]).mean() > 30]
     if cut: first["start"] = round(first["start"] + cut[-1] / 30 - .005, 3)      # do not open on the tail of the shot before
     if punch is not None and last["start"] <= punch < last["end"]:
-        o = off[-1]; end = max([punch] + [w["e"] + o for w in words[-1] if w["s"] + o - .05 <= punch <= w["e"] + o]) + .3; last["end"] = round(end, 3)
+        o = off[-1]; said = [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in words[-1]]
+        limit = o + float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src[-1])], capture_output=True, text=True, check=True).stdout) - .05
+        t = speech.end_after(said, punch + .05, 1.8, limit); last["end"] = round(speech.clear(said, min(limit, max(t, punch + 1.5))), 3)      # the reaction and the last word are heard out
     return segs
 
 def render(p, plan_name, transcript, t0=None, preview=False):
@@ -81,7 +83,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         if not p.get("source_title"): raise SystemExit(f'The header caption is not usable ({"; ".join(bad) or "it is empty"}). Rewrite "caption" in the plan.')
         new = caption_linter.best(p["source_title"], p.get("top_comments", []))[0]; print(f'caption rejected ({"; ".join(bad) or "empty"}), using: {new}'); p = {**p, "caption": new}
     out = Path(p.get("out", f"output/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True)
-    path = lambda q: q if Path(q).is_absolute() else ROOT / q; segs = p["segments"]; files = [(path(s.get("source") or p["source"]), s.get("offset", p.get("offset", 0) if not s.get("source") else 0)) for s in segs]
+    path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; segs = p["segments"]; files = [(path(s.get("source") or p["source"]), s.get("offset", p.get("offset", 0) if not s.get("source") else 0)) for s in segs]
     for f, _ in files:
         if not (ROOT / f"work/{f.stem}.json").exists(): subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
     W_ = {f: transcript(f) for f, _ in files}

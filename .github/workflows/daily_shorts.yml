@@ -1,6 +1,7 @@
 name: Daily Shorts
 on:
-  # The timer is switched off while the editor is being trained. To switch daily posting on, remove the # marks:
+  # The timer is switched off until the accounts are linked. To switch daily posting on, remove the # marks.
+  # Warm-up: two runs a day x 1 video = 2 a day per account. After 4 days set the repository variable KEEP = 2 for 4 a day.
   # schedule:
   #   - cron: "17 7 * * *"
   #   - cron: "17 16 * * *"
@@ -8,6 +9,15 @@ on:
     inputs:
       upload:
         description: Upload the winners to YouTube (off = only send them to Telegram)
+        type: boolean
+        default: false
+      keep:
+        description: Videos per channel in this run
+        type: choice
+        options: ["1", "2"]
+        default: "1"
+      drama:
+        description: Also make the K-drama edits (Telegram only)
         type: boolean
         default: false
 permissions:
@@ -130,9 +140,10 @@ jobs:
       - name: Choose and deliver the winners
         env:
           UPLOAD: ${{ (github.event_name == 'schedule' && vars.UPLOAD == 'true') || inputs.upload }}
+          KEEP: ${{ inputs.keep || vars.KEEP || '1' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python render_tournament.py pick --keep 2
+        run: python render_tournament.py pick --keep "$KEEP"
       - name: Queue a follow-up for any breakout
         run: python learn_winners.py --outliers-only || true
       - uses: actions/cache/save@v4
@@ -145,6 +156,7 @@ jobs:
         run: rm -rf credentials temp work output state locked
   drama:                            # K-drama velocity edits: sent to Telegram only, never uploaded and never left as an artifact
     name: kdrama_velocity channel_${{ matrix.channel }}
+    if: ${{ github.event_name == 'schedule' || inputs.drama }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -217,7 +229,8 @@ jobs:
           ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: python render_tournament.py couples --keep 2
+          KEEP: ${{ inputs.keep || vars.KEEP || '1' }}
+        run: python render_tournament.py couples --keep "$KEEP"
       - uses: actions/cache/save@v4
         if: always()
         with:

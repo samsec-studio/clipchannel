@@ -5,14 +5,23 @@
    python youtube_scheduler.py upload output/x.mp4 --title "..." [--description ".."] [--tags a,b] [--at next|2026-12-30T17:00] [--niche football] [--comment ["your own text"]]
    python youtube_scheduler.py comments                    post the waiting comments for videos that are public now
 Without --at the video stays private. A comment can only be posted on a public video, so it waits in state/history.json until then."""
-import argparse, http.server, json, os, secrets, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, http.server, json, os, secrets, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
-import promo
+import notify, promo
 CLIENT, TOKEN, HISTORY, CONFIG = ROOT / "credentials/client_secrets.json", ROOT / "credentials/token.json", ROOT / "state/history.json", ROOT / "config/auto.json"
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.force-ssl"]          # upload; read own videos and comment
 API = "https://www.googleapis.com"
+MAX_SECONDS = 60                        # nothing longer is posted
+
+def shorts_title(t):
+    """At most 100 characters, #Shorts included."""
+    t = " ".join(t.replace("<", "").replace(">", "").split())
+    return t[:100] if "#shorts" in t.lower() else f"{t[:92].rstrip()} #Shorts"
+
+def length(file):
+    return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(file)], capture_output=True, text=True, check=True).stdout)
 
 def call(url, data=None, headers=None, method=None, timeout=60, tries=4):
     for i in range(tries):
@@ -36,13 +45,18 @@ def use(channel):
     global TOKEN; TOKEN = ROOT / f"credentials/token_{channel}.json"
 def client(): c = json.loads(CLIENT.read_text(encoding="utf-8")); return c.get("installed") or c.get("web") or c
 
-def store(t): TOKEN.parent.mkdir(exist_ok=True); TOKEN.write_text(json.dumps(t, indent=1), encoding="utf-8"); (os.chmod(TOKEN, 0o600) if os.name != "nt" else None)
+def store(t):
+    """Written beside the old file, then swapped in, so a stopped run cannot leave half a login."""
+    TOKEN.parent.mkdir(exist_ok=True); new = TOKEN.with_suffix(".tmp.json"); new.write_text(json.dumps(t, indent=1), encoding="utf-8")
+    if os.name != "nt": os.chmod(new, 0o600)
+    new.replace(TOKEN)
 def access():
     """A working access key. Refreshes and saves token.json by itself; never opens a browser."""
     if not TOKEN.exists(): raise RuntimeError(f"No credentials/{TOKEN.name}. Run 'python youtube_scheduler.py login' once on your own PC.")
     t = json.loads(TOKEN.read_text(encoding="utf-8")); exp = t.get("expiry")
     if t.get("token") and exp and datetime.fromisoformat(exp.replace("Z", "+00:00")).astimezone(timezone.utc) > datetime.now(timezone.utc) + timedelta(minutes=5): return t["token"]
     c = {**(client() if CLIENT.exists() else {}), **{k: t[k] for k in ("client_id", "client_secret") if t.get(k)}}
+    if not (t.get("refresh_token") and c.get("client_id") and c.get("client_secret")): raise RuntimeError(f"{TOKEN.name} is not a complete login. Run 'python youtube_scheduler.py login' again and update the secret.")
     try: _, _, r = call(t.get("token_uri") or "https://oauth2.googleapis.com/token", urllib.parse.urlencode({"client_id": c["client_id"], "client_secret": c["client_secret"], "refresh_token": t["refresh_token"], "grant_type": "refresh_token"}).encode())
     except RuntimeError as x:
         if "invalid_grant" in str(x): raise RuntimeError("The YouTube login has expired or was removed. Run 'python youtube_scheduler.py login' on your PC and update the YT_TOKEN_JSON secret. If this happens every 7 days, your Google app is still in 'Testing': see GITHUB_CLOUD_SETUP.md.") from None
@@ -87,10 +101,12 @@ def next_slot(h, now=None):
 
 def upload(file, title, description="", tags=(), at=None, niche="mixed", comment=None, extra=None, privacy="private"):
     """at: None = private, 'next' = next free time, or a UK time. comment: True = from promo_comments.json, or your own text. Returns the history entry."""
-    file = Path(file); h = history(); size = file.stat().st_size; when = next_slot(h) if at == "next" else None
+    file = Path(file); h = history(); size = file.stat().st_size
+    if length(file) > MAX_SECONDS + .5: raise RuntimeError(f"the video is longer than {MAX_SECONDS} seconds, so it was not uploaded")
+    when = next_slot(h) if at == "next" else None
     if at and not when: d = datetime.fromisoformat(at); d = d.astimezone(timezone.utc) if d.tzinfo else (lambda q: q - (uk(q) - q))(d.replace(tzinfo=timezone.utc)); when = d.strftime("%Y-%m-%dT%H:%M:%SZ")
-    clean = lambda s: s.replace("<", "").replace(">", ""); text = promo.comment(niche, len(h["videos"]), comment if isinstance(comment, str) else None) if comment else None
-    body = {"snippet": {"title": clean(title)[:100], "description": clean(description)[:4900], "tags": list(tags)[:30], "categoryId": "17" if niche.startswith("football") else "24"}, "status": {"privacyStatus": "private" if when else privacy, "selfDeclaredMadeForKids": False, **({"publishAt": when} if when else {})}}
+    clean = lambda s: s.replace("<", "").replace(">", ""); own = comment if isinstance(comment, str) else None; text = promo.comment(niche, len(h["videos"]), own) if own or comment and notify.setting("PROMO_CTA_ENABLED").lower() == "true" else None      # no app offer while training
+    body = {"snippet": {"title": shorts_title(title), "description": clean(description)[:4900], "tags": list(tags)[:30], "categoryId": "17" if niche.startswith("football") else "24"}, "status": {"privacyStatus": "private" if when else privacy, "selfDeclaredMadeForKids": False, **({"publishAt": when} if when else {})}}
     _, hd, _ = call(API + "/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", json.dumps(body).encode(), {**auth(), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/mp4"}); link = {k.lower(): v for k, v in hd.items()}["location"]; step = 8 * 1024 * 1024; pos = 0; r = {}; stuck = 0
     with open(file, "rb") as f:
         while not r.get("id"):

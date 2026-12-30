@@ -5,11 +5,11 @@
 Urgent ones take the next peak hour (14:00, 18:00, 21:00 WAT). The others follow, 15-25 minutes before or after the hour.
 Only YouTube is uploaded; for TikTok and Instagram the times are a plan to post by hand. A varied time does not hide that a program
 uploaded: the platform sees that either way."""
-import argparse, json, random, sys, time
+import argparse, json, random, subprocess, sys, time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-import youtube_scheduler as yts
+import notify, youtube_scheduler as yts
 WAT = timezone(timedelta(hours=1))
 
 def peaks():
@@ -42,17 +42,20 @@ def add(file, urgent=False, niche="mixed", title=None, description="", tags=()):
 
 def run(upload=False):
     h = yts.history(); Q = h.get("vault", []); waiting = [q for q in Q if not q.get("youtube_id") and Path(q["file"]).exists()]
-    plan = schedule(waiting, [q["slot"] for q in Q if q.get("youtube_id") and q.get("slot")])
+    plan = schedule(waiting, [q["slot"] for q in Q if q.get("youtube_id") and q.get("slot")]); failed = 0
     for it, slot, at in plan:
         print(f"{at.strftime('%a %d %b %H:%M')} WAT  {'URGENT  ' if it['urgent'] else ''}{Path(it['file']).name}")
         if not upload: continue
         if not yts.TOKEN.exists(): print("No YouTube login, so nothing was uploaded."); upload = False; continue
-        v = yts.upload(it["file"], it["title"], it["description"], it["tags"], at.astimezone(timezone.utc).isoformat(), it["niche"], True, {"file": Path(it["file"]).stem})
+        try: v = yts.upload(it["file"], it["title"], it["description"], it["tags"], at.astimezone(timezone.utc).isoformat(), it["niche"], True, {"file": Path(it["file"]).stem})
+        except (RuntimeError, OSError, KeyError, ValueError, subprocess.CalledProcessError) as x:
+            why = str(x) if isinstance(x, RuntimeError) else type(x).__name__; failed += 1; print(f"YouTube upload failed: {why}"); notify.message(f"YouTube upload failed ({it['niche']}): {why[:300]}\nThe clip is in this chat: post it by hand."); continue
         h = yts.history()                                                  # upload() has just written it
         for q in h.get("vault", []):
             if q["file"] == it["file"]: q.update(youtube_id=v["youtube_id"], slot=slot.isoformat(), at=at.isoformat())
         yts.save(h)
     if not plan: print("Nothing is waiting.")
+    if failed: raise RuntimeError(f"{failed} upload(s) failed")
     return plan
 
 if __name__ == "__main__":

@@ -4,7 +4,7 @@
    python render_tournament.py all --niche streamers                  all six one after another on this PC (slow)
    python render_tournament.py couples --keep 2                       couples memes from Reddit, to Telegram only, with the creator's name and link
 The score is about picture and sound: the quality check, sharpness, movement, cuts on the beat, loudness. It cannot tell which moment is funnier."""
-import argparse, json, os, shutil, subprocess, sys, time
+import argparse, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import notify, outlier_multiplier, vault_scheduler, youtube_scheduler as yts
@@ -34,7 +34,7 @@ def render(niche, slot):
         if follow and follow["niche"] == niche and follow.get("who"): S = [s for s in S if s["who"] == follow["who"]] or S
         ms = director.moments(S[:cfg["streams_to_check"] * 2], niche, h.get("used", []), set(follow["words"] if follow else ()), COUNT)      # every slot sees the same list
         if slot >= len(ms): print(f"{name}: SKIPPED, only {len(ms)} moments today"); return
-        m = ms[slot]; extra = 6 if branding.channel_of({"niche": niche}) == "channel_doomroast" else 0      # room for the longer ending
+        m = ms[slot]; extra = 8                                    # room to let the last line finish
         files = slices.fetch_all([(m["url"], m["start"], m["end"] + extra)], vod_miner.yt); out = DIR / f"{name}.mp4"
         r = director.plan([m], files, niche, str(out), promo.badge(niche), 1)
     except (SystemExit, RuntimeError, OSError, subprocess.CalledProcessError) as x: print(f"{name}: SKIPPED, the stream was not available ({type(x).__name__})"); return
@@ -46,9 +46,20 @@ def render(niche, slot):
     import vision_critic
     seen = vision_critic.gate(p, out); report = qa_check.check(out, quiet=True); side = ROOT / f"work/{out.stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
     moved, sync = motion(out), beat_sync(q.get("cuts"), q.get("beats"))
-    out.with_suffix(".json").write_text(json.dumps({"name": name, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": report["passed"] and seen["passed"], "beat_sync": sync, "motion": round(moved, 2),
+    import visual_director                                             # the finished clip, as a viewer gets it
+    eye = visual_director.judge(out, words_in(plan), "stream", title=meta["title"])
+    if eye: print(f"{name}: seen {eye['score']}/100" + (f" ({eye['why']})" if eye["why"] else ""))
+    out.with_suffix(".json").write_text(json.dumps({"name": name, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and (not eye or eye["passed"]), "beat_sync": sync, "motion": round(moved, 2),
         "moment": {"video": m["video"], "start": m["start"], "end": m["end"]}, "who": director.names(used), "title": meta["title"], "description": meta["description"], "tags": meta["tags"]}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{name}: rendered and measured")
+
+def words_in(plan):
+    """What is said in the parts a plan uses, for the vision judge."""
+    out = []
+    for s in plan["segments"]:
+        f = ROOT / f"work/{Path(s.get('source') or plan.get('source', '')).stem}.json"; off = s.get("offset", 0)
+        if f.exists(): out += [w["w"] for g in json.loads(f.read_text(encoding="utf-8"))["segments"] for w in g["words"] if s["start"] - off <= w["s"] <= s["end"] - off + 3]
+    return " ".join(out)
 
 def rank(rows):
     """Passing the quality check comes first, then the score."""
@@ -59,23 +70,29 @@ def pick(keep):
     if not rows: print("SKIPPED: no candidates to choose from today."); return
     for i, r in enumerate(rows): print(f"{i + 1}. {r['name']}: score {r['score']}" + ("" if r["passed"] else " (failed the check)") + ("  <- winner" if i < keep and r["passed"] else ""))
     h = yts.history(); win = ROOT / "output/winners"; win.mkdir(parents=True, exist_ok=True)
-    for r in [r for r in rows[:keep] if r["passed"]]:
-        f = win / f"{r['name']}.mp4"; shutil.copyfile(DIR / f"{r['name']}.mp4", f)
-        (win / f"{r['name']}.txt").write_text(f"{r['title']}\n\n{r['description']}\n\nTags: {', '.join(r['tags'])}\n", encoding="utf-8")
+    won = [r for r in rows[:keep] if r["passed"]]
+    if not won and notify.ready(): notify.message(f"No {rows[0]['niche']} clip met the bar in this run, so nothing was posted.")
+    for r in won:
+        f = win / winner_name(r); shutil.copyfile(DIR / f"{r['name']}.mp4", f)
+        f.with_suffix(".txt").write_text(f"{r['title']}\n\n{r['description']}\n\nTags: {', '.join(r['tags'])}\n", encoding="utf-8")
         h.setdefault("used", []).append({**r["moment"], "made": f"auto_{time.strftime('%Y%m%d_%H%M')}_{r['niche']}"}); yts.save(h)
         if notify.ready(): print("  sent to Telegram" if notify.video(f, f"{r['title']}\nscore {r['score']}") else "  not sent")
         vault_scheduler.add(f, False, r["niche"], r["title"], r["description"], r["tags"]); h = yts.history()
-    if os.environ.get("UPLOAD") == "true": reel(next((r for r in rows[:keep] if r["passed"]), None), win)
+    if os.environ.get("UPLOAD") == "true" and won: reel(won[0], win / winner_name(won[0]))
     vault_scheduler.run(upload=os.environ.get("UPLOAD") == "true")
 
-def reel(best, folder):
+def winner_name(r):
+    """Different for every moment. streamers_0.mp4 came back every run, and the upload queue never sends the same name twice."""
+    return f"{r['niche']}_{hashlib.sha256(f'{r["moment"]["video"]}_{int(r["moment"]["start"])}'.encode()).hexdigest()[:10]}.mp4"
+
+def reel(best, video):
     """The best winner of the run also goes to the channel's Instagram. It is public at once, so one a run, not all."""
-    if not best: return
     import instagram_publisher as insta
     channel = insta.channel_for(best["niche"])
     if not insta.account(channel): print("No Instagram login for this channel, so nothing went there."); return
-    try: got = insta.post_once(folder / f"{best['name']}.mp4", f"{best['title']}\n\n{best['description']}", channel, f"{best['moment']['video']}_{int(best['moment']['start'])}", yts); print("Posted on Instagram." if got == "posted" else "Already on Instagram.")
-    except (RuntimeError, OSError, subprocess.CalledProcessError) as x: print(f"Instagram: not posted ({x if isinstance(x, RuntimeError) else type(x).__name__})")
+    try: got = insta.post_once(video, f"{best['title']}\n\n{best['description']}", channel, f"{best['moment']['video']}_{int(best['moment']['start'])}", yts); print("Posted on Instagram." if got == "posted" else "Already on Instagram.")
+    except (RuntimeError, OSError, KeyError, ValueError, subprocess.CalledProcessError) as x:
+        why = str(x) if isinstance(x, RuntimeError) else type(x).__name__; print(f"Instagram: not posted ({why})"); notify.message(f"Instagram did not post ({channel}): {why[:300]}")
 
 def couples(keep):
     """The couples channel: popular Reddit posts made into memes and sent to Telegram with the creator's name and link.

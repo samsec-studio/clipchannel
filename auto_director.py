@@ -1,6 +1,6 @@
 """Builds edit plans by itself, without asking anything: picks moments, finds setup, punchline and reaction, writes labels, title and tags.
 Used by auto_ranker.py. By hand:  python auto_director.py "https://www.youtube.com/watch?v=..." [--niche football]   (prints the moments it would pick, downloads captions only)"""
-import argparse, base64, json, os, re, subprocess, sys, time, urllib.error, urllib.request
+import argparse, base64, http.client, json, os, re, subprocess, sys, time, urllib.error, urllib.request
 from pathlib import Path
 import numpy as np
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools")); TEMP = ROOT / "temp"
@@ -57,7 +57,7 @@ def llm(prompt, image=None):
                 got = json.loads(re.sub(r"^```(?:json)?|```$", "", request(who, key, prompt, image, model).strip()).strip())
                 if isinstance(got, dict): return got
                 break
-            except (OSError, ValueError, KeyError, IndexError, TypeError) as x:
+            except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError) as x:
                 code = x.code if isinstance(x, urllib.error.HTTPError) else None
                 if code in (400, 403, 404) and i + 1 < len(models): continue        # this account cannot use that model
                 DOWN.add(who); print(f"{who.title()} is not available ({f'HTTP {code}' if code else type(x).__name__}), going on without it", flush=True); break
@@ -185,7 +185,7 @@ def action_plan(url, title, seconds=16.0, section=38.0):
     W = [w for q in json.loads((ROOT / f"work/{g.stem}.json").read_text(encoding="utf-8"))["segments"] for w in q["words"]]
     import visual_director
     seen = visual_director.judge(g, " ".join(w["w"] for w in W), "action", title=title, hits=[t for t, _ in H])
-    if seen and (not seen["passed"] or seen["burned_text"]): return None, "marks or subtitles on screen" if seen["burned_text"] else f"too little happens on screen ({seen['score']}/100)"
+    if seen and (not seen["passed"] or seen["burned_text"]): return None, "marks or subtitles on screen" if seen["burned_text"] else (seen["why"] or f"below the bar ({seen['score']}/100)")
     if seen:                                                              # the stretch is built round the frame where it lands
         s = round(min(max(0.0, seen["climax_sec"] - .65 * seconds), max(0.0, L - seconds)), 2); inside = [(t, v) for t, v in H if s <= t < s + seconds - .5] or [(seen["climax_sec"], 10.0)]
     said = " ".join(w["w"] for w in W if s <= w["s"] < s + seconds); hook = (seen and seen["line"]) or brain_hook(title, said)
@@ -349,7 +349,7 @@ def meme_plan(m, f, off, ws, out):
     if not s: return None
     import visual_director
     seen = visual_director.judge(f, text(s["words"]), "wasted_meme", start=s["parts"][0][0] - off, end=s["parts"][-1][1] - off)
-    if seen and not seen["passed"]: print(f"  passed over: too little happens on screen ({seen['score']}/100)"); return None
+    if seen and not seen["passed"]: print(f"  passed over: {seen['why'] or 'below the bar'} ({seen['score']}/100)"); return None
     pick, drafts = best_caption(f"{m.get('stream', '')} {text(s['words'])}", category="streamer_chaos")
     if seen and seen["line"]: pick, drafts = seen["line"], [{"text": seen["line"]}, *drafts]
     if seen and any(p[0] <= off + seen["climax_sec"] < p[1] for p in s["parts"]): s = {**s, "climax": round(off + seen["climax_sec"], 2)}

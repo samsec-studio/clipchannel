@@ -13,13 +13,14 @@ import hashlib, json, os, re, subprocess, sys, time
 from pathlib import Path
 import numpy as np
 import cv2
-import beat_map, branding, look, mixer
+import beat_map, branding, look, mixer, speech
 from common import FONTS, FONT, ROOT, encoder, ytdlp
 
 W, H, FPS = 1080, 1920, 30
 CI = bool(os.environ.get("GITHUB_ACTIONS"))                    # the logs of a public repository are public: no titles or links there
 GRADE = "eq=contrast=1.06:saturation=0.92:gamma=1.04,colorbalance=rs=-0.04:gs=0.01:bs=0.06:rh=0.05:gh=0.02:bh=-0.03"
 TITLE_Y, MARK_Y = .54, .78
+MOST_ZOOM = 1.12                                       # over the full-screen crop: heads and hands stay in (user, 2026-12-30)
 ENTRY, TAIL, FADE = .45, .9, .6                       # seconds: the fast start of a shot, the held end, the fade to black
 FLASH, BLUR, SLIDE = (.55, .32, .14), (91, 45, 17), (300, 130, 40)      # first three frames of a shot
 MANIFEST = ROOT / "assets/audio/audio_manifest.json"
@@ -132,7 +133,9 @@ def follow(src, start, dur):
         g = cv2.resize(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), (64, 36)).astype(np.int16)
         if prev is not None and np.abs(g - prev).mean() > 26: cuts.append(i)
         prev = g; found = det.detect(f)[1]; big = max(found, key=lambda q: q[2], default=None) if found is not None else None
-        xs.append(np.nan if big is None else (big[0] + big[2] / 2) / w)
+        if big is None: xs.append(np.nan); continue
+        near = [q for q in found if q[2] >= .6 * big[2]]; a, b = min(q[0] for q in near), max(q[0] + q[2] for q in near)      # two people who both fit: keep both
+        xs.append((a + b) / 2 / w if b - a <= .9 * min(w, h * W / H) else (big[0] + big[2] / 2) / w)
     out = np.full(max(1, len(xs)), .5); xs = np.array(xs, np.float64)
     for a, b in zip(cuts, cuts[1:] + [len(xs)]):                             # each camera shot on its own: no gliding across a cut
         part = xs[a:b]; ok = np.flatnonzero(~np.isnan(part))
@@ -172,7 +175,7 @@ def render(p, plan_name, t0=None, preview=False):
     cx = follow(src, s["start"], n1 / FPS); sw, sh, _ = probe(src); i = 0; peak = None
     for fr in decode(src, s["start"], n1 / FPS + .2, FPS, sw, sh, f"{GRADE},cas=0.6"):
         if i >= n1: break
-        c = float(np.interp(i * 10 / FPS, np.arange(len(cx)), cx)); img = halation(look.reframe(fr, c, 1.0 + .06 * i / n1))
+        c = float(np.interp(i * 10 / FPS, np.arange(len(cx)), cx)); img = halation(look.reframe(fr, c, min(MOST_ZOOM, 1.0 + .04 * i / n1)))
         over(img, title, min(1.0, i / (.45 * FPS))); write(img, i); i += 1; last = img
     if i == 0: raise SystemExit("The setup scene could not be read.")
     while i < n1: write(last.copy(), i); i += 1
@@ -187,7 +190,7 @@ def render(p, plan_name, t0=None, preview=False):
             pos = (.45 * tau + .5 * ease) * sfps; a = min(int(pos), len(F) - 1); b = min(a + 1, len(F) - 1); frac = pos - int(pos)
             smooth = np.abs(F[a][::16, ::16].astype(np.int16) - F[b][::16, ::16]).mean() < 6            # blend only when the two frames are nearly alike, so nothing ghosts
             src_img = cv2.addWeighted(F[a], 1 - frac, F[b], frac, 0) if smooth else F[a if frac < .5 else b]
-            img = halation(look.reframe(src_img, x0 + (x1 - x0) * min(1, tau / dur), 1.03 + .12 * (1 - ease) + .04 * tau / dur))
+            img = halation(look.reframe(src_img, x0 + (x1 - x0) * min(1, tau / dur), min(MOST_ZOOM, 1.0 + .08 * (1 - ease) + .02 * tau / dur)))
             if f < 3:                                                        # whip in from one side, then the flash
                 side = 1 if k % 2 == 0 else -1
                 img = cv2.warpAffine(img, np.float32([[1, 0, side * SLIDE[f]], [0, 1, 0]]), (W, H), borderMode=cv2.BORDER_REPLICATE)
@@ -205,7 +208,9 @@ def render(p, plan_name, t0=None, preview=False):
     d = int(round(act1 * mixer.SR)); dialogue = bool(s.get("dialogue", True)); gain = np.ones(N, np.float32); gain[:d] = mixer.db(-18 if dialogue else -7); r = int(.02 * mixer.SR); gain[d - r:d] = np.linspace(gain[0], 1, r)
     sound *= gain[:, None]
     if dialogue:
-        v = mixer.read(path(s["source"]), s["start"], act1)[:d]
+        said = ROOT / f"work/{path(s['source']).stem}.json"; until = s["start"] + act1
+        if said.exists(): until = speech.clear([w for g in json.loads(said.read_text(encoding="utf-8"))["segments"] for w in g["words"]], until)      # the song never cuts a word in half
+        v = mixer.read(path(s["source"]), s["start"], act1)[:int(max(0.0, until - s["start"]) * mixer.SR)]
         if len(v):
             v *= .5 / max(1e-4, np.percentile(np.abs(v), 99.5)); k = int(.03 * mixer.SR); v[:k] *= np.linspace(0, 1, k)[:len(v[:k]), None]; v[-k:] *= np.linspace(1, 0, k)[-len(v[-k:]):, None]; sound[:len(v)] += v
     f = int(FADE * mixer.SR); sound[-f:] *= np.linspace(1, 0, f, dtype=np.float32)[:, None]
@@ -368,7 +373,7 @@ def plan(url, cfg, channel, title=None):
     for f in files:                                                        # look at each section before anything is cut
         v = visual_director.judge(f, " ".join(w["w"] for w in words_of(f)), "kdrama", title=info.get("title", ""), hits=[t for t, _ in beat_map.hits(f)])
         if v and not CI: print(f"  seen: {v['score']}/100{', text or logo on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
-        if v and (v["burned_text"] or not v["passed"]): why.append("subtitles or a mark on screen" if v["burned_text"] else f"too little happens ({v['score']}/100)"); continue
+        if v and (v["burned_text"] or not v["passed"]): why.append("subtitles or a mark on screen" if v["burned_text"] else v["why"] or f"below the bar ({v['score']}/100)"); continue
         judged.append((f, v))
     if not judged: return None, "; ".join(why)
     judged.sort(key=lambda q: -(q[1]["score"] if q[1] else 0)); best_file, v = judged[0]

@@ -57,13 +57,17 @@ def make(a):
         raise RuntimeError("No new moments found in the newest streams.")
     for m in [] if os.environ.get("GITHUB_ACTIONS") else ms: print(f"  {m['score']:5.1f}  {m['who']} {radar.hms(m['start'])}  {m['text'][:110]}")
     if a.dry_run: return None
-    extra = 6 if branding.channel_of({"niche": niche}) == "channel_doomroast" else 0; files = slices.fetch_all([(m["url"], m["start"], m["end"] + extra) for m in ms], vod_miner.yt); name = f"auto_{datetime.now():%Y%m%d_%H%M}_{niche}"; out = f"output/{name}.mp4"; r = director.plan(ms, files, niche, out, promo.badge(niche), 1 if a.single else want)
+    extra = 8; files = slices.fetch_all([(m["url"], m["start"], m["end"] + extra) for m in ms], vod_miner.yt); name = f"auto_{datetime.now():%Y%m%d_%H%M}_{niche}"; out = f"output/{name}.mp4"; r = director.plan(ms, files, niche, out, promo.badge(niche), 1 if a.single else want)
     if not r: raise RuntimeError("No complete story in the downloaded parts.")
     plan, used_ms, meta = r; plan["fps"] = cfg.get("fps", 60); (ROOT / "plans").mkdir(exist_ok=True); p = ROOT / f"plans/{name}.json"; p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8"); (ROOT / "output").mkdir(exist_ok=True)
     subprocess.run([sys.executable, "tools/make_clip.py", str(p), *(["--mode", "ranking"] if "hook_title" in plan else []), *(["--preview"] if a.preview else [])], cwd=ROOT, check=True, stdout=subprocess.DEVNULL if os.environ.get("GITHUB_ACTIONS") else None)
     if a.ab and plan.get("viral_score", 100) >= ab_hook_engine.THRESHOLD:
         for q, _ in ab_hook_engine.variants(plan, name): subprocess.run([sys.executable, "tools/make_clip.py", str(q), *(["--preview"] if a.preview else [])], cwd=ROOT, check=True)
-    f = ROOT / out; critic = vision_critic.gate(p, f, ["--mode", "ranking"] if "hook_title" in plan else []); bad = check(f, name) + critic["problems"]; (ROOT / f"output/{name}.txt").write_text(f"{meta['title']}\n\n{meta['description']}\n\nTags: {', '.join(meta['tags'])}\n", encoding="utf-8")
+    f = ROOT / out; critic = vision_critic.gate(p, f, ["--mode", "ranking"] if "hook_title" in plan else []); bad = check(f, name) + critic["problems"]
+    if a.single:
+        import visual_director
+        eye = visual_director.judge(f, meta["title"], "stream", title=meta["title"])
+        if eye and not eye["passed"]: bad.append(f"the vision gate: {eye['score']}/100 {eye['why']}"); (ROOT / f"output/{name}.txt").write_text(f"{meta['title']}\n\n{meta['description']}\n\nTags: {', '.join(meta['tags'])}\n", encoding="utf-8")
     if not a.keep:
         for x, _ in files: Path(x).unlink(missing_ok=True)
     if bad: raise RuntimeError("The finished video did not pass the check, so it was not uploaded: " + "; ".join(bad))

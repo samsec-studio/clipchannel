@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 FILE = ROOT / "credentials/instagram.json"
 API, BYTES = "https://graph.facebook.com/v27.0", "https://rupload.facebook.com/"
 MOST_BITS = 24_000_000                  # Instagram takes video up to 25 Mbps
+MAX_SECONDS = 60                        # nothing longer is posted
 
 def send(url, data=None, headers=None, timeout=60):
     """The address can hold a secret, so no error text ever shows it."""
@@ -53,7 +54,9 @@ def check():
 
 def ready_copy(video, folder):
     """Instagram's shape: index at the front, no edit lists, AAC 128k. The picture is only re-encoded when it is over the bit rate limit."""
-    rate = int(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=bit_rate", "-of", "csv=p=0", str(video)], capture_output=True, text=True, check=True).stdout)
+    info = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration,bit_rate", "-of", "json", str(video)], capture_output=True, text=True, check=True).stdout)["format"]
+    if float(info["duration"]) > MAX_SECONDS + .5: raise RuntimeError(f"the video is longer than {MAX_SECONDS} seconds, so it was not posted")
+    rate = int(info["bit_rate"])
     out = Path(folder) / "reel.mp4"
     picture = ["-c:v", "copy"] if rate <= MOST_BITS else ["-c:v", "libx264", "-preset", "medium", "-b:v", "18M", "-maxrate", "22M", "-bufsize", "36M", "-pix_fmt", "yuv420p"]
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), *picture, "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-use_editlist", "0", "-movflags", "+faststart", str(out)], check=True)
@@ -70,9 +73,12 @@ def post(video, caption, channel, wait=600):
     cid, to = box["id"], box.get("uri") or f"{BYTES}ig-api-upload/v27.0/{box['id']}"
     if not to.startswith(BYTES): raise RuntimeError("Instagram gave an upload address this program does not trust")
     send(to, data, {"Authorization": f"OAuth {token}", "offset": "0", "file_size": str(len(data))}, 600)
-    end = time.time() + wait
+    end, missed, state = time.time() + wait, 0, "IN_PROGRESS"
     while True:
-        state = graph(f"{cid}?fields=status_code", token).get("status_code")
+        try: state, missed = graph(f"{cid}?fields=status_code", token).get("status_code"), 0
+        except RuntimeError:
+            missed += 1
+            if missed >= 5: raise
         if state == "FINISHED": break
         if state in ("ERROR", "EXPIRED") or time.time() > end: raise RuntimeError(f"Instagram could not process the video ({state})")
         time.sleep(10)

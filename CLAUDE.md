@@ -53,13 +53,13 @@ Reddit, TikTok and YouTube finds are for research. Download one for posting only
 
 ## Goal and lengths (user, 2026-12-29)
 The goal is views, shares and watch time for brand promos and app funnels, not ad revenue. Sports highlights, film / K-drama / anime scenes and streamer clips are allowed as sources; say once that rights holders can still mute or remove them.
-Single clips 12-18 s (`wasted_meme` 10-18 s), a Top 5 up to about 55 s. Automatic `channel_doomroast` plans have no reaction box and hold 3.5 s longer at the end (user, 2026-12-30). No rank is cut before its action or punchline ends: the builder holds to the next clean speech pause plus 1.8 s (`"buffer": 0` on a segment keeps an end you checked on frames). Rank by views per hour and shares.
+Single clips 12-18 s (`wasted_meme` 10-18 s), a Top 5 up to about 55 s. Automatic `channel_doomroast` plans have no reaction box and hold 3.5 s longer at the end (user, 2026-12-30). Talking clips start before a line and hold at least 1.5 s after the last one (`tools/speech.py`); K-drama zoom stays within 1.00-1.12x. No rank is cut before its action or punchline ends: the builder holds to the next clean speech pause plus 1.8 s (`"buffer": 0` on a segment keeps an end you checked on frames). Rank by views per hour and shares.
 
 ## AI brain (optional)
 `OPENAI_API_KEY` first (`gpt-5.4-mini`, else `gpt-4o-mini`), then `GEMINI_API_KEY`, then `GROQ_API_KEY`, then the built-in rules. Keys go in `.env` (never committed) or GitHub secrets. Transcript lines are sent to the provider, and with OpenAI the contact sheet too (`VISION_CHECK=off` stops that). The AI only suggests: captions still pass `caption_linter.py` and timestamps the story gate.
 
 ## Vision director
-`visual_director.py` looks before cutting: a time-stamped frame grid (`work/*_story_grid.jpg`) goes to OpenAI, else Gemini. Under 72/100 on what is visible is passed over; it picks setup, climax, end and close-ups and writes the line from the frames. Used by `kdrama_velocity`, `action_cinema` and meme plans (a link picked by hand is only warned about); not by the stream Top 5. No key, no answer or `VISION_CHECK=off`: the audio and motion director decides.
+`visual_director.py` looks before cutting: a time-stamped frame grid (`work/*_story_grid.jpg`) goes to OpenAI, else Gemini. The pass score is 90/100 (user, 2026-12-30), and an action or punchline that is cut off, or a moment that is not strong (drama: heartbreak, villain confrontation, standoff, entrance, rescue; creator clips: a shock, fail, skill or punchline), scores 0. It picks setup, climax, end and close-ups and writes the line from the frames. Used by `kdrama_velocity`, `action_cinema` and meme plans (a link picked by hand is only warned about), and each finished single stream clip; not by the stream Top 5. No key, no answer or `VISION_CHECK=off`: the audio and motion director decides.
 
 ## Slots and sounds
 Upper right (x 75-95%, y 18-35%) stays empty for a sponsor (`tools/sponsor.py`, off by default). The user's own tracks go in `assets/audio/trending/`; that folder and `assets/sponsors/` are never committed.

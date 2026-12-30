@@ -93,7 +93,8 @@ Posting uses Meta's official API. Uploading a file straight from the machine nee
 A Reel is public the moment it is posted. Each tournament run posts its best clip only.
 
 ## Switching hands-free on
-1. Run **Daily Shorts** by hand with **Upload** ticked once, and check YouTube and Instagram.
+1. Run **Daily Shorts** by hand with **Upload** ticked, videos per channel **1**. YouTube gets it as scheduled (see YouTube Studio); the Instagram Reel is public at once.
 2. Set the repository variable `UPLOAD` = `true`, and remove the `#` marks under `schedule:` in `.github/workflows/daily_shorts.yml`. To stop: set `UPLOAD` to `false`.
+3. Warm-up: the timer runs twice a day with one video a channel. After 4 days, add the repository variable `KEEP` = `2` for four a day.
 
 Automatic: Doomroast and Lumacue clips. On your tap: couples (ask the creator first). By hand: K-drama edits, and everything on TikTok, whose rules do not accept a tool for posting to your own accounts ([guidelines](https://developers.tiktok.com/docs/en/content-sharing-guidelines)) and keep unaudited apps' posts private.

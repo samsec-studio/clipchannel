@@ -5,7 +5,7 @@ import argparse, json, os, re, subprocess, sys, time
 from pathlib import Path
 import cv2, numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
-import caps, look, mixer, story_gate, style
+import caps, look, mixer, speech as talk, story_gate, style
 import hud as overlays
 import branding, cover_maker, promo
 import beat_physics, hook_optimizer, notify, split_hook, sponsor
@@ -63,16 +63,6 @@ def ranking(r):
         if i + 1 == len(segs) or segs[i + 1]["rank"] != s["rank"]: p["segments"][i]["linger"] = s.get("buffer", r.get("top_buffer", 2.5) if s["rank"] == 1 else r.get("rank_buffer", 1.8))
     c = next((i for i, s in enumerate(segs) if s.get("climax_time") is not None and s["start_time"] <= s["climax_time"] < s["end_time"]), len(segs) - 1); top = segs[c]; p.setdefault("climax_time", top.get("climax_time", top["start_time"] + .6 * (top["end_time"] - top["start_time"]))); p["climax_seg"] = c; p["header"] = r.get("hook_title"); return p
 
-def hold_end(end, buffer, words, limit):
-    """To the next clean pause in the talking, then `buffer` seconds more, never cutting a word. Talk that does not pause for 3 s is not waited for."""
-    ws = sorted(words); t = end
-    for a, b in ws:
-        if b > t and a < t + .4: t = b
-    new = (end if t - end > 3 else t) + buffer
-    for a, b in ws:
-        if a < new < b: new = b + .05
-    return max(end, min(new, limit, end + 5.5))
-
 def whole_words(s, ws):
     """Move a start or end that would cut a spoken word."""
     for a, b in ws:
@@ -110,10 +100,14 @@ def main():
     for s in p["segments"]: src_of(s)
     p, story = story_gate.enforce(p, src_of, lambda f: info[f][1], R.get("hold_speed", 1.0))
     for s in p["segments"]: f, o = src_of(s); whole_words(s, [(w["s"] + o, w["e"] + o) for w in info[f][1]])
-    for s in p["segments"]:
-        if s.get("linger"):
-            f, o = src_of(s); length = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout)
-            s["end"] = hold_end(s["end"], s["linger"], [(w["s"] + o, w["e"] + o) for w in info[f][1]], o + length - .05)
+    if p.get("gate") != "off":                                         # talk: start before the line, end after it ("gate": "off" is for music edits)
+        said = lambda f, o: [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]
+        for i, s in enumerate(p["segments"]):
+            f, o = src_of(s); first = not i or p["segments"][i - 1].get("rank") != s.get("rank"); last = i + 1 == len(p["segments"]) or p["segments"][i + 1].get("rank") != s.get("rank")
+            if first: s["start"] = talk.start_before(said(f, o), s["start"], o, f, o)
+            if last and s.get("linger", 2.0):                              # "buffer": 0 on a segment keeps an end checked on frames
+                length = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout)
+                s["end"] = talk.end_after(said(f, o), s["end"], s.get("linger", 2.0), o + length - .05)
     climax = p.get("climax_time"); cs = p.get("climax_seg", next((i for i, s in enumerate(p["segments"]) if climax is not None and s["start"] <= climax < s["end"]), None)); cold = p.get("hook_cold_open")
     if cold:
         s = p["segments"][cs or 0]; st = cold.get("start", (climax if climax is not None else s["end"]) - 1.1); piece("cold", -1, s, st, st + cold.get("dur", 1.5)); piece("freeze", -1, s, st, st + cold.get("freeze", .4))
