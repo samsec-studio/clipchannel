@@ -471,6 +471,7 @@ def plan(url, cfg, channel, title=None):
         for f in files:
             v = visual_director.judge(f, " ".join(w["w"] for w in words_of(f)), "kdrama_action" if channel == "lumacue" else "kdrama", title=info.get("title", ""), hits=[t for t, _ in beat_map.hits(f)])
             if v and not CI: print(f"  seen: {v['score']}/100{', text or logo on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
+            if not v and visual_director.ready(): return None, "no vision model answered, so nobody could judge the scene"
             if v and (v["burned_text"] or not v["passed"]): why.append("subtitles or a mark on screen" if v["burned_text"] else visual_director.verdict(v)); continue
             judged.append(f)
         if not judged: return None, "; ".join(why)
@@ -479,6 +480,7 @@ def plan(url, cfg, channel, title=None):
     if len(pool) < 9: return None, f"only {len(pool)} different camera angles"
     v = visual_director.arc(sheet(pool, ROOT / f"work/kdrama_{vid}_shots.jpg"), len(pool), channel, info.get("title", ""), characters.before(show, channel))      # all shots together, sorted into the two acts
     if v and not CI: print(f"  the edit: {v['score']}/100 {v.get('scores')}{', text on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
+    if not v and visual_director.ready(): return None, "no vision model answered, so nobody could judge the shots"
     if v and v["burned_text"] and len(v["text_shots"]) > .25 * len(pool): return None, "subtitles or a mark on screen"
     if v and not v["passed"]: return None, visual_director.verdict(v)
     setup, shots, title_y = two_acts(pool, v)

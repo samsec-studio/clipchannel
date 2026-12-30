@@ -140,20 +140,23 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=())
 ARC = {        # the two worlds of a velocity edit
     "lumacue": ("a fast badass edit about power and revenge", "tension before the storm: humiliation, a slow walk, a silent stare, waiting, getting ready, loneliness, a cold talk",
                 "composed dominance: a sharp stare, a clean suit or hero pose, a weapon or fist raised, an entrance, a decisive hit",
-                'like "THE GOAT:", "NO MERCY:" or "DEFINE REVENGE:"'),
-    "nearr": ("a fast romance edit", "longing before the turn: tears, distance, a missed look, waiting, an argument",
-              "the payoff: eyes meeting, a hug, a kiss, a hand held, a smile, someone being protected", 'like "SHE KNEW:", "THE ONE:" or "DEFINE LOVE:"')}
+                'like "THE GOAT:", "NO MERCY:" or "DEFINE REVENGE:"',
+                "a bruised or tired face", "the main person looks most powerful", "weak, hurt, alone or waiting", "no hurt or tired shot in act2", ""),
+    "nearr": ("a fast, very emotional romance edit", "longing before the turn: tears, distance, a missed look, waiting, an argument, a goodbye",
+              "the payoff: running to each other, eyes meeting up close, a hug, a kiss, a hand held, wiping a tear, a soft smile, someone being protected", 'like "SHE KNEW:", "THE ONE:" or "DEFINE LOVE:"',
+              "a tearful or longing face", "the feeling between the two is strongest", "alone, crying, longing or waiting", "no lonely shot in act2",
+              "In act2 prefer frames with both of them close together, and faces with a clear feeling. Score over 82 only for moments a viewer would feel: tears, a kiss, an embrace, a look full of love; when they mostly stand and talk, score under 60. ")}      # high emotion or lovely moments (user, 2026-12-30)
 
 def arc(picture, count, channel, title="", before=()):
     """Sorts numbered camera shots (one tile each) into Act 1 and Act 2. before: the looks that led the last edits from this show. The middle of three looks, or None without a vision model."""
     if not ready(): return None
-    what, before, after, style = ARC[channel]
+    what, longing, after, style, face, strongest, state, never, wish = ARC[channel]
     answers = ask(f"The picture shows {count} camera shots from drama footage, one numbered frame each (the number is in the top-left corner). They become {what}, cropped to a tall 9:16 phone screen. "
-        f"act1: 4 or 5 numbers in order, for the slow build-up: {before}. The first one has something happening in it (hands, a walk, a turn), not a still face, and each has another angle or distance, closing in: an approach or hands, then a side profile, then a bruised or tired face, then the eyes close up. angles: for every number of act1 and for every other shot that could go there, one word: approach, hands, wide, side (a side profile), hurt (a bruised, crying or tired face), face (any other face from the front) or eyes (a very close face or eyes). "
+        f"act1: 4 or 5 numbers in order, for the slow build-up: {longing}. The first one has something happening in it (hands, a walk, a turn), not a still face, and each has another angle or distance, closing in: an approach or hands, then a side profile, then {face}, then the eyes close up. angles: for every number of act1 and for every other shot that could go there, one word: approach, hands, wide, side (a side profile), hurt (a bruised, crying or tired face), face (any other face from the front) or eyes (a very close face or eyes). "
         f"act2: 10 to 12 numbers in the order they should play, for the fast part after the music drops: {after}. The first of act2 is the single most powerful frame, the last one the most memorable. "
-        "First look for the strongest setting of the whole picture, where the main person looks most powerful and which has several angles: at least six of act2 come from that setting, and it opens act2. "
-        "The two acts must look like two different worlds: act1 shows the same person weak, hurt, alone or waiting in other places, light and clothes. No shot from the setting of act2 may be in act1, and no hurt or tired shot in act2. In act2 pick only sharp, clean frames with the whole head and the eyes visible; "
-        "never a smeared or out-of-focus one, never the back of a head, never two that look alike next to each other" + ("; nobody smiling, joking or chatting" if channel == "lumacue" else "") + ". "
+        f"First look for the strongest setting of the whole picture, where {strongest} and which has several angles: at least six of act2 come from that setting, and it opens act2. "
+        f"The two acts must look like two different worlds: act1 shows the same person {state} in other places, light and clothes. No shot from the setting of act2 may be in act1, and {never}. In act2 pick only sharp, clean frames with the whole head and the eyes visible; "
+        "never a smeared or out-of-focus one, never the back of a head, never two that look alike next to each other" + ("; nobody smiling, joking or chatting" if channel == "lumacue" else "") + ". " + wish +
         "people: the main people, up to 5, each with look (at most 10 words: hair, clothes, build; never a name) and shots (every number that shows this person). One of them is the lead of the edit: most of act2, its first shot and all of act1 show that same person. "
         + (f"The last edits were led by: {' | '.join(before)}. If another person here is just as strong, make that one the lead. " if before else "") +
         f"visual_score is 0 to 100 for how strong an edit these shots allow.{SCALE} payoff (true only if at least six shots truly fit act2). "

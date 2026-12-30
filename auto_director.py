@@ -60,7 +60,8 @@ def llm(prompt, image=None):
             except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError) as x:
                 code = x.code if isinstance(x, urllib.error.HTTPError) else None
                 if code in (400, 403, 404) and i + 1 < len(models): continue        # this account cannot use that model
-                DOWN.add(who); print(f"{who.title()} is not available ({f'HTTP {code}' if code else type(x).__name__}), going on without it", flush=True); break
+                if code or not isinstance(x, OSError): DOWN.add(who)         # a refusal counts for the whole run, a dropped connection only for this question
+                print(f"{who.title()} is not available ({f'HTTP {code}' if code else type(x).__name__}), going on without it", flush=True); break
     return None
 
 def have_key(): return any(setting(f"{w}_API_KEY") for w in ("OPENAI", "GEMINI", "GROQ"))
