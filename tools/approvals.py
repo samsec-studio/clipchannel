@@ -7,7 +7,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import instagram_publisher as insta, notify, youtube_scheduler as yts
+import batch
+try: import tiktok_publisher as tiktok
+except Exception: tiktok = None                            # noqa: BLE001 - TikTok is optional
 KEEP_DAYS = 14                                             # a clip nobody approved is removed after this
+SHORT = {"channel_doomroast": "doomroast", "channel_lumacue": "lumacue", "channel_nearr": "nearr"}
 
 def api(method, **body):
     url = f"https://api.telegram.org/bot{notify.setting('TELEGRAM_BOT_TOKEN')}/{method}"
@@ -46,6 +50,54 @@ def approve(vid, message):
     api("editMessageCaption", chat_id=chat, message_id=message["message_id"], caption=(f"✅ Approved & Queued for Publishing\n{where}\n\n" + message.get("caption", ""))[:1024])
     remove(f"pending_{vid}.enc"); return "queued"
 
+def schedule_one(vid, when, index):
+    """Schedule one pending clip to its channel's YouTube + Instagram + TikTok at the UTC time <when>.
+    Reads the clip's own meta: meta['channel'] (default channel_nearr) and meta['niche'] (default couples_meme).
+    Returns a short status string. Never raises."""
+    with tempfile.TemporaryDirectory() as d:
+        try: video, meta = fetch(vid, Path(d))
+        except (subprocess.CalledProcessError, RuntimeError, OSError, KeyError, tarfile.TarError) as x:
+            return f"skipped (could not read, {type(x).__name__})"
+        channel = meta.get("channel", "channel_nearr"); niche = meta.get("niche", "couples_meme"); tags = meta.get("tags") or [niche.split("_")[0], "shorts"]
+        caption = f"{meta.get('title', '')}\n\n{meta.get('description', '')}".strip()
+        short = SHORT.get(channel)
+        if short and (yts.ROOT / f"credentials/token_{short}.json").exists(): yts.use(short)   # per-channel login if present, else the default token.json
+        done = []
+        h = yts.history()
+        if not any(v.get("file") == vid for v in h["videos"]):
+            try: yts.upload(video, meta.get("title", ""), meta.get("description", ""), tags, at=when, niche=niche, extra={"file": vid, "channel": channel}); done.append("YouTube")
+            except RuntimeError as x: return f"YouTube failed ({str(x)[:80]})"
+        if insta.account(channel) and not any(p.get("file") == vid for p in yts.history().get("instagram", [])):
+            try: insta.post_once(video, caption, channel, vid, yts); done.append("Instagram")
+            except (RuntimeError, OSError, KeyError, ValueError) as x: done.append(f"IG failed ({type(x).__name__})")
+        if tiktok and tiktok.key_for(channel):
+            st = tiktok.schedule(video, meta.get("title", caption)[:150], channel, when)
+            done.append("TikTok" if st == "scheduled" else f"TikTok {st}")
+        remove(f"pending_{vid}.enc")
+        return (", ".join(done) + f" @ {when}") if done else "nothing scheduled (no logins for this channel)"
+
+def approve_all(message):
+    """Schedule every pending clip that was not skipped, each at the next staggered WAT slot."""
+    chat = message["chat"]["id"]
+    def say(t): api("sendMessage", chat_id=chat, text=t[:4000], reply_to_message_id=message["message_id"])
+    if os.environ.get("UPLOAD") != "true":
+        say("Got it, but uploading is off. Set the repository variable UPLOAD to true, then tap again."); return "uploading is off"
+    skipped = batch.read_skips(); vids = [v for v in batch.pending_vids() if v not in skipped]
+    if not vids:
+        say("Nothing to schedule (every clip was skipped or already handled)."); return "nothing to do"
+    lines = []
+    for i, vid in enumerate(vids):
+        lines.append(schedule_one(vid, batch.slot_for(i), i))
+    say("✅ Batch scheduled:\n" + "\n".join(f"  • {l}" for l in lines) + "\n(TikTok by LimeSocial; post anything it skipped by hand.)")
+    try: api("editMessageReplyMarkup", chat_id=chat, message_id=message["message_id"], reply_markup={"inline_keyboard": []})
+    except Exception: pass                                 # noqa: BLE001
+    return "batch scheduled"
+
+def skip(vid, message):
+    chat = message["chat"]["id"]; batch.add_skip(vid)
+    api("editMessageCaption", chat_id=chat, message_id=message["message_id"], caption=("⏭ Skipped (left out of the batch)\n\n" + message.get("caption", ""))[:1024])
+    return "skipped"
+
 def prune():
     try: assets = json.loads(notify.gh("view", notify.RELEASE, "--json", "assets"))["assets"]
     except (subprocess.CalledProcessError, OSError, ValueError, KeyError): return
@@ -58,10 +110,15 @@ def poll():
     only = {"allowed_updates": ["callback_query"], "timeout": 0}; taps = 0
     for u in api("getUpdates", **only) or []:
         api("getUpdates", offset=u["update_id"] + 1, limit=1, **only)                          # marked as read first: never acted on twice
-        q = u.get("callback_query") or {}; m = re.fullmatch(r"approve:([0-9a-f]{16})", q.get("data", "")); message = q.get("message") or {}
-        if not m or str(message.get("chat", {}).get("id")) != notify.setting("TELEGRAM_CHAT_ID"): continue      # only your own chat can approve
+        q = u.get("callback_query") or {}; data = q.get("data", ""); message = q.get("message") or {}
+        if str(message.get("chat", {}).get("id")) != notify.setting("TELEGRAM_CHAT_ID"): continue      # only your own chat can approve
+        one = re.fullmatch(r"approve:([0-9a-f]{16})", data); sk = re.fullmatch(r"skip:([0-9a-f]{16})", data); allm = re.fullmatch(r"approve_all:(\w{1,32})", data)
+        if not (one or sk or allm): continue
         api("answerCallbackQuery", callback_query_id=q["id"], text="Received")
-        print(approve(m[1], message), flush=True); taps += 1
+        if one: print(approve(one[1], message), flush=True)
+        elif sk: print(skip(sk[1], message), flush=True)
+        else: print(approve_all(message), flush=True)
+        taps += 1
     prune(); print(f"{taps} approvals handled"); return 0
 
 if __name__ == "__main__":

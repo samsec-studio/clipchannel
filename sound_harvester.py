@@ -128,7 +128,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--yes", action="store_true"); ap.add_argument("--count", type=int, default=10); ap.add_argument("--mood", choices=[*MOODS, *PRESETS])
     ap.add_argument("--url", help="take the sound of this one post"); ap.add_argument("--name", default="", help="its name: used for the file and as a fallback search"); ap.add_argument("--list", help="a JSON list of {url, mood, name}")
-    ap.add_argument("--cookies-from-browser", default="", help="only if a link needs a login, e.g. chrome"); a = ap.parse_args()
+    ap.add_argument("--cookies-from-browser", default="", help="only if a link needs a login, e.g. chrome")
+    ap.add_argument("--process", action="store_true", help="apply the slowed+reverb+sub-bass DSP to your OWN tracks in assets/audio/trending/ (writes *_sr.mp3)")
+    a = ap.parse_args()
+    if a.process:
+        import dsp; return dsp._library(yes=True)
     if a.url:
         if not a.mood: ap.error("--url needs --mood")
         return linked([{"url": a.url, "mood": a.mood, "name": a.name}], a.cookies_from_browser)
