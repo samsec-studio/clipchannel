@@ -86,6 +86,22 @@ def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, mu
         x = x[:max(0, N - i)]; out[i:i + len(x)] += x * db(-3 * talk[i:i + len(x)])[:, None]; log.append((round(at, 2), o["file"].split("/")[-1]))
     return out, log
 
+def sidechain(bed, key, depth=6.0, up=.004, down=.16):
+    """The bed ducks under the key (effects or a voice) and comes back: depth dB at most, up and down in seconds."""
+    n = SR // 200; k = -(-len(bed) // n); e = np.zeros(k); m = np.abs(key).max(1); m = np.pad(m, (0, k * n - len(m))).reshape(k, n).max(1); e = np.clip(m / max(1e-6, .5 * m.max()), 0, 1) if m.max() > 1e-4 else e
+    y = np.zeros(k); v = 0.0
+    for i, a in enumerate(e): v += (a - v) * (1 - np.exp(-.005 / (up if a > v else down))); y[i] = v
+    return bed * db(-depth * np.interp(np.arange(len(bed)) / n, np.arange(k), y)).astype(np.float32)[:, None]
+
+def effects(cues, total):
+    """One layer with the listed sounds from library.json, each with its peak on its exact time: [(seconds, name, level in dB)]."""
+    N = int(round(total * SR)); out = np.zeros((N, 2), np.float32); lib = json.loads((AUDIO / "library.json").read_text(encoding="utf-8")); used = {}
+    for at, name, level in sorted(cues):
+        o = lib[name][used.get(name, 0) % len(lib[name])]; used[name] = used.get(name, 0) + 1; x = read(AUDIO / o["file"]); x *= db(level) / max(1e-4, np.abs(x).max()); i = int(round((at - o["hit"]) * SR))
+        if i < 0: x = x[-i:]; i = 0
+        x = x[:max(0, N - i)]; f = min(len(x), int(.001 * SR)); x[:f] *= np.linspace(0, 1, f)[:, None]; out[i:i + len(x)] += x
+    return out
+
 def finish(x, wav, head=True, tail=True, limit=.75):
     """Loop fade, static gain plus a peak limiter, repeated until the whole clip measures -14 LUFS. head/tail: off where this is only a part of a longer video."""
     import branding, sponsor

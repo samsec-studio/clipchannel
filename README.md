@@ -28,6 +28,10 @@ Free clipping setup. Everything runs on this laptop: no subscription and no AI k
     .venv\Scripts\python learn_winners.py [--dry-run]                       (weekly: views of your published Shorts -> weights in config\sources.json)
     .venv\Scripts\python tools\promo.py                                     (tracked App Store links for your bios)
     .venv\Scripts\python caption_linter.py --from "post title"              (three caption drafts)
+    .venv\Scripts\python fetch_vault.py [--yes] [--only lumacue]          (fills the Cloudflare vault for the daily batch; steps in CLOUDFLARE_SETUP.md)
+    .venv\Scripts\python tools\vault.py status                              (what waits, what is approved, what is posted)
+    .venv\Scripts\python tools\slowed.py [SOUND.mp3]                       (a slowed + reverb version of a sound you have)
+    .venv\Scripts\python analytics_brain.py --dry-run                      (what worked on Instagram; advice only)
 Plans are explained in `PLAN_FORMAT.md`.
 
 ## Sound licences

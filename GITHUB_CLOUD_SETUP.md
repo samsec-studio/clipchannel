@@ -49,7 +49,7 @@ A cookies file is as good as the password, and a site can ban an account that a 
 3. **Actions > Daily Shorts > Run workflow** with Upload **off** tests that a video can be made.
 4. When you are happy, switch the timer on (below). To stop it: Actions > Daily Shorts > ... > Disable workflow.
 
-**The timer is off** while the editor is being trained: nothing runs or posts until you press Run workflow, or remove the # marks under `schedule:` in `.github/workflows/daily_shorts.yml`. The finished video is not kept on GitHub, so test the look on your PC. The list of used moments is kept in the Actions cache.
+**The daily batch runs** at 04:00 UTC and only sends clips to Telegram. The repository variable `DAILY_BATCH` = `off` pauses it. The daily batch and the Instagram publisher are explained in `CLOUDFLARE_SETUP.md`. The finished video is not kept on GitHub, so test the look on your PC. The list of used moments is kept in the Actions cache.
 
 A run makes one video. Expect roughly 10 to 20 minutes, not 3: downloading and drawing 60 fps video takes time. A private repository has 2,000 free minutes a month, so `"fps": 30` in `config/auto.json` helps to stay under it.
 
@@ -67,7 +67,7 @@ Lumacue gets only its own edits: one `football_aura` and one action `kdrama_velo
 
 To start a test run without the website: `git tag test-run-1`, then `git push origin test-run-1` (a new number each time). A test run never uploads.
 
-The daily workflow renders six moments for `channel_doomroast` (streamers), keeps the best one or two, and makes up to two `channel_nearr` couples memes from Reddit posts, sent to Telegram only with the creator's name and link (ask them before posting).
+With `youtube_here` ticked, the workflow also renders six moments for `channel_doomroast` (streamers), keeps the best one or two, and makes up to two `channel_nearr` couples memes from Reddit posts, sent to Telegram only with the creator's name and link (ask them before posting).
 
 | Name | What to paste |
 |---|---|
@@ -88,7 +88,7 @@ Needed: the secrets `ARTIFACT_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `Y
 Posting uses Meta's official API. Uploading a file straight from the machine needs each Instagram account linked to a Facebook Page.
 1. Make a Facebook Page for each of the three accounts, and link it: Instagram app > Settings > Business tools and controls > Connect a Facebook Page.
 2. At https://developers.facebook.com make an app of type **Business** and add **Facebook Login for Business**. For your own accounts Standard Access is enough: no App Review.
-3. In **Tools > Graph API Explorer** pick your app, add the permissions `instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement` (and `business_management` if the Pages sit in a business portfolio), press **Generate Access Token** and tick all three Pages.
+3. In **Tools > Graph API Explorer** pick your app, add the permissions `instagram_basic`, `instagram_content_publish`, `pages_show_list`, `pages_read_engagement`, `instagram_manage_insights` for the weekly brain (and `business_management` if the Pages sit in a business portfolio), press **Generate Access Token** and tick all three Pages.
 4. Run `.venv\Scripts\python instagram_publisher.py connect` and paste the app ID, app secret and that token. It saves `credentials/instagram.json`; the Page logins in it do not run out unless you change your password or remove the app.
 5. Paste the whole file into the GitHub secret `IG_ACCOUNTS_JSON`.
 6. Post one test (`instagram_publisher.py post output\...mp4 --channel doomroast`) and check from another account that people can see it: Meta's pages do not say whether an app still in development mode posts publicly.
@@ -97,7 +97,6 @@ A Reel is public the moment it is posted. Each tournament run posts its best cli
 
 ## Switching hands-free on
 1. Run **Daily Shorts** by hand with **Upload** ticked, videos per channel **1**. YouTube gets it as scheduled (see YouTube Studio); the Instagram Reel is public at once.
-2. Set the repository variable `UPLOAD` = `true`, and remove the `#` marks under `schedule:` in `.github/workflows/daily_shorts.yml`. To stop: set `UPLOAD` to `false`.
-3. Warm-up: the timer runs twice a day with one video a channel. After 4 days, add the repository variable `KEEP` = `2` for four a day.
+2. For Instagram every day, follow `CLOUDFLARE_SETUP.md`: 2 posts a day an account in the first week, then 5, each after your tap. The variable `UPLOAD` = `true` lets a tapped couples clip go to YouTube too.
 
-Automatic: Doomroast and Lumacue clips. On your tap: couples (ask the creator first). By hand: K-drama edits, and everything on TikTok, whose rules do not accept a tool for posting to your own accounts ([guidelines](https://developers.tiktok.com/docs/en/content-sharing-guidelines)) and keep unaudited apps' posts private.
+On your tap: everything on Instagram (for Reddit clips ask the creator first). By hand: everything on TikTok, whose rules do not accept a tool for posting to your own accounts ([guidelines](https://developers.tiktok.com/docs/en/content-sharing-guidelines)) and keep unaudited apps' posts private.

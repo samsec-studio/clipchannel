@@ -66,3 +66,7 @@ assets/sponsors/*
 # downloaded music is other people's work: never publish it or its names
 assets/audio/harvested/
 # audio_manifest.json is tracked (names, links and beat times only; no sound)
+
+# Cloudflare: local state and local secrets of the publisher
+.wrangler/
+.dev.vars*

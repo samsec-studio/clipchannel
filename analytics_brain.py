@@ -1,131 +1,95 @@
-"""Weekly, self-evolving retention brain (skeleton).
-
-Reads how your OWN published posts actually held viewers, then nudges config/winners.json: it down-weights
-hooks and sounds whose 3-second hold is under HOLD_FLOOR (0.65), and boosts the top performers. The renderer
-and director can read these weights later to prefer what works; writing them is all this script does.
-
-Data sources (each optional; a missing scope/key is reported and skipped, never fatal):
-  - YouTube Analytics API v2 (youtubeAnalytics.googleapis.com): averageViewPercentage and an early-retention
-    proxy from audienceWatchRatio. Needs the scope 'yt-analytics.readonly' on the login — the current
-    youtube_scheduler login does NOT request it, so add it and re-login once (see GITHUB_CLOUD_SETUP.md).
-  - Meta Graph API (/{ig-media-id}/insights): reach, plays and ig_reels_video_view_total_time, from which a
-    hold proxy is derived.
-
-It never posts, deletes or edits any video. Tuning only.
-
-  python analytics_brain.py --dry-run     show the new weights without writing
-  python analytics_brain.py                write config/winners.json
-"""
-import argparse, json, statistics, sys
+"""The weekly look at how the posted Reels did, and what to make more of. A first version: it learns and reports, it changes nothing by itself.
+   python analytics_brain.py              reads the numbers, updates the memory and sends you the summary
+   python analytics_brain.py --dry-run    the same, but nothing is saved or sent
+How it learns: every choice (which kind of clip, which slot, how long, how fast the first cut, which song) is an "arm". Each Reel gives its arms a reward from 0 to 1:
+45% how much of it people watched, 35% shares, 10% saves, 10% views against the account's middle. The next pick is drawn from what is known so far
+(Thompson sampling), so good choices come up more often while others still get a chance. A choice needs 5 Reels before it counts.
+Locked by the user and never an arm: colours, titles' place, the 82 gate, which account gets what. Numbers come from Meta's official API (permission instagram_manage_insights)."""
+import argparse, json, math, os, random, statistics, sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-import youtube_scheduler as yts
+import instagram_publisher as insta, notify, r2
+MEMORY = "state/brain.json"
+SETTLED, OLD, HALF = timedelta(days=2), timedelta(days=90), 30             # insights can be two days late; after 30 days a Reel counts half
+ENOUGH = 5                                                                 # Reels before a choice counts
+METRICS = "views,reach,shares,saved,ig_reels_avg_watch_time"
+CI = bool(os.environ.get("GITHUB_ACTIONS"))
 
-WINNERS = ROOT / "config/winners.json"
-HOLD_FLOOR = 0.65                                                # under this 3-second hold, a hook/sound is down-weighted
-AGE = timedelta(hours=48)                                       # judge on the first 48 hours
-MIN_SAMPLES = 3                                                 # a hook/sound needs this many posts before its weight moves
-CLAMP = (0.5, 2.0)
-ANALYTICS = "https://youtubeanalytics.googleapis.com/v2/reports"
+def when(t): return datetime.fromisoformat(t.replace("Z", "+00:00"))
+def bucket(v, edges, names): return names[sum(v >= e for e in edges)]
 
+def arms(reel):
+    """{what was chosen: the choice} of one Reel."""
+    f = reel.get("features") or {}; out = {"kind": f.get("kind"), "slot": reel.get("slot"), "song": f.get("song")}
+    if f.get("length"): out["length"] = bucket(f["length"], (12, 16, 20), ("under 12 s", "12-16 s", "16-20 s", "over 20 s"))
+    if f.get("first_cut"): out["first cut"] = bucket(f["first_cut"], (1.2, 2.3), ("under 1.2 s", "1.2-2.3 s", "over 2.3 s"))
+    return {k: str(v) for k, v in out.items() if v}
 
-def load():
-    if WINNERS.exists():
-        return json.loads(WINNERS.read_text(encoding="utf-8"))
-    return {"hooks": {}, "sounds": {}, "updated": None, "notes": "weights 0.5-2.0; <1 means down-weight"}
+def reward(m, length, middle):
+    """0 to 1 for one Reel's numbers. middle: the account's middle view count."""
+    reach = max(1, m.get("reach") or m.get("views") or 0); part = lambda v, good: min(1.0, max(0.0, v / good))
+    watched = part((m.get("ig_reels_avg_watch_time") or 0) / 1000 / max(1.0, length or 15), 1.0); views = part(math.log1p(m.get("views") or 0), 2 * math.log1p(max(1, middle)))
+    return round(.45 * watched + .35 * part((m.get("shares") or 0) / reach, .02) + .10 * part((m.get("saved") or 0) / reach, .02) + .10 * views, 4)
 
+def insights(media, token):
+    """{metric: value} of one Reel, or None when Meta has none yet."""
+    got = {}
+    for q in insta.graph(f"{media}/insights?metric={METRICS}", token).get("data", []):
+        v = (q.get("values") or [{}])[0].get("value", (q.get("total_value") or {}).get("value"))
+        if isinstance(v, (int, float)): got[q["name"]] = v
+    return got or None
 
-def yt_hold(video_id):
-    """(average_view_percentage, three_second_hold) for one video, or None if Analytics is unavailable."""
-    try:
-        token = yts.access()
-    except RuntimeError:
-        return None
-    end = datetime.now(timezone.utc).date().isoformat(); start = (datetime.now(timezone.utc).date() - timedelta(days=60)).isoformat()
-    try:
-        _, _, r = yts.call(f"{ANALYTICS}?ids=channel==MINE&startDate={start}&endDate={end}&metrics=averageViewPercentage"
-                           f"&filters=video=={video_id}", headers={"Authorization": f"Bearer {token}"}, tries=1)
-    except RuntimeError as x:
-        if "403" in str(x):
-            print("  YouTube Analytics refused (the login lacks the yt-analytics.readonly scope). Skipping YouTube retention.")
-        return None
-    rows = r.get("rows") or []
-    if not rows:
-        return None
-    avg = float(rows[0][0]) / 100.0
-    # Early-retention proxy: with only averageViewPercentage available, approximate the 3s hold from it.
-    return avg, min(1.0, avg * 1.15 + 0.05)
+def learn(reels, now):
+    """{account: {what: {choice: [good, bad, Reels]}}} from every Reel with numbers. Worked out afresh each week, so a Reel is never counted twice."""
+    out = {}
+    for c in {r["channel"] for r in reels}:
+        R = [r for r in reels if r["channel"] == c]; middle = statistics.median([r["numbers"].get("views") or 0 for r in R]); A = out.setdefault(c, {})
+        for r in R:
+            w = .5 ** ((now - when(r["posted"])).total_seconds() / 86400 / HALF); y = reward(r["numbers"], (r.get("features") or {}).get("length"), middle)
+            for what, choice in arms(r).items(): q = A.setdefault(what, {}).setdefault(choice, [0.0, 0.0, 0]); q[0] += w * y; q[1] += w * (1 - y); q[2] += 1
+    return out
 
+def choose(memory, channel, what, options, rng=random):
+    """The next choice for one account, by Thompson sampling. A choice nobody tried yet is drawn from "could be anything", so it gets its turn."""
+    known = memory.get("arms", {}).get(channel, {}).get(what, {}); draw = lambda o: rng.betavariate(1 + known.get(o, (0, 0, 0))[0], 1 + known.get(o, (0, 0, 0))[1]); return max(options, key=draw)
 
-def ig_hold(media_id, token):
-    """A 3-second-hold proxy for one IG media id from Graph insights, or None."""
-    try:
-        import instagram_publisher as insta
-        r = insta.graph(f"/{media_id}/insights?metric=plays,reach,ig_reels_video_view_total_time", token)
-    except Exception:                                           # noqa: BLE001
-        return None
-    data = {d["name"]: d for d in (r.get("data") or [])}
-    try:
-        plays = data["plays"]["values"][0]["value"]; reach = max(1, data["reach"]["values"][0]["value"])
-        return min(1.0, plays / reach * 0.9)                    # crude: replays inflate plays, so scale down
-    except (KeyError, IndexError, TypeError):
-        return None
+def advice(learned):
+    """Lines for the owner: only choices with enough Reels, and only where there is something to compare."""
+    out = []
+    for c in sorted(learned):
+        for what, A in learned[c].items():
+            sure = {k: g / max(1e-9, g + b) for k, (g, b, n) in A.items() if n >= ENOUGH}
+            if len(sure) < 2: continue
+            best, worst = max(sure, key=sure.get), min(sure, key=sure.get)
+            if sure[best] - sure[worst] >= .05: out.append(f"{c.removeprefix('channel_')}, {what}: {best} does best ({sure[best] * 100:.0f}/100, {A[best][2]} Reels), {worst} worst ({sure[worst] * 100:.0f}/100)")
+    return out
 
+def gather(now):
+    """Every posted Reel with its numbers. Reels too new, too old or without an account login are left out."""
+    accounts = insta.accounts(); out = []; refused = 0
+    for key, _, _ in r2.listing("posted/"):
+        c = key.split("/")[1]; r = r2.get_json(key)
+        if not r or not accounts.get(c) or not SETTLED <= now - when(r["posted"]) <= OLD: continue
+        try: numbers = insights(r["media"], accounts[c]["token"])
+        except RuntimeError: refused += 1; continue                         # removed since, or the permission is missing
+        if numbers: out.append({**r, "channel": c, "numbers": numbers})
+    return out, refused
 
-def collect():
-    """[{key_hook, key_sound, hold}] across YouTube + Instagram history, within the judging window."""
-    h = yts.history(); now = datetime.now(timezone.utc); rows = []
-    for v in h.get("videos", []):
-        pub = v.get("publish_at") or v.get("uploaded")
-        if not pub or datetime.fromisoformat(pub.replace("Z", "+00:00")) > now - timedelta(hours=1):
-            continue
-        hold = yt_hold(v["youtube_id"]) if v.get("youtube_id") else None
-        if hold:
-            rows.append({"hook": (v.get("title") or "").strip()[:60], "sound": v.get("sound"), "hold": hold[1]})
-    ig_token = None
-    try:
-        import instagram_publisher as insta
-        acct = next((insta.account(c) for c in ("channel_doomroast", "channel_lumacue", "channel_nearr") if insta.account(c)), None)
-        ig_token = acct.get("token") if acct else None
-    except Exception:                                           # noqa: BLE001
-        ig_token = None
-    for p in (h.get("instagram") or []):
-        if ig_token and p.get("media_id"):
-            hv = ig_hold(p["media_id"], ig_token)
-            if hv is not None:
-                rows.append({"hook": (p.get("title") or "").strip()[:60], "sound": p.get("sound"), "hold": hv})
-    return rows
-
-
-def retune(rows, old):
-    new = {"hooks": dict(old.get("hooks", {})), "sounds": dict(old.get("sounds", {}))}
-    for group, field in (("hooks", "hook"), ("sounds", "sound")):
-        names = {r[field] for r in rows if r.get(field)}
-        for name in names:
-            holds = [r["hold"] for r in rows if r.get(field) == name and r.get("hold") is not None]
-            if len(holds) < MIN_SAMPLES:
-                continue
-            med = statistics.median(holds)
-            target = max(CLAMP[0], min(CLAMP[1], med / HOLD_FLOOR))   # at the floor -> weight 1.0; below -> <1; above -> >1
-            new[group][name] = round(0.5 * new[group].get(name, 1.0) + 0.5 * target, 2)
-    new["updated"] = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    new["notes"] = old.get("notes", "weights 0.5-2.0; <1 means down-weight (3s hold below 0.65)")
-    return new
-
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--dry-run", action="store_true"); a = ap.parse_args(); now = datetime.now(timezone.utc)
+    if not r2.ready() or not insta.accounts(): print("Nothing to learn from yet: the vault or the Instagram logins are not set up."); return 0
+    reels, refused = gather(now)
+    if not reels: print("No Reel has numbers yet (they need two days)." + (f" {refused} could not be read: is instagram_manage_insights allowed?" if refused else "")); return 0
+    learned = learn(reels, now); L = advice(learned) or [f"Nothing is clear yet: a choice needs {ENOUGH} Reels."]
+    text = f"Weekly look: {len(reels)} Reels" + (f", {refused} could not be read" if refused else "") + "\n" + "\n".join(f"• {x}" for x in L) + "\nOnly advice: nothing was changed."
+    print(f"{len(reels)} Reels looked at, {refused} could not be read" if CI else text)
+    if not a.dry_run:
+        r2.put_json(MEMORY, {"updated": now.strftime("%Y-%m-%dT%H:%M:%SZ"), "reels": len(reels), "arms": learned})
+        if notify.ready(): notify.message(text)
+    return 0
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--dry-run", action="store_true")
-    a = ap.parse_args()
-    rows = collect()
-    if not rows:
-        print("No retention data yet (no analytics scope/keys, or nothing is 48h old). Nothing to tune."); sys.exit(0)
-    new = retune(rows, load())
-    low = sorted((v, k) for g in ("hooks", "sounds") for k, v in new[g].items() if v < 1.0)[:8]
-    print(f"{len(rows)} samples. Down-weighted: " + (", ".join(f"{k} ({v})" for v, k in low) or "none"))
-    if a.dry_run:
-        print(json.dumps(new, ensure_ascii=False, indent=1)); sys.exit(0)
-    WINNERS.write_text(json.dumps(new, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"Wrote {WINNERS.relative_to(ROOT)}.")
+    sys.stdout.reconfigure(encoding="utf-8")
+    try: sys.exit(main())
+    except r2.R2Error as x: sys.exit(f"The vault did not answer: {x}")

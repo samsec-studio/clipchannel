@@ -62,14 +62,14 @@ def ready_copy(video, folder):
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(video), *picture, "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-use_editlist", "0", "-movflags", "+faststart", str(out)], check=True)
     return out
 
-def post(video, caption, channel, wait=600):
-    """Uploads and publishes one Reel on the channel's account. Returns its id. RuntimeError says why not."""
+def post(video, caption, channel, wait=600, cover=None):
+    """Uploads and publishes one Reel on the channel's account. cover: the frame for its cover, in milliseconds. Returns its id. RuntimeError says why not."""
     a = account(channel)
     if not a: raise RuntimeError(f"no Instagram login for {channel}")
     token, me = a["token"], a["ig_id"]
     with tempfile.TemporaryDirectory() as d:
         data = ready_copy(video, d).read_bytes()
-    box = graph(f"{me}/media", token, {"media_type": "REELS", "upload_type": "resumable", "caption": caption[:2200]})
+    box = graph(f"{me}/media", token, {"media_type": "REELS", "upload_type": "resumable", "caption": caption[:2200], **({"thumb_offset": int(cover)} if cover is not None else {})})
     cid, to = box["id"], box.get("uri") or f"{BYTES}ig-api-upload/v27.0/{box['id']}"
     if not to.startswith(BYTES): raise RuntimeError("Instagram gave an upload address this program does not trust")
     send(to, data, {"Authorization": f"OAuth {token}", "offset": "0", "file_size": str(len(data))}, 600)
@@ -84,10 +84,10 @@ def post(video, caption, channel, wait=600):
         time.sleep(10)
     return graph(f"{me}/media_publish", token, {"creation_id": cid})["id"]          # never retried: a second try could post twice
 
-def post_once(video, caption, channel, key, history):
+def post_once(video, caption, channel, key, history, cover=None):
     """Posts unless `key` is already in the history. history: youtube_scheduler (it keeps the file both use). Returns "posted" or "already"."""
     if any(p["file"] == key and p["channel"] == channel for p in history.history().get("instagram", [])): return "already"
-    got = post(video, caption, channel)
+    got = post(video, caption, channel, cover=cover)
     h = history.history(); h.setdefault("instagram", []).append({"file": key, "channel": channel, "id": got, "posted": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}); history.save(h)
     return "posted"
 

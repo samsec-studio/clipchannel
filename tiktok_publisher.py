@@ -63,15 +63,12 @@ def schedule(video, caption, channel, at_iso):
     key = key_for(channel)
     if not key:
         return "skipped (no LimeSocial key for this channel)"
-    if not r2.configured():
+    if not r2.ready():
         return "skipped (R2 is not set up, so TikTok has no media link)"
     video = Path(video)
     obj = f"tiktok-queue/{channel}/{video.name}"
-    if not r2.upload(video, obj):
-        return "error (could not upload to R2)"
-    url = r2.presign(obj, PRESIGN_SECONDS)
-    if not url:
-        return "error (could not make a media link)"
+    try: r2.put(obj, video); url = r2.presign(obj, PRESIGN_SECONDS)
+    except (r2.R2Error, OSError): return "error (could not upload to R2)"
     body = {"title": caption[:150], "mediaUrl": url,
             "accounts": [{"platform": "tiktok", "username": handle(channel)}],
             "scheduled_date": at_iso}

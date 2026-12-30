@@ -12,5 +12,3 @@ certifi
 # YouTube changes often, so these two are always the newest
 yt-dlp
 yt-dlp-ejs
-# Cloudflare R2 (S3-compatible) vault: fetch_vault.py, tools/r2.py, tiktok_publisher.py
-boto3

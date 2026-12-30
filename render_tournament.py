@@ -143,7 +143,7 @@ def couples(keep, lane="couples"):
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
         held = notify.hold(video, post["id"], {"title": caption, "description": f"{caption}\n\n{credit}\n\n#shorts"}) if lane == "couples" else None      # for the approval button
-        sent = notify.ready() and notify.video(video, f"{handle}\n{caption}\nFOR REVIEW, not posted\n\n{credit}", approve=held)
+        sent = notify.ready() and notify.video(video, f"{handle}\n{caption}\nFOR REVIEW, not posted\n\n{credit}", approve=held, skip=held)
         made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
     print(f"{made} {name} memes made")

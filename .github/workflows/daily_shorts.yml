@@ -1,9 +1,8 @@
 name: Daily Shorts
 on:
-  # Once a day at 04:00 UTC (05:00 WAT): the Telegram preview batch + one-tap "Approve & Schedule All" card
-  # arrive before 06:00 WAT, so the first approved post can go out at the 09:00 WAT slot (08:00 UTC).
-  # Rendering only previews to Telegram; nothing is published until you tap approve AND the repository variable UPLOAD is true.
-  # Warm-up: KEEP=2 (6 videos/day across 3 channels). After 4 days set KEEP=5 (15/day). To pause, comment out the schedule.
+  # One batch a day, at 04:00 UTC (05:00 WAT). To pause it, set the repository variable DAILY_BATCH to "off".
+  # It draws what fetch_vault.py stored from your PC (2 clips a day for each account, 5 after its first week of posting; the variable KEEP overrides that)
+  # and the Reddit memes. It never posts: Cloudflare does, after your tap in Telegram (CLOUDFLARE_SETUP.md).
   schedule:
     - cron: "0 4 * * *"
   push:
@@ -15,10 +14,14 @@ on:
         type: boolean
         default: false
       keep:
-        description: Videos per channel in this run
+        description: Videos per channel in this run (auto = 2 in the first week of posting, then 5)
         type: choice
-        options: ["1", "2"]
-        default: "1"
+        options: ["auto", "1", "2", "5"]
+        default: "auto"
+      youtube_here:
+        description: Also try YouTube from GitHub's own machines (it refuses them most of the time)
+        type: boolean
+        default: false
       drama:
         description: Also make NEARR's K-drama edit (Telegram only; Lumacue's always runs)
         type: boolean
@@ -33,8 +36,74 @@ env:
   PYTHONDONTWRITEBYTECODE: "1"
   HF_HUB_DISABLE_TELEMETRY: "1"
 jobs:
+  vault:                            # what fetch_vault.py stored: at most KEEP packages for each account
+    name: Vault
+    if: ${{ github.event_name != 'schedule' || vars.DAILY_BATCH != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      packages: ${{ steps.list.outputs.packages }}
+      any: ${{ steps.list.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Choose today's packages
+        id: list
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          KEEP: ${{ (inputs.keep != 'auto' && inputs.keep) || vars.KEEP }}
+        run: python tools/vault.py plan
+  draw:                             # the footage comes from the vault, so nothing is asked of YouTube. To Telegram with an approve button; never posted from here
+    name: Vault clip ${{ strategy.job-index }} ${{ matrix.package.channel }}
+    needs: vault
+    if: ${{ needs.vault.outputs.any == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        package: ${{ fromJSON(needs.vault.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Draw, check and send one clip
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PACKAGE: ${{ matrix.package.key }}
+        run: python tools/vault.py render "$PACKAGE"
+      - name: Say so on Telegram when this job breaks
+        if: ${{ always() && job.status != 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WHO: ${{ matrix.package.channel }} vault clip
+        run: python -c "import os, sys; sys.path.insert(0, 'tools'); import notify; notify.message(os.environ['WHO'] + ' - this job broke before it could finish. Open the red job on GitHub to see the step.')" || true
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp work output state
   candidates:                       # Doomroast: six moments from the streamers' streams, rendered side by side. Lumacue never gets these
     name: ${{ matrix.channel }} candidate ${{ matrix.slot }}
+    if: ${{ inputs.youtube_here }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     strategy:
@@ -93,7 +162,7 @@ jobs:
   pick:                             # keep the best two of each channel
     name: ${{ matrix.channel }} winners
     needs: candidates
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.youtube_here }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
@@ -138,8 +207,8 @@ jobs:
         run: command -v ffmpeg ffprobe || { sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
       - name: Choose and deliver the winners
         env:
-          UPLOAD: ${{ (github.event_name == 'schedule' && vars.UPLOAD == 'true') || inputs.upload }}
-          KEEP: ${{ inputs.keep || vars.KEEP || '1' }}
+          UPLOAD: ${{ inputs.upload }}
+          KEEP: ${{ (inputs.keep != 'auto' && inputs.keep) || '1' }}
           CHANNEL: ${{ matrix.channel }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -163,12 +232,13 @@ jobs:
         run: rm -rf credentials temp work output state locked
   edits:                            # Lumacue: football aura and action K-drama. NEARR: romance K-drama when asked for. Telegram only, never uploaded and never left as an artifact
     name: ${{ matrix.style }} channel_${{ matrix.channel }}
+    if: ${{ inputs.youtube_here }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON((github.event_name == 'schedule' || inputs.drama) && '[{"channel":"lumacue","style":"football_aura"},{"channel":"lumacue","style":"kdrama_velocity"},{"channel":"nearr","style":"kdrama_velocity"}]' || '[{"channel":"lumacue","style":"football_aura"},{"channel":"lumacue","style":"kdrama_velocity"}]') }}
+        include: ${{ fromJSON(inputs.drama && '[{"channel":"lumacue","style":"football_aura"},{"channel":"lumacue","style":"kdrama_velocity"},{"channel":"nearr","style":"kdrama_velocity"}]' || '[{"channel":"lumacue","style":"football_aura"},{"channel":"lumacue","style":"kdrama_velocity"}]') }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -218,6 +288,7 @@ jobs:
         run: rm -rf credentials temp work output state
   couples:                          # other people's videos: to Telegram only with credit, never uploaded and never left as an artifact
     name: Reddit ${{ matrix.lane }} ${{ matrix.who }}
+    if: ${{ github.event_name != 'schedule' || vars.DAILY_BATCH != 'off' }}
     strategy:
       fail-fast: false
       matrix:
@@ -253,7 +324,7 @@ jobs:
           ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          KEEP: ${{ inputs.keep || vars.KEEP || '1' }}
+          KEEP: ${{ (inputs.keep != 'auto' && inputs.keep) || vars.REDDIT_KEEP || '1' }}
           LANE: ${{ matrix.lane }}
         run: python render_tournament.py "$LANE" --keep "$KEEP"
       - uses: actions/cache/save@v4
@@ -271,10 +342,10 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state source
-  summary:                          # one Telegram card for everything waiting, with a single "Approve & Schedule All" button
+  summary:                          # one Telegram card for the held clips, with a single "Approve & Schedule All" button
     name: Daily batch card
-    needs: [pick, edits, couples]
-    if: ${{ always() && github.event_name == 'schedule' }}
+    needs: [couples]
+    if: ${{ !cancelled() && github.event_name == 'schedule' && vars.DAILY_BATCH != 'off' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

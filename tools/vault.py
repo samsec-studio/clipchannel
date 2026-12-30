@@ -1,0 +1,177 @@
+"""Packages for the daily render. This PC finds and downloads the footage (YouTube refuses GitHub's machines), GitHub only draws and checks.
+   python tools/vault.py status            what is waiting, how many a day each account makes, how full the vault is
+   python tools/vault.py pack PLAN.json    puts one finished plan with its footage in the vault (fetch_vault.py does this by itself)
+   python tools/vault.py plan              GitHub: picks today's packages and prints their ids
+   python tools/vault.py render KEY        GitHub: draws one package, checks it, stores the clip and sends it to Telegram with an approve button
+Nothing here posts. A clip goes to the publisher's queue only after your tap (tools/approvals.py). Public logs get ids only: no titles, no links."""
+import hashlib, io, json, os, re, subprocess, sys, tarfile, tempfile, time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path, PurePosixPath
+ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
+import notify, outcome, r2
+CI = bool(os.environ.get("GITHUB_ACTIONS"))
+CHANNELS = ("channel_doomroast", "channel_lumacue", "channel_nearr")       # the experimental action channel is never in here
+WARM, FULL, WARM_DAYS = 2, 5, 7                                            # clips a day for each account: the first week of posting, then every slot
+KEEP_DAYS = 14                                                             # footage and clips nobody used are removed after this
+MANIFEST = ROOT / "assets/audio/audio_manifest.json"
+VIDEO, SOUND = {".mp4", ".mkv", ".mov", ".webm"}, {".mp3", ".ogg", ".wav", ".m4a"}
+
+# ---------------------------------------------------------------- how many
+def keep(channel, now=None):
+    """Clips a day. The number in KEEP wins; else 2 until the account has been posting for a week, then 5. The publisher notes the first post."""
+    said = os.environ.get("KEEP", "").strip()
+    if said.isdigit(): return max(1, min(FULL, int(said)))
+    first = (r2.get_json(f"state/drip_{channel}.json") or {}).get("first"); now = now or datetime.now(timezone.utc)
+    return FULL if first and now - datetime.fromisoformat(first.replace("Z", "+00:00")) >= timedelta(days=WARM_DAYS) else WARM
+
+# ---------------------------------------------------------------- on this PC: plan and footage -> one package
+def number(channel, plan): return hashlib.sha256(f"{channel}|{plan.get('source_url') or json.dumps(plan.get('segments'), sort_keys=True)}|{Path(plan['out']).stem}".encode()).hexdigest()[:16]
+
+def cut_down(plan, d, vid):
+    """Only the seconds a drama edit uses, still in full size: about a tenth of what was downloaded."""
+    import kdrama
+    from common import encoder
+    plan = json.loads(json.dumps(plan)); path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; before = .4
+    for i, q in enumerate([*plan["setup"], *plan["shots"]]):
+        need = q.get("hold", 9) if i < len(plan["setup"]) else min(q.get("hold", 9), (kdrama.CUT_MAX + kdrama.TAIL) * kdrama.POWER_PACE + .3); a = max(0.0, q["t"] - before); f = d / f"{vid}_s{i:02d}.mp4"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.3f}", "-i", str(path(q["source"])), "-t", f"{q['t'] - a + need + .15:.3f}", "-an", *encoder(1920, 1080, 16), str(f)], check=True)
+        q.update(source=str(f), t=round(q["t"] - a, 3), hold=round(need, 3))
+    return plan
+
+def media(plan):
+    """Every footage and sound file a plan names: {text in the plan: file}."""
+    out = {}
+    def walk(v):
+        if isinstance(v, dict): [walk(x) for x in v.values()]
+        elif isinstance(v, list): [walk(x) for x in v]
+        elif isinstance(v, str) and Path(v).suffix.lower() in VIDEO | SOUND:
+            f = Path(v) if Path(v).is_absolute() else ROOT / v
+            if f.is_file(): out[v] = f
+    walk({k: v for k, v in plan.items() if k != "out"}); return out
+
+def swap(v, names):
+    if isinstance(v, dict): return {k: swap(x, names) for k, x in v.items()}
+    if isinstance(v, list): return [swap(x, names) for x in v]
+    return names.get(v, v) if isinstance(v, str) else v
+
+def pack(plan_file, channel, caption, kind, title="", credit=""):
+    """One package in the vault. Returns its key, or None when the vault is full."""
+    if channel not in CHANNELS: raise SystemExit("Only the three app channels have a vault.")
+    import branding
+    plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); wrong = branding.wrong_channel({**plan, "channel": channel})
+    if wrong: raise SystemExit(wrong)
+    vid = number(channel, plan); tracks = json.loads(MANIFEST.read_text(encoding="utf-8"))["tracks"] if MANIFEST.exists() else {}
+    with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
+        d = Path(d); plan = cut_down(plan, d, vid) if plan.get("style") == "kdrama_velocity" else plan; files, names, songs = {}, {}, {}
+        for said, f in media(plan).items():
+            if f.suffix.lower() in SOUND: k = f.relative_to(ROOT).as_posix(); names[said] = k; files[k] = f; songs.update({k: tracks[k]} if k in tracks else {})
+            else:
+                k = f"temp/vault/{vid}/{f.name}"; names[said] = k; files[k] = f; words = ROOT / f"work/{f.stem}.json"
+                if words.exists(): files[f"work/{f.stem}.json"] = words
+        if not any(PurePosixPath(k).suffix in VIDEO for k in files): raise SystemExit("The footage of this plan is gone: fetch it again.")
+        plan = swap(plan, names); plan["out"] = f"output/vault/{vid}.mp4"; meta = {"id": vid, "channel": channel, "kind": kind, "title": title, "caption": caption, "credit": credit, "tracks": songs, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
+        tar = d / "package.tar"
+        with tarfile.open(tar, "w") as z:
+            for name, v in (("plan.json", plan), ("meta.json", meta)): b = json.dumps(v, ensure_ascii=False).encode(); q = tarfile.TarInfo(name); q.size = len(b); z.addfile(q, io.BytesIO(b))
+            for k, f in files.items(): q = tarfile.TarInfo(k); q.size = f.stat().st_size; z.addfile(q, open(f, "rb"))
+        if r2.used() + tar.stat().st_size > r2.ROOM: print("The vault is almost at its free limit, so nothing was added."); return None
+        key = f"raw/{channel}/{vid}.tar"; r2.put(key, tar); print(f"in the vault: {tar.stat().st_size / 1e6:.0f} MB"); return key
+
+# ---------------------------------------------------------------- on GitHub
+SAFE = re.compile(r"temp/vault/[0-9a-f]{16}/[\w.-]+|work/[\w-]+\.json|assets/audio/(?:trending|harvested/\w+|music_tension)/[\w.-]+")
+
+def unpack(tar):
+    """Writes only the files a package may hold, to the places they may go. Returns (plan file, details)."""
+    with tarfile.open(tar) as z:
+        got = {n: json.loads(z.extractfile(n).read()) for n in ("plan.json", "meta.json")}; vid = got["meta.json"]["id"]
+        if not re.fullmatch(r"[0-9a-f]{16}", vid) or got["meta.json"]["channel"] not in CHANNELS: raise ValueError("not a package of this vault")
+        for m in z.getmembers():
+            if m.name in got: continue
+            if not m.isfile() or not SAFE.fullmatch(m.name) or ".." in m.name: raise ValueError("a file in the package has a place it may not go to")
+            f = ROOT / m.name; f.parent.mkdir(parents=True, exist_ok=True); src = z.extractfile(m)
+            with open(f, "wb") as out:
+                while b := src.read(1 << 20): out.write(b)
+    if got["meta.json"].get("tracks"):
+        D = json.loads(MANIFEST.read_text(encoding="utf-8")) if MANIFEST.exists() else {"tracks": {}}; D["tracks"].update(got["meta.json"]["tracks"]); MANIFEST.write_text(json.dumps(D, ensure_ascii=False), encoding="utf-8")
+    plan = {**got["plan.json"], "out": f"output/vault/{vid}.mp4"}; p = ROOT / f"plans/auto_vault_{vid}.json"; p.parent.mkdir(exist_ok=True); p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8"); return p, got["meta.json"]
+
+def problems(plan_file, video, meta):
+    """Why this clip may not go out: the same checks as every other clip, and for a talking clip the 82-point look at the finished video."""
+    import qa_check
+    why = [] if qa_check.check(video, quiet=True)["passed"] else ["failed the picture and sound check"]
+    if meta["kind"] in ("streamers", "football_aura"):
+        import vision_critic
+        why += vision_critic.gate(plan_file, video)["problems"][:2]
+    if meta["kind"] == "streamers":
+        import render_tournament, visual_director
+        plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); eye = visual_director.judge(video, render_tournament.words_in(plan), "stream", title=meta["title"])
+        if eye and not eye["passed"]: why.append(visual_director.verdict(eye))
+    return why
+
+def features(video, meta, plan):
+    """What was chosen for this clip, for the weekly brain."""
+    side = ROOT / f"work/{Path(video).stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}; first = next((c for c in sorted(q.get("cuts") or []) if c > .2), None); import youtube_scheduler as yts
+    return {"kind": meta["kind"], "length": round(yts.length(video), 1), **({"first_cut": first} if first else {}), **({"song": Path(plan["music"]).stem} if plan.get("music", "auto") != "auto" else {})}
+
+def deliver(video, meta, about=None):
+    """The clip in Instagram's shape goes to clips/ and to Telegram with its button. It is not in the queue yet."""
+    import cover_maker, instagram_publisher as insta
+    with tempfile.TemporaryDirectory() as d:
+        cover = cover_maker.lock(video); vid = meta["id"]; r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d))
+    r2.put_json(f"clips/{vid}.json", {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    handle = insta.channels()[meta["channel"]]["handle"]; credit = f"\n\nfootage: {meta['credit']}" if meta.get("credit") else ""
+    return notify.ready() and notify.video(video, f"{handle}\n{meta['title']}\nFOR REVIEW, not posted{credit}", approve=f"drip:{vid}")
+
+def render(key):
+    if not re.fullmatch(r"raw/channel_[a-z]+/[0-9a-f]{16}\.tar", key): sys.exit("not a package")
+    (ROOT / "temp").mkdir(exist_ok=True); tar = r2.get(key, ROOT / "temp/package.tar"); meta = None
+    try:
+        with outcome.listen(): plan, meta = unpack(tar); subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
+        video = ROOT / f"output/vault/{meta['id']}.mp4"
+        with outcome.listen(): why = problems(plan, video, meta)
+        if not why:
+            sent = deliver(video, meta, features(video, meta, json.loads(plan.read_text(encoding="utf-8")))); r2.delete(key); print("made, and " + ("sent to Telegram" if sent else "NOT sent to Telegram")); return 0 if sent else 1
+        r2.delete(key)                                                     # it would fail in the same way tomorrow
+    except (subprocess.CalledProcessError, ValueError, KeyError, OSError, tarfile.TarError) as x: why = [f"could not be made ({type(x).__name__})"]
+    finally: tar.unlink(missing_ok=True)
+    print("SKIPPED: " + "; ".join(why))
+    if notify.ready(): notify.message(f"{meta['channel'] if meta else 'The vault'}: one clip was made but not kept.\n" + "\n".join(f"• {w}" for w in why))
+    return 0
+
+def today():
+    """The packages for one run, oldest first: at most keep() for each account."""
+    out = []
+    for c in CHANNELS: out += [{"key": k, "channel": c} for k, _, _ in sorted(r2.listing(f"raw/{c}/"), key=lambda q: q[2])[:keep(c)]]
+    return out
+
+def prune(now=None):
+    """Old footage, and finished clips that nobody approved. A clip that is still in the queue stays."""
+    old = (now or datetime.now(timezone.utc)) - timedelta(days=KEEP_DAYS); waiting = {k.rsplit("_", 1)[-1][:16] for k, _, _ in r2.listing("queue/")}; n = 0
+    for k, _, at in r2.listing("raw/") + r2.listing("clips/"):
+        if at < old and Path(k).stem not in waiting: r2.delete(k); n += 1
+    return n
+
+def github(rows):
+    """Hands the list to the next job."""
+    f = os.environ.get("GITHUB_OUTPUT")
+    if f: open(f, "a", encoding="utf-8").write(f"packages={json.dumps(rows)}\nany={'true' if rows else 'false'}\n")
+
+def main(a):
+    if a[:1] == ["render"] and len(a) == 2: return render(a[1])
+    if a == ["plan"]:
+        if not r2.ready(): github([]); print("::notice::The vault is not set up yet (CLOUDFLARE_SETUP.md), so there is nothing to draw from it."); return 0
+        prune(); rows = today(); github(rows); print(f"{len(rows)} packages today")
+        if not rows and notify.ready(): notify.message("The vault is empty, so today's batch made no vault clips.\nOn your PC: python fetch_vault.py --yes")
+        return 0
+    if a == ["status"]:
+        for c in CHANNELS: print(f"  {c:<18} {len(r2.listing(f'raw/{c}/'))} to draw, {len(r2.listing(f'queue/{c}/'))} approved and waiting, {len(r2.listing(f'posted/{c}/'))} posted; {keep(c)} a day")
+        print(f"  {sum(k.endswith('.mp4') for k, _, _ in r2.listing('clips/'))} finished clips kept. {r2.used() / 1e9:.2f} of 10 GB used."); return 0
+    if a[:1] == ["pack"] and len(a) == 2:
+        import fetch_vault
+        return 0 if fetch_vault.send(a[1]) else 1
+    sys.exit(__doc__)
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+    try: sys.exit(main(sys.argv[1:]))
+    except r2.R2Error as x: sys.exit(f"The vault did not answer: {x}")

@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 import numpy as np
 import cv2
-import beat_map, branding, look, mixer, outcome, speech
+import beat_map, branding, characters, look, mixer, outcome, speech
 from common import FONTS, FONT, ROOT, encoder, ytdlp
 
 W, H, FPS = 1080, 1920, 30
@@ -26,9 +26,9 @@ SWS = "lanczos+accurate_rnd+full_chroma_int"           # every resize and colour
 MOST_HEIGHT = 2160                                     # 4K where there is one: a 9:16 crop of it is still more than 1080x1920
 TITLE_Y, MARK_Y = .64, .84
 MOST_ZOOM = 1.12                                       # over the full-screen crop: heads and hands stay in (user, 2026-12-30)
-TAIL, FADE = .9, .6                                    # seconds: the held end, the fade to black
+TAIL = FADE = .3                                       # seconds: the picture and the song go to black from the last bass hit on (user, 2026-12-30: no long hold on the last face)
 PACE, RAMP, RAMP_PACE, POWER_PACE = .65, 1.2, .45, .7  # speed of Act 1, its last seconds, their speed, speed of Act 2
-OPEN_MOST, STILL_MOST, STILL = 2.2, 1.7, 1.0; OPEN_SHOTS = 3         # seconds one shot of Act 1 may stay, a nearly still one, and what counts as still (user, 2026-12-30: people swipe on a slow opening)
+OPEN_MOST, STILL_MOST, STILL = 2.2, 1.8, 1.0; OPEN_SHOTS = 3         # seconds one shot of Act 1 may stay, a nearly still one, and what counts as still (user, 2026-12-30: people swipe on a slow opening)
 CUT_MIN, CUT_MAX = .65, 1.10                           # seconds between the cuts of Act 2
 SHAKE, BLOOM = ((24, -15), (-13, 9), (6, -4)), (.85, .4)      # pixels, damped over three frames; strength over two frames
 MANIFEST = ROOT / "assets/audio/audio_manifest.json"
@@ -54,6 +54,11 @@ def cut_times(path, drop, bpm, most=9):
         if any(abs(t - new) < .04 and s >= line for t, s in S): strong.append(round(new, 3))
         cuts.append(round(new, 3))
     return cuts, strong
+
+def last_hit(path, cuts):
+    """The cuts, the last one moved to the strongest kick that can end the last shot. Without a kick there it stays on its beat."""
+    a = cuts[-2]; near = [(s, t) for t, s in beat_map.kicks(path) if a + CUT_MIN <= t <= a + CUT_MAX]
+    return [*cuts[:-1], round(max(near)[1], 3)] if near else cuts
 
 # ---------------------------------------------------------------- pictures
 def probe(src):
@@ -198,6 +203,23 @@ def bloom(img, k):
 # ---------------------------------------------------------------- render
 def stay(q): return min(max(.8, q.get("hold", 4) / PACE), STILL_MOST if q.get("moves", 2) < STILL else OPEN_MOST)      # the longest this shot may be on screen in Act 1
 
+ORDER = {"approach": 0, "hands": 0, "wide": 0, "side": 1, "hurt": 2, "face": 2, "eyes": 3}      # the build-up closes in: approach, side profile, bruised face, eyes (user, 2026-12-30)
+
+def angles(one, label):
+    """Act 1 as 3 or 4 shots that differ in angle, in the order that closes in on the eyes. A fifth, or an angle seen before, only when the others do not last 7 s."""
+    lasts = lambda qs: sum(min(OPEN_MOST if q["moves"] >= STILL else STILL_MOST, (q["hold"] + q["t"] - q["from"]) / PACE) for q in qs)
+    same = lambda a, b: label(a) == label(b) if label(a) and label(b) else a["part"] == b["part"] and abs((a["tall"] or 0) - (b["tall"] or 0)) < .04      # without a name for the angle: the same scene at the same distance
+    got = []
+    for q in one:
+        if len(got) < 4 and not any(same(q, o) for o in got): got.append(q)
+    for q in one:
+        if len(got) < OPEN_SHOTS or len(got) < 5 and lasts(got) < 7:
+            if not any(q is o for o in got): got.append(q)
+    got.sort(key=lambda q: (ORDER.get(label(q), 2), q["tall"] or 0))
+    if got and got[0]["moves"] < STILL:                                     # a still face does not open the video
+        i = max(range(len(got)), key=lambda i: got[i]["moves"]); got.insert(0, got.pop(i))
+    return got
+
 def spread(parts, act1):
     """The shots of Act 1, none on screen too long. Too few of them: what is left of a long shot comes back later, closer, after another shot."""
     parts = [dict(q) for q in parts]
@@ -232,10 +254,12 @@ def render(p, plan_name, t0=None, preview=False):
     if len(cuts) - 1 < 6: raise SystemExit(f"{Path(key).name} leaves room for only {len(cuts) - 1} shots after its drop; pick another song.")
     setup = p["setup"] if isinstance(p["setup"], list) else [{"source": p["setup"]["source"], "t": p["setup"]["start"], "hold": 9}]      # an older plan had one long scene
     act1 = float(np.clip(p.get("act1", 8.0), 7, 10)); 
-    if len(setup) < OPEN_SHOTS: raise SystemExit(f"Act 1 has {len(setup)} different shots; it needs {OPEN_SHOTS}, or one of them stays on screen too long.")
-    setup = spread(setup, act1); act1 = int(min(act1, drop, sum(map(stay, setup))) * FPS) / FPS; offset = drop - act1; shots = p["shots"][:len(cuts) - 1]
+    several = len({(str(q["source"]), q["t"]) for q in setup})
+    if several < OPEN_SHOTS: raise SystemExit(f"Act 1 has {several} different shots; it needs {OPEN_SHOTS}, or one of them stays on screen too long.")
+    act1 = min(act1, max(7.0, sum(map(stay, setup)))); setup = spread(setup, act1);      # a shorter build-up is better than a shot that comes back
+    act1 = int(min(act1, drop, sum(map(stay, setup))) * FPS) / FPS; offset = drop - act1; shots = p["shots"][:len(cuts) - 1]
     if len(shots) < 6: raise SystemExit(f"Only {len(shots)} close-ups; this style needs 6 to 9.")
-    cuts = cuts[:len(shots) + 1]; lengths = [b - a for a, b in zip(cuts, cuts[1:])]; lengths[-1] += TAIL
+    cuts = last_hit(path(key), cuts[:len(shots) + 1]); lengths = [b - a for a, b in zip(cuts, cuts[1:])]; lengths[-1] += TAIL
     edges = np.round((act1 + np.concatenate([[0], np.cumsum(lengths)])) * FPS).astype(int); total = edges[-1] / FPS; n1 = int(edges[0])
     title = title_layer(p.get("title", "THE GOAT:"), float(np.clip(p.get("title_y", TITLE_Y), TITLE_Y, .77))); word = (p.get("watermark") or branding.channels()["channel_lumacue"]["wordmark"]).upper(); mark = marks(word)
     silent = work / f"{out.stem}_v.mp4"
@@ -249,7 +273,8 @@ def render(p, plan_name, t0=None, preview=False):
     from concurrent.futures import ThreadPoolExecutor
     ahead = ThreadPoolExecutor(2)                                          # the next pictures are prepared while the last ones are drawn
     # Act 1: slow, then slower for the last 1.2 s
-    i = 0; peak = None; starts = []; acts = opening(setup, act1, [b - offset for b in beat_map.beats(path(key))["beat_times"]]); ends = [min(n1, int(round(e * FPS))) for e in np.cumsum([x for _, x in acts])]; ends[-1] = n1
+    i = 0; peak = None; starts = []; acts = opening(setup, act1, [b - offset for b in beat_map.beats(path(key))["beat_times"]]); ends = [min(n1, int(round(e * FPS))) for e in np.cumsum([x for _, x in acts])]; ends[-1] = n1; longest = max(b - a for a, b in zip([0, *ends], ends)) / FPS
+    if longest > OPEN_MOST + 1.5 / FPS: raise SystemExit(f"A shot of Act 1 would stay {longest:.1f} s; the most is {OPEN_MOST} s.")
     todo = []
     for k, (q, _) in enumerate(acts):
         n = ends[k] - i; starts.append(round(i / FPS, 3)); hold = q.get("hold", 9); near, push = (1.06, .06) if q.get("close") else (1.0, .09 if q.get("moves", 2) < 2 else .05)      # the camera moves in more where the picture itself is still
@@ -281,6 +306,8 @@ def render(p, plan_name, t0=None, preview=False):
     a = int(round(offset * mixer.SR)); lead = max(0, -a); part = song[max(0, a):max(0, a) + N - lead]; sound[lead:lead + len(part)] = part
     d = int(round(act1 * mixer.SR)); gain = np.ones(N, np.float32); gain[:d] = mixer.db(-4); r = int(.02 * mixer.SR); gain[d - r:d] = np.linspace(gain[0], 1, r); s = int(.25 * mixer.SR); gain[:s] *= np.linspace(0, 1, s)
     sound *= gain[:, None]
+    fx = mixer.effects([(act1, "riser", -13), (act1, "cinematic", -8), (act1, "sub_drop", -8), *((s, "whoosh_slow", -21) for s in starts[1:])], total)      # quiet air under the slow cuts, a rise into the drop and one hit on it
+    sound = mixer.sidechain(sound, fx, 5.0) + fx                              # the song steps back for the hit and comes straight back
     f = int(FADE * mixer.SR); sound[-f:] *= np.linspace(1, 0, f, dtype=np.float32)[:, None]
     wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, tail=False)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", str(out)], check=True)
@@ -288,7 +315,7 @@ def render(p, plan_name, t0=None, preview=False):
     if peak is not None: cv2.imwrite(str(out.with_name(out.stem + "_cover.jpg")), peak, [cv2.IMWRITE_JPEG_QUALITY, 92])
     pic, x, y = title; sizes = [probe(path(q["source"])) for q in [*setup, *shots]]
     (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": act1, "box": [x / W, y / H, (x + pic.shape[1]) / W, (y + pic.shape[0]) / H]}], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
-    print(f"{total:.1f}s, drop at {act1:.2f}s, {len(setup)} + {len(shots)} shots, cuts every {min(lengths[:-1]):.2f}-{max(lengths[:-1]):.2f}s, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
+    print(f"{total:.1f}s, drop at {act1:.2f}s, {len(setup)} + {len(shots)} shots, none before the drop over {longest:.2f}s, cuts every {min(lengths[:-1]):.2f}-{max(lengths[:-1]):.2f}s, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
     return out
 
 # ---------------------------------------------------------------- finding scenes and close-ups
@@ -371,23 +398,27 @@ def sheet(pool, out):
 def two_acts(pool, seen, most=9):
     """(Act 1 shots, Act 2 shots, height of the title). The vision director's picks where they are sharp and well framed, filled up by measurement. Act 1 never shares a shot with Act 2."""
     pick = lambda key: [pool[n - 1] for n in (seen or {}).get(key, []) if n <= len(pool)]
+    crowd = (seen or {}).get("people", []); star = characters.lead(crowd, (seen or {}).get("act2", [])); mine = {id(pool[n - 1]) for n in star["shots"] if n <= len(pool)} if star else set(); else_ = {id(pool[n - 1]) for q in crowd if q is not star for n in q["shots"] if n <= len(pool)} if star else set()
     text = {id(q) for q in pick("text_shots")}; clean = [q for q in pool if id(q) not in text]
     two = [q for q in pick("act2") + pick("spare") + pick("world") if q["power"] and id(q) not in text]; one = [q for q in pick("act1") if id(q) not in text and q["hold"] + q["t"] - q["from"] >= 1.0]
-    best = sorted((q for q in clean if q["power"]), key=lambda q: -q["sharp"] * (.5 + (q["tall"] or 0)))
+    best = sorted((q for q in clean if q["power"]), key=lambda q: (id(q) in else_, -q["sharp"] * (.5 + (q["tall"] or 0))))
     if not seen: quiet = sorted((q for q in clean if q["tall"]), key=lambda q: q["moves"] - 3 * q["hold"])[:3]; one = sorted(quiet, key=lambda q: (q["part"], q["t"]))
     for q in best:
         if len(two) >= most: break
         if q not in two and q not in one: two.append(q)
     two = two[:most]; one = [q for q in one if q not in two and q["tall"]]      # Act 1 shows a face too
-    if two: hero = max(two[:6], key=lambda q: q["sharp"] * (q["tall"] or .1)); two.remove(hero); two.insert(0, hero)      # the drop lands on the sharpest, closest stare
+    if star: one = [q for q in one if id(q) not in else_]                  # the build-up belongs to the person the drop lands on
+    if two: hero = max([q for q in two[:6] if id(q) in mine] or two[:6], key=lambda q: q["sharp"] * (q["tall"] or .1)); two.remove(hero); two.insert(0, hero)      # the drop lands on the sharpest, closest stare
     one = [q for q in one if (q["chin"] or 0) < .73] or one                 # the title must fit under the chin
     world = pick("world"); rest = [q for q in clean if q not in two and q not in one and q not in world and q["tall"] and (q["chin"] or 0) < .73 and min((abs(q["t"] - o["t"]) for o in two if o["part"] == q["part"]), default=99) > 4]      # not from a place of Act 2
-    for q in sorted(rest, key=lambda q: q["moves"]):
-        if len(one) >= 4 and sum(min(OPEN_MOST, (o["hold"] + o["t"] - o["from"]) / PACE) for o in one) >= 8: break
+    for q in sorted(rest, key=lambda q: (id(q) in else_, q["moves"])):
+        if len(one) >= 8: break
         one.append(q)
-    one = one[:5]
-    if one and one[0]["moves"] < STILL:                                     # a still face does not open the video
-        lively = max(one, key=lambda q: q["moves"]); one.remove(lively); one.insert(0, lively)
+    named = {id(pool[n - 1]): a for n, a in (seen or {}).get("angles", {}).items() if n <= len(pool)}; 
+    def label(q):                                                          # "eyes" is measured: the model says it about any near face
+        a, near = named.get(id(q)), (q["tall"] or 0) >= .55
+        return "eyes" if near and a in (None, "face", "eyes") else "face" if a == "eyes" else a
+    one = angles(one, label)
     slim = lambda q, whole=False: {"source": q["source"], "t": q["from"] if whole else q["t"], "hold": round(q["hold"] + (q["t"] - q["from"] if whole else 0), 3), **({"moves": round(q["moves"], 2)} if whole else {})}
     return [slim(q, True) for q in one], [slim(q) for q in two], round(float(np.clip(max((q["chin"] or 0) for q in one) + .05 if one else 0, TITLE_Y, .77)), 3)      # the title goes under the lowest chin
 
@@ -414,7 +445,7 @@ def found(cfg, channel, most=10):
             if not v.get("id") or not 40 <= (v.get("duration") or 0) <= cfg.get("max_minutes", 20) * 60: continue            # never a full episode
             if NOT_A_SCENE.search(name) or "edit" in low and not PACK.search(name) or not any(w in low for w in c.get("match", [])): continue
             got[v["id"]] = {**v, "official": bool(official) or (v.get("channel") or "") in official_names}
-    return sorted(got.values(), key=lambda v: (v["official"], not PACK.search(v.get("title") or ""), -(v.get("view_count") or 0)))[:most]      # scene packs first
+    return sorted(characters.order(got.values(), channel, c.get("match", [])), key=lambda v: (v["official"], not PACK.search(v.get("title") or ""), -(v.get("view_count") or 0)))[:most]      # scene packs first
 
 def plan(url, cfg, channel, title=None):
     """Downloads up to two short sections and writes the plan. Returns (plan file, None) or (None, why it was passed over)."""
@@ -444,9 +475,9 @@ def plan(url, cfg, channel, title=None):
             judged.append(f)
         if not judged: return None, "; ".join(why)
         files = judged
-    pool = shot_pool(files)
+    pool = shot_pool(files); show = characters.show_of(info.get("title", ""), c.get("match", []))
     if len(pool) < 9: return None, f"only {len(pool)} different camera angles"
-    v = visual_director.arc(sheet(pool, ROOT / f"work/kdrama_{vid}_shots.jpg"), len(pool), channel, info.get("title", ""))      # all shots together, sorted into the two acts
+    v = visual_director.arc(sheet(pool, ROOT / f"work/kdrama_{vid}_shots.jpg"), len(pool), channel, info.get("title", ""), characters.before(show, channel))      # all shots together, sorted into the two acts
     if v and not CI: print(f"  the edit: {v['score']}/100 {v.get('scores')}{', text on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
     if v and v["burned_text"] and len(v["text_shots"]) > .25 * len(pool): return None, "subtitles or a mark on screen"
     if v and not v["passed"]: return None, visual_director.verdict(v)
@@ -456,7 +487,8 @@ def plan(url, cfg, channel, title=None):
     pick = int(hashlib.md5(vid.encode()).hexdigest(), 16); title = title or (v and v["line"]) or c["titles"][pick % len(c["titles"])]
     songs = [k for k, t in tracks(c["moods"]) if t["mood"] == c["moods"][0] and t["drop_timestamp"] >= 7]           # take turns between the account's own sounds
     p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "credit": info.get("uploader") or "", "title": title, "title_y": title_y, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "music": songs[pick % len(songs)] if songs else "auto", "source_url": url, "setup": setup, "shots": shots, "out": f"output/kdrama/{channel}_{vid}.mp4"}
-    f = ROOT / f"plans/kdrama_{channel}_{vid}.json"; f.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8"); return f, None
+    f = ROOT / f"plans/kdrama_{channel}_{vid}.json"; f.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
+    crowd = (v or {}).get("people", []); star = characters.lead(crowd, (v or {}).get("act2", [])); characters.remember(vid, show, channel, star and star["look"], [q["look"] for q in crowd if q is not star]); return f, None
 
 def route(title, cfg):
     """Which account a show belongs to: revenge and badass to Lumacue, romance to NEARR. None when the title says neither."""

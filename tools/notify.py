@@ -49,13 +49,13 @@ def hold(path, post, meta):
     return vid
 
 def video(path, caption="", approve=None, skip=None):
-    """approve: an id from hold() puts the "Approve & Auto-Post" button under the video.
-    skip: the same id adds a "Skip" button, for the one-tap daily batch (the batch card carries Approve & Schedule All)."""
+    """approve: an id from hold(), or "drip:<id>" for a clip in the vault, puts the approve button under the video. skip: an id from hold() adds a button that leaves the clip out of "Approve & Schedule All"."""
     if not ready(): return False
     f = Path(path)
     if f.stat().st_size > 49_000_000: f = fit(f)
     if f.stat().st_size > 49_000_000: return message(f"{caption}\n(the video is over Telegram's 50 MB limit for bots)")
-    row = ([{"text": "✅ Approve & Auto-Post", "callback_data": f"approve:{approve}"}] if approve else []) + ([{"text": "⏭ Skip", "callback_data": f"skip:{skip}"}] if skip else [])
+    row = [{"text": "✅ Approve for Instagram", "callback_data": approve} if ":" in approve else {"text": "✅ Approve & Auto-Post", "callback_data": f"approve:{approve}"}] if approve else []
+    if skip: row.append({"text": "⏭ Skip", "callback_data": f"skip:{skip}"})
     b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1080"), ("height", "1920"),
         *([("reply_markup", json.dumps({"inline_keyboard": [row]}, ensure_ascii=False))] if row else [])))
     body += f'--{b}\r\nContent-Disposition: form-data; name="video"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()

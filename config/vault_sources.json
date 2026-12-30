@@ -1,5 +1,4 @@
 {
- "_help": "Sources for fetch_vault.py. football_youtube_channels: public channels whose 'Most Replayed' heatmap spikes are worth sampling; give each channel's UC... id (RSS needs the id, not the @handle). kdrama_clips: your own vetted {url,start,end} windows (burned-in subs are rejected later by visual_director). Fill these in on your PC; leave them empty to skip a lane.",
- "football_youtube_channels": [],
- "kdrama_clips": []
+ "_help": "Extra football sources for fetch_vault.py: public channels whose most replayed moments are worth a look. Give each channel's UC... id (the feed needs the id, not the @handle). Empty is fine: it also searches.",
+ "football_youtube_channels": []
 }

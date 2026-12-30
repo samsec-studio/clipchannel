@@ -32,6 +32,19 @@ def grab(video, at):
     if best is None: raise SystemExit(f"No frame at {at:.1f}s in {video}")
     return best[1].copy()
 
+def lock(video):
+    """The cover for a feed that takes no picture, only a moment of the video (Instagram's thumb_offset): the sharpest frame just after the peak, in milliseconds. Never the black end or a flash."""
+    video = Path(video); side = ROOT / f"work/{video.stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
+    long = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)], capture_output=True, check=True, text=True).stdout); at = q.get("peak"); at = .6 * long if at is None else float(at)
+    best = (-1.0, at)
+    for t in np.arange(at - .1, at + .5, .1):
+        if not 0 <= t < long - .8: continue
+        b = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=270:480", "-f", "rawvideo", "-pix_fmt", "gray", "-"], capture_output=True, check=True).stdout
+        if len(b) < 129600: continue
+        f = np.frombuffer(b[:129600], np.uint8).reshape(480, 270); m = f.mean()
+        if 14 < m < 215: best = max(best, (float(cv2.Laplacian(f, cv2.CV_64F).var()), float(t)))
+    return int(round(best[1] * 1000))
+
 def make(video, text=None, clean=None, at=None, top=0):
     """clean: a picture without graphics, if the renderer has one. top: height of a header bar to cut away."""
     video = Path(video); side = ROOT / f"work/{video.stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}

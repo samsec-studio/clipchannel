@@ -47,7 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           UPLOAD: ${{ vars.UPLOAD == 'true' }}
-          # TikTok via LimeSocial + the R2 vault it fetches the media from (all optional; a missing key is skipped)
+          # the R2 vault (Instagram queue, files for LimeSocial) and TikTok via LimeSocial: all optional, a missing key is skipped
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -56,10 +56,7 @@ jobs:
           LIMESOCIAL_KEY_LUMACUE: ${{ secrets.LIMESOCIAL_KEY_LUMACUE }}
           LIMESOCIAL_KEY_NEARR: ${{ secrets.LIMESOCIAL_KEY_NEARR }}
           LIMESOCIAL_API_URL: ${{ vars.LIMESOCIAL_API_URL || 'https://limesocial.io' }}
-        run: |
-          command -v ffmpeg ffprobe >/dev/null || true
-          pip install --quiet boto3 || true
-          python tools/approvals.py
+        run: python tools/approvals.py
       - uses: actions/cache/save@v4
         if: always() && hashFiles('state/history.json') != ''
         with:

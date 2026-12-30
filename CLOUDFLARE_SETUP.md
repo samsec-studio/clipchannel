@@ -1,0 +1,76 @@
+# Cloudflare setup: the vault and the publisher
+
+How it fits together:
+
+1. **Your PC** (`fetch_vault.py`) finds and downloads footage, where YouTube answers, and stores small packages in the **R2 vault**.
+2. **GitHub**, once a day, draws the packages and sends each clip to your **Telegram** with an "Approve for Instagram" button.
+3. **You tap** the ones you like. No tap, no post.
+4. **Cloudflare** posts the approved clips on Instagram, one per slot: 08:00, 12:00, 15:00, 18:00 and 21:00 (West Africa Time).
+
+Each account starts with **2 a day** (12:00 and 18:00). One week after its first post it goes to **5 a day** by itself.
+
+Posting is **off** until you switch it on in Part 5. The daily batch already runs: it only sends clips to Telegram.
+
+## Before you start
+- **Cost.** R2 is free up to 10 GB, 1 million writes and 10 million reads a month ([prices](https://developers.cloudflare.com/r2/pricing/)). Switching it on goes through a checkout page, which may ask for a card, and use above the free amount is billed. The program stops adding files at 9 GB. Delete nothing by hand: old footage goes after 14 days.
+- **Workers** are free for this ([limits](https://developers.cloudflare.com/workers/platform/limits/)).
+- **GitHub's terms** allow free machines only for work on the repository's own software. A daily video maker may break that, and GitHub can switch it off. If that happens, everything can be drawn on your PC.
+- **Rights.** The films, matches, streams and songs belong to other people. A post can be muted, blocked or struck, and several strikes can close an account.
+
+## Part 1: the vault (about 5 minutes)
+- [ ] Make a free account at https://dash.cloudflare.com
+- [ ] **R2 Object Storage** in the menu > finish the checkout.
+- [ ] **Create bucket**, name `clipchannel-vault`, location Automatic, class **Standard**. Leave public access **off**.
+- [ ] R2 > **Overview** > **Manage** next to "API Tokens" > create an **Account API token**: permission **Object Read & Write**, only the bucket `clipchannel-vault`. Copy the two keys now; they are shown once.
+- [ ] Open `.env` on your PC and add (the page that shows the keys also shows the address):
+
+      R2_ENDPOINT_URL=https://YOUR-ACCOUNT-ID.r2.cloudflarestorage.com
+      R2_ACCESS_KEY_ID=...
+      R2_SECRET_ACCESS_KEY=...
+      R2_BUCKET_NAME=clipchannel-vault
+
+- [ ] Test it: `.venv\Scripts\python tools\r2.py check` should end with "The vault works."
+
+## Part 2: GitHub
+- [ ] Repository > **Settings > Secrets and variables > Actions > New repository secret**: add the first three names with the same values (`R2_ENDPOINT_URL`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`).
+
+## Part 3: Instagram
+- [ ] Do Part 4 of `GITHUB_CLOUD_SETUP.md` (three professional accounts, each linked to a Facebook Page). For the weekly brain, also tick the permission `instagram_manage_insights`.
+- [ ] You now have `credentials\instagram.json`. Never send it to anyone.
+
+## Part 4: the publisher
+Open a terminal in the project folder:
+
+- [ ] `cd cloudflare\drip-publisher`
+- [ ] `npx wrangler login` (it downloads Cloudflare's own tool the first time; say yes, then allow it in the browser)
+- [ ] `npx wrangler deploy` and copy the address it prints, like `https://clip-drip.YOURNAME.workers.dev`
+- [ ] Put that address in `wrangler.toml` after `PUBLIC_URL = `, between the quotes
+- [ ] Add the secrets. Each command asks for the value; it is not shown:
+  - `npx wrangler secret put LINK_KEY` (any long random text)
+  - `npx wrangler secret put IG_ACCOUNTS_JSON` (everything inside `credentials\instagram.json`)
+  - `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID` (so it can tell you what it posted)
+- [ ] `npx wrangler deploy` again
+
+## Part 5: a test, then the switches
+- [ ] `.venv\Scripts\python fetch_vault.py` shows what each account needs. With `--yes --only lumacue` it fills one.
+- [ ] GitHub > **Actions > Daily Shorts > Run workflow** (keep `auto`). The clips come to Telegram.
+- [ ] Tap **Approve for Instagram** under one clip. Within about 15 minutes (GitHub is often later) the message says it is in the queue.
+- [ ] In `wrangler.toml` set `PUBLISH = "on"`, then `npx wrangler deploy`. The clip goes out in the next slot. **This post is public.**
+- [ ] Check it on Instagram from another account: the cover, the sound and the caption.
+- GitHub draws one batch every morning from 05:00 WAT. To pause it, add the repository **variable** `DAILY_BATCH` = `off` (Settings > Secrets and variables > Actions > Variables).
+- [ ] After a few weeks: the variable `ANALYTICS_BRAIN` = `on`. Every Monday you get advice about what works. It changes nothing by itself.
+
+## Every day
+1. On your PC: `.venv\Scripts\python fetch_vault.py --yes` (or `--days 3` once every three days).
+2. In Telegram: tap the clips you like.
+
+`.venv\Scripts\python tools\vault.py status` shows what is waiting, approved and posted.
+
+## To stop
+- **Posting:** `PUBLISH = "off"` and `npx wrangler deploy`. Or in the Cloudflare dashboard: Workers > clip-drip > Settings > Triggers > remove the cron.
+- **Drawing:** set the variable `DAILY_BATCH` to `off`.
+
+## Good to know
+- If the publisher is not sure whether a clip went out, it does not try again. It tells you to look at the account.
+- **Approve & Schedule All** is a second way: one card for the held Reddit clips. It puts them on YouTube at set times, in this Instagram queue, and on TikTok through LimeSocial if you added its keys (`LIMESOCIAL_KEY_...`). Use Skip under a clip to leave it out. It needs the variable `UPLOAD` = `true`. LimeSocial's address is not confirmed yet: check it in their own guide first.
+- The variable `KEEP` (1 to 5) overrides the number of clips a day.

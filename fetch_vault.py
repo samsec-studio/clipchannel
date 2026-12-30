@@ -1,149 +1,106 @@
-"""Run once a day on YOUR OWN PC to stage fresh raw source clips into the private R2 vault.
-
-It is an ordinary, honest fetcher: it uses yt-dlp's standard client (via tools/common.ytdlp, which
-carries the program's normal User-Agent and only your own saved logins), reads public RSS feeds and the
-public "Most Replayed" heatmap, and respects the repo's permission flow for Reddit. It does NOT rotate
-IPs, spoof browsers, or try to dodge any platform's rate limits; running it from home is just convenience.
-
-What it does, per lane:
-  football : for each channel in config/vault_sources.json -> read the Atom RSS feed -> for recent videos
-             read the yt-dlp heatmap -> take the single hottest 14-18s window -> slice it (up to 1440p)
-             -> upload to R2 under raw/football/
-  kdrama   : slice the windows listed in config/vault_sources.json["kdrama_clips"] (your own vetted links;
-             burned-in subtitles are rejected later by visual_director's burned_text gate, which scores them 0)
-  reddit   : DISCOVERY ONLY here. Downloading a Reddit clip for posting needs the owner's yes, so this lane
-             just prints the candidates and the exact reddit_scout command to run once you have permission.
-
-Nothing is downloaded or uploaded without --yes. Rights holders can still mute, block or strike anything
-sourced this way; this only stages raw material for you to review and edit.
-
-  python fetch_vault.py                       show what each lane would fetch (dry run)
-  python fetch_vault.py --yes                  fetch football + kdrama and upload to R2
-  python fetch_vault.py --lane football --yes
-"""
-import argparse, json, re, sys, urllib.request, tempfile
+"""Fills the vault from this PC, where YouTube answers: finds the moments, downloads only the seconds needed, checks them and stores them for GitHub's daily render.
+   python fetch_vault.py                         shows what each account still needs; downloads nothing
+   python fetch_vault.py --yes                   fills every account for one day
+   python fetch_vault.py --yes --days 3          for three days (the vault stays under its free 10 GB)
+   python fetch_vault.py --yes --only lumacue    one account: doomroast, lumacue or nearr
+Doomroast: streamer moments. Lumacue: action K-drama and football aura, taking turns. NEARR: romance K-drama (its Reddit memes are found on GitHub).
+Nothing is posted from here. The footage belongs to other people, who can mute, block or strike a post."""
+import argparse, json, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-from common import ytdlp
-import fastslice
-r2 = __import__("r2")
+import outcome, r2, vault
+SLOW = (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, KeyError, SystemExit)
+TAGS = {"channel_lumacue": "#kdrama #kdramaedit #edit #fyp", "channel_nearr": "#kdrama #couple #kdramaedit #fyp", "football": "#football #footballedits #aura #fyp"}
 
-SOURCES = ROOT / "config/vault_sources.json"
-CLIP_LO, CLIP_HI = 14.0, 18.0
-UA = "fetch_vault (clipchannel; yt-dlp)"                          # honest: says what it is, not a browser
+def memory(name): f = ROOT / f"state/{name}.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
+def remember(name, vid): f = ROOT / f"state/{name}.json"; f.parent.mkdir(exist_ok=True); f.write_text(json.dumps([*memory(name), vid][-400:]), encoding="utf-8")
 
+def words(plan):
+    """(what kind of clip, title, caption for Instagram, whose footage) of a finished plan."""
+    if plan.get("style") == "kdrama_velocity":
+        t = plan["title"].rstrip(": "); who = plan.get("credit", ""); return "kdrama", t, "\n\n".join(x for x in (t.capitalize(), f"Footage collected by {who}" if who else "", TAGS[plan["channel"]]) if x), who
+    if plan.get("preset") == "football_aura": t = plan.get("hook_banner") or "Aura"; return "football_aura", t, f"{t.capitalize()}\n\n{TAGS['football']}", ""
+    return "streamers", plan.get("title", ""), plan.get("description") or plan.get("title", ""), ""
 
-def cfg():
-    return json.loads(SOURCES.read_text(encoding="utf-8")) if SOURCES.exists() else {}
+def send(plan_file):
+    plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); kind, title, caption, credit = words(plan); return vault.pack(plan_file, plan["channel"], caption, kind, title, credit)
 
+def fed(most=4):
+    """The newest videos of the football channels listed in config/vault_sources.json, from their public feeds. Only the most replayed stretch of one is ever used."""
+    import re, urllib.request
+    out = []
+    for c in sources().get("football_youtube_channels", []):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"https://www.youtube.com/feeds/videos.xml?channel_id={c['channel_id'] if isinstance(c, dict) else c}", headers={"User-Agent": "clip-engine"}), timeout=30) as r: out += [{"id": v} for v in dict.fromkeys(re.findall(r"<yt:videoId>([\w-]{11})</yt:videoId>", r.read().decode("utf-8", "replace")))][:most]
+        except OSError: continue
+    return out
 
-def rss_video_ids(channel_id, limit=6):
-    """Recent video ids from a channel's public Atom feed. Empty on any failure."""
-    url = f"https://www.youtube.com/feeds/videos.xml?channel_id={channel_id}"
-    try:
-        req = urllib.request.Request(url, headers={"User-Agent": UA})
-        with urllib.request.urlopen(req, timeout=30) as r:
-            xml = r.read().decode("utf-8", "replace")
-    except OSError:
-        return []
-    return list(dict.fromkeys(re.findall(r"<yt:videoId>([\w-]{11})</yt:videoId>", xml)))[:limit]
+def sources(): f = ROOT / "config/vault_sources.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
 
+def drama(channel, n):
+    """Action (Lumacue) or romance (NEARR) K-drama edits. Yields plan files."""
+    import kdrama
+    cfg = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))["kdrama_velocity"]; made = 0; name = f"kdrama_used_{channel}"
+    for v in kdrama.found(cfg, channel):
+        if made >= n: return
+        if v["id"] in memory(name): continue
+        try: p, why = kdrama.plan(f"https://www.youtube.com/watch?v={v['id']}", cfg, channel)
+        except SLOW as x: p, why = None, outcome.reason(x) or f"could not be used ({type(x).__name__}: {str(x)[:90]})"
+        if not p: print("  skipped: " + why, flush=True); continue
+        remember(name, v["id"]); made += 1; yield p
 
-def heatmap_peak(video_id):
-    """The hottest 14-18s window of a video from its yt-dlp heatmap, as (start, end), or None."""
-    c, out, _ = ytdlp("--dump-json", "--skip-download", "--no-warnings", f"https://www.youtube.com/watch?v={video_id}", timeout=120)
-    if c != 0 or not out.strip():
-        return None
-    try:
-        info = json.loads(out.splitlines()[0])
-    except ValueError:
-        return None
-    heat = info.get("heatmap") or []
-    dur = float(info.get("duration") or 0)
-    if not heat or dur < CLIP_LO:
-        return None
-    best = max(heat, key=lambda h: h.get("value", 0))
-    mid = (float(best["start_time"]) + float(best["end_time"])) / 2
-    span = min(CLIP_HI, max(CLIP_LO, 16.0))
-    start = max(0.0, min(mid - span / 2, dur - span))
-    return round(start, 2), round(start + span, 2), info.get("title", "")[:100]
+def aura(n):
+    import auto_director as director
+    cfg = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))["football_aura"]; made = 0; found, _ = director.aura_found(cfg)
+    for v in fed() + found[:20]:
+        if made >= n: return
+        if v["id"] in memory("football_aura_used"): continue
+        try: p, why = director.aura_plan(f"https://www.youtube.com/watch?v={v['id']}", cfg)
+        except SLOW as x: p, why = None, outcome.reason(x) or f"could not be used ({type(x).__name__}: {str(x)[:90]})"
+        remember("football_aura_used", v["id"])
+        if not p: print("  skipped: " + why, flush=True); continue
+        made += 1; yield p
 
+def streamers(n):
+    """The best single moments of the streamers' newest streams, chosen in the same way as in the tournament."""
+    import auto_director as director, promo, slices, time, viral_radar as radar, vod_miner, youtube_scheduler as yts
+    cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")); made = 0; h = yts.history()
+    S = [s for s in radar.streams() if s["posted"] > time.time() - cfg["newest_days"] * 86400]
+    for m in director.moments(S[:cfg["streams_to_check"] * 2], "streamers", h.get("used", []), (), 3 * n):
+        if made >= n: return
+        vid = f"{m['video']}_{int(m['start'])}"
+        try: files = slices.fetch_all([(m["url"], m["start"], m["end"] + 30)], vod_miner.yt); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
+        except (*SLOW, director.Unresolved) as x: print(f"  skipped: {outcome.reason(x) or str(x)[:120]}", flush=True); continue
+        if not r: print("  skipped: no complete story in this moment", flush=True); continue
+        plan, _, meta = r; plan["fps"] = cfg.get("fps", 60); plan.update(title=meta["title"], description=f"{meta['title']}\n\n{meta['description']}")
+        p = ROOT / f"plans/auto_vaultplan_{vid}.json"; p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+        h = yts.history(); h.setdefault("used", []).append({"video": m["video"], "start": m["start"], "end": m["end"], "made": f"vault_{vid}"}); yts.save(h); made += 1; yield p
 
-def football(yes):
-    chans = cfg().get("football_youtube_channels", [])
-    if not chans:
-        print("  football: add channel ids to config/vault_sources.json['football_youtube_channels'] first."); return 0
-    staged = 0
-    for ch in chans:
-        cid = ch["channel_id"] if isinstance(ch, dict) else ch
-        for vid in rss_video_ids(cid):
-            peak = heatmap_peak(vid)
-            if not peak:
-                continue
-            a, b, title = peak
-            key = f"raw/football/{vid}_{int(a)}_{int(b)}.mp4"
-            if r2.list_keys(key):                                 # already staged
-                continue
-            print(f"  football: {vid} {a:.1f}-{b:.1f}s" + ("" if __import__('os').environ.get('GITHUB_ACTIONS') else f"  {title}"))
-            if yes:
-                with tempfile.TemporaryDirectory() as d:
-                    out = Path(d) / "clip.mp4"
-                    try:
-                        fastslice.fetch(f"https://www.youtube.com/watch?v={vid}", a, b, out, height=1440)
-                        if out.exists() and r2.upload(out, key):
-                            staged += 1
-                    except Exception as x:                        # noqa: BLE001
-                        print(f"    skipped ({type(x).__name__})")
-            break                                                 # one best moment per channel per run
-    print(f"  football: {staged} staged." if yes else "  football: run with --yes to stage these.")
-    return staged
+def jobs(channel, n):
+    if channel == "channel_doomroast": yield from streamers(n)
+    elif channel == "channel_nearr": yield from drama("nearr", n)
+    else:                                                                  # Lumacue: half and half, and one makes up for what the other could not find
+        got = 0
+        for p in drama("lumacue", n - n // 2): got += 1; yield p
+        for p in aura(n - got): yield p
 
-
-def kdrama(yes):
-    clips = cfg().get("kdrama_clips", [])
-    if not clips:
-        print("  kdrama: add vetted {url,start,end} entries to config/vault_sources.json['kdrama_clips'] first."); return 0
-    staged = 0
-    for i, c in enumerate(clips):
-        a = float(c["start"]); b = min(float(c["end"]), a + CLIP_HI); b = max(b, a + CLIP_LO)
-        key = f"raw/kdrama/{re.sub(r'[^A-Za-z0-9]+', '_', c['url'])[-40:]}_{int(a)}.mp4"
-        if r2.list_keys(key):
-            continue
-        print(f"  kdrama: {c['url'][:60]} {a:.1f}-{b:.1f}s")
-        if yes:
-            with tempfile.TemporaryDirectory() as d:
-                out = Path(d) / "clip.mp4"
-                try:
-                    fastslice.fetch(c["url"], a, b, out, height=2160)
-                    if out.exists() and r2.upload(out, key):
-                        staged += 1
-                except Exception as x:                            # noqa: BLE001
-                    print(f"    skipped ({type(x).__name__})")
-    print(f"  kdrama: {staged} staged." if yes else "  kdrama: run with --yes to stage these.")
-    return staged
-
-
-def reddit(yes):
-    """Discovery only. Downloading for posting needs the owner's permission, via reddit_scout."""
-    print("  reddit: discovery is read-only here. To stage a clip you have permission to repost, run:")
-    print('         python reddit_scout.py --get <v.redd.it URL> --permission "<how the owner said yes>"')
-    print("         then upload the saved file to R2 raw/reddit/ yourself, or re-run with that path.")
-    return 0
-
-
-LANES = {"football": football, "kdrama": kdrama, "reddit": reddit}
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); a = ap.parse_args()
+    if not r2.ready(): sys.exit("The vault is not set up yet. Missing in .env: " + ", ".join(r2.missing()) + "\nThe steps are in CLOUDFLARE_SETUP.md.")
+    kept = 0
+    for c in vault.CHANNELS:
+        if a.only and c != f"channel_{a.only}": continue
+        have = len(r2.listing(f"raw/{c}/")); need = max(0, vault.keep(c) * max(1, min(7, a.days)) - have); print(f"{c}: {have} waiting, {need} needed", flush=True)
+        if not a.yes: continue
+        before = kept; parts = ROOT / "temp/slices"; had = set(parts.glob("*")) if parts.exists() else set()
+        for p in jobs(c, need) if need else ():
+            try: kept += bool(send(p))
+            except (*SLOW, r2.R2Error) as x: print(f"  could not be stored: {str(x)[:160]}", flush=True)
+        for f in set(parts.glob("*")) - had: f.unlink(missing_ok=True)      # only what this run downloaded; the vault has its own copy
+        if need and kept == before: print("  nothing good enough was found this time")
+    print(f"{kept} packages added." if a.yes else "Run again with --yes to fetch them."); return 0
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--lane", choices=list(LANES), help="only this lane (default: football + kdrama)")
-    ap.add_argument("--yes", action="store_true", help="actually fetch and upload")
-    a = ap.parse_args()
-    if not r2.configured():
-        print("Note: R2 is not set up, so nothing can be uploaded. Set R2_* in .env to enable staging.\n")
-    lanes = [a.lane] if a.lane else ["football", "kdrama"]
-    total = 0
-    for name in lanes:
-        print(f"[{name}]")
-        total += LANES[name](a.yes)
-    print(f"\n{'Staged' if a.yes else 'Would stage'} {total} clip(s) into R2 raw/." if r2.configured() else "\nDone (R2 off).")
+    try: sys.exit(main())
+    except r2.R2Error as x: sys.exit(f"The vault did not answer: {x}")

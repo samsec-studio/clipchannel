@@ -1,7 +1,0 @@
-{
- "_help": "Written by analytics_brain.py. Weights run 0.5-2.0; under 1.0 means the hook or sound held viewers worse than the 0.65 three-second-hold floor and should be used less. Safe to edit by hand.",
- "hooks": {},
- "sounds": {},
- "updated": null,
- "notes": "weights 0.5-2.0; <1 means down-weight (3s hold below 0.65)"
-}
