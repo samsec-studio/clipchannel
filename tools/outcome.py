@@ -4,7 +4,7 @@ import collections, contextlib, os, re, sys
 CI = bool(os.environ.get("GITHUB_ACTIONS"))
 KNOWN = [(r"not a bot|confirm you.{0,3}re not", 'YouTube refused this machine ("confirm you\'re not a bot")'),
          (r"IP address is unable to access|blocked by network", "Reddit blocked this machine"),
-         (r"Pullpush gave no answer", "the Reddit archive (Pullpush) did not answer"),
+         (r"Pullpush gave no answer(?: \((.*?)\))?", "the Reddit archive (Pullpush) did not answer"),
          (r"\b429\b|Too Many Requests", "the site said: too many requests"),
          (r"Requested format is not available", "no 1080p version of the video"),
          (r"No streams read from", "YouTube gave no list of streams"),
@@ -15,7 +15,13 @@ FETCH = {words for _, words in KNOWN[:-1]} | {NO_VIDEO}      # these happen befo
 
 def reason(text):
     """The first known cause found in what a tool said, or None."""
-    return next((words for pattern, words in KNOWN if re.search(pattern, str(text), re.I)), None)
+    for pattern, words in KNOWN:
+        m = re.search(pattern, str(text), re.I)
+        if m: return words + (f": {m[1]}" if m.groups() and m[1] else "")
+
+def note(text):
+    """On GitHub: shown on the run's own page, where anyone can read it. Only for reasons made of our own words."""
+    if CI: print(f"::notice::{text}", flush=True)
 
 class Heard:
     def __init__(self, out): self.out, self.parts = out, []
@@ -37,5 +43,5 @@ def report(who, reasons, missing=0):
     lines = [f"{who}: 0 clips this run, nothing was posted."]
     if reasons: lines += ["What happened:"] + [f"• {n}x {r}" if n > 1 else f"• {r}" for r, n in collections.Counter(reasons).most_common(8)]
     if missing: lines.append(f"• {missing} job{'s' if missing > 1 else ''} stopped without a report (look for a red job on GitHub)")
-    if reasons and all(r in FETCH for r in reasons): lines.append("The videos could not be fetched, so the score was never reached.")
+    if reasons and all(r.startswith(tuple(FETCH)) for r in reasons): lines.append("The videos could not be fetched, so the score was never reached.")
     return "\n".join(lines)

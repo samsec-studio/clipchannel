@@ -1,5 +1,5 @@
 """Shared by every script, so the same code runs on this Windows laptop and on Linux (GitHub Actions)."""
-import ctypes, os, re, shutil, signal, subprocess, sys, tempfile, urllib.parse
+import ctypes, os, re, shutil, signal, subprocess, sys, tempfile, time, urllib.parse
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; WINDOWS = sys.platform == "win32"; COOKIES = ROOT / "credentials/cookies.txt"
 FONTS = ROOT / "assets/fonts"; EMOJI = FONTS / "emoji/NotoColorEmoji.ttf"; FONT, FONT_NAME = FONTS / "Montserrat-Black.ttf", "Montserrat Black"
@@ -40,7 +40,23 @@ def saved(f): return f.exists() and f.stat().st_size > 50
 def warn(text):
     if text not in TOLD: TOLD.add(text); print(("::warning::" if os.environ.get("GITHUB_ACTIONS") else "WARNING: ") + text, flush=True)
 
+# YouTube's player clients to ask next when it refuses: (send the login, clients). With a login yt-dlp leaves out visionos, the one that gave 1080p
+# without a login on 2026-12-30; ios, android and the web ones gave none that day but YouTube changes often. tv_embedded is gone from yt-dlp.
+CLIENTS = ((False, "visionos,android_vr"), (True, "web_safari,mweb,web_embedded"), (False, "ios,android,tv_simply"))
+REFUSED = re.compile(r"(?i)not a bot|HTTP Error 403|DRM protected|Requested format is not available")
+
 def ytdlp(*args, timeout=900, cookies=True):
+    """yt-dlp, asked again with other YouTube clients when YouTube refuses. All tries share the time limit. The first answer's error is the one returned."""
+    t = time.time(); first = r = _ytdlp(*args, timeout=timeout, cookies=cookies)
+    if not any(re.search(r"youtube\.com/|youtu\.be/", str(a)) for a in args) or any(str(a).startswith("youtube:") for a in args): return r
+    for login, clients in CLIENTS:
+        left = timeout - (time.time() - t)
+        if r[0] in (0, None) or left < 15 or not REFUSED.search(r[2]): break
+        if login and not (cookies and saved(COOKIES)): continue
+        r = _ytdlp("--extractor-args", f"youtube:player_client={clients}", *args, timeout=left, cookies=login)
+    return r if r[0] == 0 else first
+
+def _ytdlp(*args, timeout=900, cookies=True):
     """yt-dlp with the right login. Instagram and Reddit addresses: their file in credentials/, or else (on this PC) the Chrome login. Other addresses: credentials/cookies.txt when cookies=True.
     Each run gets its own copy of a file, because yt-dlp rewrites it and several can run at once."""
     s = next(filter(None, map(site, args)), None); own = LOGINS.get(s); f = own or (COOKIES if cookies else None); d = None; ck = []; chrome = False

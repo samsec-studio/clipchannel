@@ -17,6 +17,7 @@ from common import LOGINS, saved, site, ytdlp
 AGENT = "windows:clip-scout:1.0 (personal research, post details only)"
 SAVED, LOGIN = ROOT / "temp/reddit", ROOT / "credentials/reddit.json"
 PULLPUSH = "https://api.pullpush.io/reddit/search/submission/?"
+SEEN = {}                                  # details of the posts already listed, so that no post is asked for twice
 
 def config(): return json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))
 def address(sub, period, limit, host="https://reddit.com", ext=".json"): return f"{host}/r/{sub}/top{'/' + ext if ext else ''}?t={period}&limit={limit}"
@@ -126,14 +127,15 @@ def posts(category="wasted_meme"):
         yield from listings(c, head, category)
         if not out: yield from saved_pages()
     try:
-        head = login()
+        try: head = login()
+        except (OSError, ValueError, KeyError) as x: head = None; print(f"Reddit's app login was refused ({why(x)}), so I asked Pullpush.")
         wanted = {s.lower() for s in subreddits(c, category)}
         for name, data in sources(head):
             n = 0
             for d in (q["data"] for q in data.get("data", {}).get("children", [])):
                 v = ((d.get("secure_media") or d.get("media") or {}) or {}).get("reddit_video") or {}
                 if d.get("subreddit", "").lower() not in wanted or not d.get("is_video") or d.get("over_18") or d.get("removed_by_category") or not r["min_seconds"] <= v.get("duration", 0) <= r["max_seconds"] or d.get("score", 0) < r["min_score"]: continue
-                h = max((time.time() - float(d["created_utc"])) / 3600, 1); s, k = d["score"], d.get("num_comments", 0); n += 1
+                h = max((time.time() - float(d["created_utc"])) / 3600, 1); s, k = d["score"], d.get("num_comments", 0); n += 1; SEEN[d["id"]] = d
                 out[d["id"]] = {"platform": "Reddit", "id": d["id"], "title": d["title"][:140], "url": "https://www.reddit.com" + d["permalink"], "creator": "u/" + d.get("author", "?"), "subreddit": d["subreddit"], "views": s, "likes": s, "comments": k, "shares": d.get("num_crossposts", 0), "duration": v["duration"], "height": v.get("height"), "posted": float(d["created_utc"]), "video": video_of(d)[1], "hours_old": round(h, 1), "views_per_hour": round(s / h, 1), "score": round(s / h * d.get("upvote_ratio", 1) * (1 + 30 * d.get("num_crossposts", 0) / max(s, 1)), 1), "exact": True, "description": "", "cover": d.get("thumbnail"), "niche": "wasted_meme"}
             print(f"reddit  {name}: {n} fit", flush=True)
         for q in sorted(out.values(), key=lambda q: -q["score"])[:10]: q["top_comments"] = top_comments(q["id"], head)      # only for the leaders
@@ -151,14 +153,14 @@ def plan_of(url, category, permission, strict=False):
     import subprocess
     m = re.search(r"/comments/(\w+)", url)
     if not m: sys.exit("That is not a Reddit post address.")
-    try: post = next(iter(pullpush(ids=m[1])), None)
+    try: post = SEEN.get(m[1]) or next(iter(pullpush(ids=m[1])), None)
     except (OSError, ValueError, KeyError) as x: post = None; print(f"Pullpush gave no details for this post ({why(x)}).")
     if post and post.get("over_18"): sys.exit("That post is marked adults only, so nothing was downloaded.")
     src = ROOT / f"source/reddit_{m[1]}.mp4"; src.parent.mkdir(exist_ok=True)
     how = ("--user-agent", AGENT, "-f", "bestvideo[height>=1080]+bestaudio/best[height>=1080]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src))
-    c, o, e = ytdlp(*how, url, timeout=180, cookies=False)      # a Reddit address: ytdlp adds the Reddit login itself
-    video = video_of(post)[1] if post else None
-    if not src.exists() and video: c, o, e = ytdlp(*how, video + "/DASHPlaylist.mpd", timeout=180, cookies=False)      # picture and sound (Reddit's "fallback" link has no sound)
+    video = video_of(post)[1] if post else None; e = ""
+    if video: c, o, e = ytdlp(*how, video + "/DASHPlaylist.mpd", timeout=180, cookies=False)      # the video server first: reddit.com refuses more often. Picture and sound (Reddit's "fallback" link has no sound)
+    if not src.exists(): c, o, e2 = ytdlp(*how, url, timeout=180, cookies=False); e = e2 or e      # a Reddit address: ytdlp adds the Reddit login itself
     if not src.exists(): sys.exit("The download did not work: " + (e.strip().splitlines() or ["?"])[-1][:300])
     info = src.with_suffix(".info.json"); i = json.loads(info.read_text(encoding="utf-8")) if info.exists() else {}
     if (i.get("age_limit") or 0) >= 18: src.unlink(); info.unlink(missing_ok=True); sys.exit("That post is marked adults only, so I deleted the download.")

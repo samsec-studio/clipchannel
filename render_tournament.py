@@ -2,6 +2,7 @@
    python render_tournament.py render --niche streamers --slot 0     one candidate -> output/tournament/streamers_0.mp4 + .json
    python render_tournament.py pick --keep 2                          ranks every .json there and delivers the winners
    python render_tournament.py all --niche streamers                  all six one after another on this PC (slow)
+   python render_tournament.py all --niche football --review          the same, but the winners only go to Telegram: never posted, never queued
    python render_tournament.py couples --keep 2                       couples memes from Reddit, to Telegram only, with the creator's name and link
 The score is about picture and sound: the quality check, sharpness, movement, cuts on the beat, loudness. It cannot tell which moment is funnier."""
 import argparse, hashlib, json, os, shutil, subprocess, sys, time
@@ -28,7 +29,7 @@ def score(report, moved, sync, sharp_warn):
 
 def skip(name, why):
     """Leaves the reason beside the candidates, so that pick() can send it."""
-    DIR.mkdir(parents=True, exist_ok=True); (DIR / f"{name}.status").write_text(why, encoding="utf-8"); print(f"{name}: SKIPPED, {why}")
+    DIR.mkdir(parents=True, exist_ok=True); (DIR / f"{name}.status").write_text(why, encoding="utf-8"); print(f"{name}: SKIPPED, {why}"); outcome.note(f"{name}: {why}")
 
 def render(niche, slot):
     import auto_director as director, branding, promo, qa_check, slices, viral_radar as radar, vod_miner
@@ -61,7 +62,7 @@ def render(niche, slot):
     if not report["passed"]: why.append("failed the picture and sound check")
     why += seen["problems"][:2]
     if yts.length(out) > yts.MAX_SECONDS + .5: why.append(f"longer than {yts.MAX_SECONDS} seconds")
-    out.with_suffix(".json").write_text(json.dumps({"name": name, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and (not eye or eye["passed"]), "why": why, "beat_sync": sync, "motion": round(moved, 2),
+    out.with_suffix(".json").write_text(json.dumps({"name": name, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and (not eye or eye["passed"]), "why": why, "vision": eye["score"] if eye else None, "beat_sync": sync, "motion": round(moved, 2),
         "moment": {"video": m["video"], "start": m["start"], "end": m["end"]}, "who": director.names(used), "title": meta["title"], "description": meta["description"], "tags": meta["tags"]}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{name}: rendered and measured")
 
@@ -77,17 +78,18 @@ def rank(rows):
     """Passing the quality check comes first, then the score."""
     return sorted(rows, key=lambda r: (r["passed"], r["score"]), reverse=True)
 
-def nothing(rows):
+def nothing(rows, niche=""):
     """No winner: tell the owner what happened to every candidate."""
     import instagram_publisher as insta
-    skipped = [f.read_text(encoding="utf-8") for f in sorted(DIR.glob("*.status"))] if DIR.exists() else []; channel = os.environ.get("CHANNEL") or (insta.channel_for(rows[0]["niche"]) if rows else "")
+    skipped = [f.read_text(encoding="utf-8") for f in sorted(DIR.glob(f"{niche}*.status"))] if DIR.exists() else []; channel = os.environ.get("CHANNEL") or (insta.channel_for(niche or rows[0]["niche"]) if niche or rows else "")
     reasons = [" + ".join(r.get("why") or ["failed the check"]) for r in rows] + skipped
     text = outcome.report(insta.channels().get(channel, {}).get("handle", "Tournament"), reasons, max(0, COUNT - len(reasons))); print(f"no winner among {len(reasons)} candidates" if CI else text)
     if notify.ready(): notify.message(text)
 
-def pick(keep):
-    rows = rank([json.loads(f.read_text(encoding="utf-8")) for f in DIR.glob("*.json")]) if DIR.exists() else []
-    if not any(r["passed"] for r in rows): nothing(rows)
+def pick(keep, niche="", review=False):
+    """niche: only that channel's candidates (on this PC both can lie in the folder). review: to Telegram only, not queued and not posted."""
+    rows = rank([json.loads(f.read_text(encoding="utf-8")) for f in DIR.glob(f"{niche}*.json")]) if DIR.exists() else []
+    if not any(r["passed"] for r in rows): nothing(rows, niche)
     if not rows: print("SKIPPED: no candidates to choose from today."); return
     for i, r in enumerate(rows): print(f"{i + 1}. {r['name']}: score {r['score']}" + ("" if r["passed"] else " (failed the check)") + ("  <- winner" if i < keep and r["passed"] else ""))
     h = yts.history(); win = ROOT / "output/winners"; win.mkdir(parents=True, exist_ok=True)
@@ -96,8 +98,9 @@ def pick(keep):
         f = win / winner_name(r); shutil.copyfile(DIR / f"{r['name']}.mp4", f)
         f.with_suffix(".txt").write_text(f"{r['title']}\n\n{r['description']}\n\nTags: {', '.join(r['tags'])}\n", encoding="utf-8")
         h.setdefault("used", []).append({**r["moment"], "made": f"auto_{time.strftime('%Y%m%d_%H%M')}_{r['niche']}"}); yts.save(h)
-        if notify.ready(): print("  sent to Telegram" if notify.video(f, f"{r['title']}\nscore {r['score']}") else "  not sent")
-        vault_scheduler.add(f, False, r["niche"], r["title"], r["description"], r["tags"]); h = yts.history()
+        if notify.ready(): print("  sent to Telegram" if notify.video(f, f"{r['title']}\n" + ("FOR REVIEW, not posted\n" if review else "") + (f"vision {r['vision']}/100, " if r.get("vision") is not None else "") + f"picture and sound {r['score']}") else "  not sent")
+        if not review: vault_scheduler.add(f, False, r["niche"], r["title"], r["description"], r["tags"]); h = yts.history()
+    if review: return
     if os.environ.get("UPLOAD") == "true" and won: reel(won[0], win / winner_name(won[0]))
     vault_scheduler.run(upload=os.environ.get("UPLOAD") == "true")
 
@@ -140,14 +143,15 @@ def couples(keep):
         made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
     print(f"{made} couples memes made")
+    if not made: outcome.note("; ".join(dict.fromkeys(tried))[:300])
     if not made and notify.ready(): notify.message(outcome.report("@nearr.couples", tried))
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("do", choices=["render", "pick", "all", "couples"]); ap.add_argument("--niche", default="streamers"); ap.add_argument("--slot", type=int, default=0); ap.add_argument("--keep", type=int, default=2); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("do", choices=["render", "pick", "all", "couples"]); ap.add_argument("--niche", default="streamers"); ap.add_argument("--slot", type=int, default=0); ap.add_argument("--keep", type=int, default=2); ap.add_argument("--review", action="store_true"); a = ap.parse_args()
     if a.do == "render": render(a.niche, a.slot)
-    elif a.do == "pick": pick(a.keep)
+    elif a.do == "pick": pick(a.keep, review=a.review)
     elif a.do == "couples": couples(a.keep)
     else:
         for k in range(COUNT): subprocess.run([sys.executable, __file__, "render", "--niche", a.niche, "--slot", str(k)], cwd=ROOT)
-        pick(a.keep)
+        pick(a.keep, a.niche, a.review)

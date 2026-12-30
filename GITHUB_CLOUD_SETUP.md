@@ -42,6 +42,7 @@ YouTube often blocks rented machines with "Sign in to confirm you're not a bot".
 | `YT_COOKIES_TXT` | everything inside the spare account's cookies file (youtube.com only; GitHub allows 48 KB) |
 | `IG_COOKIES_TXT` | optional: `credentials/ig_cookies.txt`, a spare Instagram account's cookies (instagram.com only) |
 | `REDDIT_COOKIES_TXT` | optional: `credentials/reddit_cookies.txt`, a spare Reddit account's cookies (reddit.com only) |
+| `REDDIT_APP_JSON` | optional: Reddit's own app login, `{"client_id": "...", "client_secret": "..."}`. Used before Pullpush, which often refuses GitHub's computers |
 
 A cookies file is as good as the password, and a site can ban an account that a program uses, so use spare accounts. Sites often refuse GitHub's computers even with a login.
 

@@ -26,6 +26,7 @@ jobs:
       - name: Write the Reddit login
         env:
           REDDIT_COOKIES_TXT: ${{ secrets.REDDIT_COOKIES_TXT }}
+          REDDIT_APP_JSON: ${{ secrets.REDDIT_APP_JSON }}
         run: python3 tools/ci_secrets.py
       - name: Look for posts that are taking off
         id: radar

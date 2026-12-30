@@ -233,6 +233,7 @@ jobs:
       - name: Write the logins
         env:
           REDDIT_COOKIES_TXT: ${{ secrets.REDDIT_COOKIES_TXT }}
+          REDDIT_APP_JSON: ${{ secrets.REDDIT_APP_JSON }}
         run: python tools/ci_secrets.py
       - name: Make couples memes and send them to Telegram
         env:
