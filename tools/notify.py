@@ -1,5 +1,5 @@
 """Sends to your own Telegram chat when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set (.env here, or GitHub secrets). Neither is ever printed."""
-import hmac, json, os, shutil, subprocess, tarfile, tempfile, urllib.request, uuid
+import hmac, io, json, os, shutil, subprocess, tarfile, tempfile, urllib.request, uuid
 from pathlib import Path
 
 def setting(name):
@@ -11,9 +11,10 @@ def setting(name):
 def ready(): return bool(setting("TELEGRAM_BOT_TOKEN") and setting("TELEGRAM_CHAT_ID"))
 
 def _post(method, data, kind):
+    """Sent in pieces (BytesIO): the time limit is for each piece, so slow internet can finish a big video."""
     url = f"https://api.telegram.org/bot{setting("TELEGRAM_BOT_TOKEN")}/{method}"
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data, {"Content-Type": kind}), timeout=300) as r: return bool(json.loads(r.read()).get("ok"))
+        with urllib.request.urlopen(urllib.request.Request(url, io.BytesIO(data), {"Content-Type": kind, "Content-Length": str(len(data))}), timeout=300) as r: return bool(json.loads(r.read()).get("ok"))
     except Exception as x: print(f"Telegram: could not send ({type(x).__name__})"); return False      # the address holds the token, so the error text is not shown
 
 def message(text):
