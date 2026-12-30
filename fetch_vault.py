@@ -213,7 +213,9 @@ def main():
         for p in jobs(c, need) if need else ():
             try: kept += bool(send(p))
             except (*SLOW, r2.R2Error) as x: print(f"  could not be stored: {str(x)[:160]}", flush=True)
-        for f in set(parts.glob("*")) - had: f.unlink(missing_ok=True)      # only what this run downloaded; the vault has its own copy
+        for f in set(parts.glob("*")) - had:                               # only what this run downloaded; the vault has its own copy
+            try: f.unlink(missing_ok=True)
+            except OSError: pass                                           # another program is using it: it stays
         if need and kept == before: print("  nothing good enough was found this time")
     if a.yes and not a.only and (kept or not short): DONE.write_text(today(), encoding="utf-8")      # something was stored, or nothing was needed
     print(f"{kept} packages added." if a.yes else "Run again with --yes to fetch them."); return 0

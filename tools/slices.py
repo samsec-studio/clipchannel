@@ -3,22 +3,30 @@ import concurrent.futures as cf, difflib, json, re, shutil, subprocess, sys, tim
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; TMP = ROOT / "temp/slices"; PAD = 2
 
+def whole(f, seconds):
+    """Did the part arrive? A broken download leaves a file with almost nothing in it."""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.replace(",", " ").split()
+    t = [float(x) for x in r if re.fullmatch(r"-?\d+(\.\d+)?", x)]; return len(t) > 12 and max(t) - min(t) >= .6 * seconds
+
 def fetch(url, a, b, yt, height=1440):
     vid = re.search(r"(?:v=|youtu\.be/|live/|shorts/)([\w-]{11})", url)[1]; a, b = max(0, a - PAD), b + PAD; a = int(a); b = int(b + .99); big = height > 1440; f = TMP / f"{vid}_{a}_{b}{'_4k' if big else ''}_hd.mp4"; TMP.mkdir(parents=True, exist_ok=True)
     for g in TMP.glob(f"{vid}_*_hd.mp4"):                                   # a part we already have may cover this one
         m = re.fullmatch(r"(\d+)_(\d+)(_4k)?_hd", g.stem[12:])
         if not m or big and not m[3]: continue                             # an older, smaller copy will not do when 4K is asked for
         x, y = int(m[1]), int(m[2])
-        if x <= max(0, a + PAD - .5) and x <= a + 1 and y >= b - 1: return g, x
+        if x <= max(0, a + PAD - .5) and x <= a + 1 and y >= b - 1 and whole(g, 1.5): return g, x
     if shutil.disk_usage(ROOT).free < 5e9: sys.exit("Less than 5 GB free on this disk, so I stopped before downloading.")
     if not f.exists():
         t = time.time()
         import fastslice
-        try: fastslice.fetch(url, a, b, f, height)
+        try:
+            fastslice.fetch(url, a, b, f, height)
+            if not whole(f, b - a - 2 * PAD): raise RuntimeError("the part arrived broken")
         except (RuntimeError, subprocess.CalledProcessError, OSError, IndexError) as x: f.unlink(missing_ok=True); print(f"  part {a:.0f}-{b:.0f} s: using yt-dlp's slower way ({str(x)[:120]})", flush=True)
         for wait in () if f.exists() else (150, 240, 400):                  # YouTube sometimes stops sending: give up on that try and ask again
             c, o = yt("-f", f"bestvideo[height>=1080][height<={height}][ext=mp4][dynamic_range=?SDR]+bestaudio[ext=m4a]/bestvideo[height>=1080][dynamic_range=?SDR]+bestaudio/best[height>=1080]/bestvideo[width>=1900]+bestaudio", "--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts", "--merge-output-format", "mp4", "-o", str(f), url, "--downloader-args", "ffmpeg_i:-rw_timeout 25000000", timeout=wait)
-            if f.exists(): break
+            if f.exists() and whole(f, b - a - 2 * PAD): break
+            f.unlink(missing_ok=True)
             f.with_name(f.name + ".part").unlink(missing_ok=True); print(f"  part {a:.0f}-{b:.0f} s: trying again", flush=True)
         if not f.exists(): sys.exit(f"Could not download {a:.0f}-{b:.0f} s:\n" + o[-900:])
         print(f"fetched {a:.0f}-{b:.0f} s: {f.stat().st_size / 1e6:.1f} MB in {time.time() - t:.0f}s", flush=True)

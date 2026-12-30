@@ -186,13 +186,24 @@ def lift(src, t):
     f = next(iter(decode(proxy(src), t, .2, 10, 160, 90)), None); m = 90 if f is None else float(f.mean())
     return float(np.clip(1.0 + (70 - m) / 95, .96, 1.5))
 
+def bars(src, start, dur):
+    """(top, bottom) black bars of this one shot as shares of the picture: every shot of a scene pack can have its own, and the picture may drift, so the biggest one counts. A dark scene has no hard edge and is left alone."""
+    tops, ends = [], []
+    for f in decode(proxy(src), start, max(.4, min(dur, 3.0)), 8, 480, 540):
+        rows = np.percentile(cv2.cvtColor(f, cv2.COLOR_BGR2GRAY), 95, axis=1)
+        for side, r in ((tops, rows), (ends, rows[::-1])):
+            n = int(np.argmax(r > 18)) if (r > 18).any() else 0; side.append(n if 0 < n < 100 and r[max(0, n - 3)] < 8 and r[n + 2] - r[max(0, n - 3)] > 15 else 0)      # black, then a picture within a few rows
+    def share(v):
+        m = max(v, default=0); return (m + 2) / 540 if m >= 1 else 0.0
+    return share(tops), share(ends)
+
 def play(src, start, seconds, speed, hold, invent=False):
     """`seconds` of slow motion as finished 60 fps frames (30 different ones a second, each shown twice), only the strip of picture the crop needs. New in-between frames are made where the footage has too few, or always (invent).
     Yields (frame, crop centre in that strip, extra move down that keeps the hair in the picture as the zoom grows)."""
-    sw, sh, _ = probe(src); need = min(seconds * speed, hold); x, top, _, _ = track(src, start, need); cw = min(sw, sh * W / H)
+    sw, sh, _ = probe(src); need = min(seconds * speed, hold); x, top, _, _ = track(src, start, need); up, down = bars(src, start, need); y0 = int(up * sh / 2) * 2; full = sh; sh = int((sh - y0 - down * sh) / 2) * 2; top = top if top is None else (top * full - y0) / sh; cw = min(sw, sh * W / H)
     lo = int(max(0, x.min() * sw - cw / 2 - 8)) // 2 * 2; hi = min(sw, int(x.max() * sw + cw / 2 + 8) // 2 * 2); lo, hi = max(0, min(lo, int(sw - cw) // 2 * 2)), max(hi, int(cw) // 2 * 2 + 2); hi = min(hi, sw)
     smooth = invent or real_fps(src, start, need) * speed < 27
-    chain = [f"crop={hi - lo}:{sh}:{lo}:0"] + (["mpdecimate=max=4"] if smooth else []) + [f"setpts=(PTS-STARTPTS)/{speed}"] + ([f"minterpolate=fps={FOOT}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"] if smooth else [f"fps={FOOT}"]) + [GRADE.format(gamma=lift(src, start))]
+    chain = [f"crop={hi - lo}:{sh}:{lo}:{y0}"] + (["mpdecimate=max=4"] if smooth else []) + [f"setpts=(PTS-STARTPTS)/{speed}"] + ([f"minterpolate=fps={FOOT}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"] if smooth else [f"fps={FOOT}"]) + [GRADE.format(gamma=lift(src, start))]
     wide, high = hi - lo, sh
     if smooth and sh > H: wide, high = int(wide * H / sh / 2) * 2, H; chain.insert(1, f"scale={wide}:{high}:flags={SWS}")      # new frames are drawn at the finished size: from 4K that is all there is to see
     n = int(round(seconds * FPS)); size = wide * high * 3; extra = min(.35, max(0.0, hold - need))
