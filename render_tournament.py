@@ -44,8 +44,8 @@ def render(niche, slot):
         ms = director.moments(S[:cfg["streams_to_check"] * 2], niche, h.get("used", []), set(follow["words"] if follow else ()), COUNT)      # every slot sees the same list
       if slot >= len(ms): skip(name, outcome.reason(heard.text()) or f"only {len(ms)} new moments in the newest streams"); return
       with outcome.listen() as heard:
-        m = ms[slot]; extra = 30                                   # room for the last line, and for the outcome of a scam or a giveaway
-        files = slices.fetch_all([(m["url"], m["start"], m["end"] + extra)], vod_miner.yt); out = DIR / f"{name}.mp4"
+        m = ms[slot]; extra = 45                                   # room for the last line, and for the outcome of a scam or a giveaway
+        files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + extra)], vod_miner.yt); out = DIR / f"{name}.mp4"
         r = director.plan([m], files, niche, str(out), promo.badge(niche), 1)
     except director.Unresolved as x: skip(name, str(x)); return
     except (SystemExit, RuntimeError, OSError, subprocess.CalledProcessError) as x: skip(name, outcome.reason(f"{x}\n{heard.text() if heard else ''}") or f"the stream was not available ({type(x).__name__})"); return
@@ -63,7 +63,7 @@ def render(niche, slot):
     why = [visual_director.verdict(eye)] if eye and not eye["passed"] else []
     if not report["passed"]: why.append("failed the picture and sound check")
     why += seen["problems"][:2]
-    if yts.length(out) > yts.MAX_SECONDS + .5: why.append(f"longer than {yts.MAX_SECONDS} seconds")
+    if yts.length(out) > yts.MAX_SECONDS + .05: why.append(f"longer than {yts.MAX_SECONDS} seconds")
     out.with_suffix(".json").write_text(json.dumps({"name": name, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and (not eye or eye["passed"]), "why": why, "vision": eye["score"] if eye else None, "beat_sync": sync, "motion": round(moved, 2),
         "moment": {"video": m["video"], "start": m["start"], "end": m["end"]}, "who": director.names(used), "title": meta["title"], "description": meta["description"], "tags": meta["tags"]}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{name}: rendered and measured")
@@ -124,18 +124,29 @@ def reel(best, video):
 
 LANES = {"couples": ("couples_meme", "@nearr.couples", "couples"), "chaos": ("wasted_meme", "@doomroast.clips", "Doomroast")}      # what to look for, whose account, its name in the log
 
+def turns(lane, day=None):
+    """The Reddit pillars of the lane's account (config/vault_sources.json), today's first: another one leads every day."""
+    import fetch_vault
+    P = [p for p in fetch_vault.pillars({"couples": "channel_nearr", "chaos": "channel_doomroast"}[lane]) if p["engine"] == "reddit"]; day = int(time.time() // 86400) if day is None else day
+    return [P[(day + i) % len(P)] for i in range(len(P))] or [{}]
+
 def couples(keep, lane="couples"):
     """Popular Reddit posts made into memes and sent to Telegram with the creator's name and link: couples for NEARR, chaos for Doomroast.
     They are other people's videos, so nothing here uploads or queues them. Public logs get no titles, names or links."""
     import qa_check, reddit_scout
     import auto_director, visual_director                 # loaded before the output is muted: they set up the real one
     kind, handle, name = LANES[lane]; used_file = ROOT / f"state/{lane}_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
-    with outcome.listen() as heard: posts = [p for p in reddit_scout.posts(kind) if p["id"] not in used]
+    posts = []
+    for p in turns(lane):                                                  # the pillar whose turn it is first, then the others fill up
+        reddit_scout.ONLY = p.get("subreddits", [])
+        with outcome.listen() as heard: posts += [{**q, "judge": p.get("judge")} for q in reddit_scout.posts(kind) if q["id"] not in used and all(q["id"] != o["id"] for o in posts)][:8]
+        if len(posts) >= 8 * keep: break
+    reddit_scout.ONLY = []
     print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [outcome.reason(heard.text()) or f"no {name} post that was not used before"]
     for post in posts[:15]:
         if made >= keep: break
         try:
-            with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True)
+            with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True, judge=post.get("judge"))
             used.append(post["id"])
             if not plan:
                 eye = ROOT / f"state/vision/reddit_{post['id']}.json"; tried.append(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else "nobody could look at it" if lane == "chaos" else "not from a couples subreddit"); print("passed over: " + tried[-1]); continue

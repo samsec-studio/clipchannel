@@ -16,6 +16,8 @@ jobs:
   poll:
     runs-on: ubuntu-latest
     timeout-minutes: 30            # Instagram can take minutes to process each video
+    outputs:
+      learn: ${{ steps.act.outputs.learn }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,6 +42,7 @@ jobs:
       - name: FFmpeg, for the Instagram copy
         run: command -v ffmpeg ffprobe || { sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
       - name: Act on the approvals
+        id: act
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -64,3 +67,29 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp output state
+  learn:                           # videos sent with /learn: only numbers and a few general words are kept, in the private vault
+    needs: poll
+    if: needs.poll.outputs.learn == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Measure the references
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+        run: python tools/reference_learner.py queue
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp work output state

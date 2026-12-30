@@ -29,6 +29,7 @@ Free clipping setup. Everything runs on this laptop: no subscription and no AI k
     .venv\Scripts\python tools\promo.py                                     (tracked App Store links for your bios)
     .venv\Scripts\python caption_linter.py --from "post title"              (three caption drafts)
     .venv\Scripts\python fetch_vault.py [--yes] [--only lumacue]          (fills the Cloudflare vault for the daily batch; steps in CLOUDFLARE_SETUP.md)
+    .venv\Scripts\python tools\reference_learner.py lumacue clip.mp4     (learns pace, length and framing from a 10/10 clip; only numbers are kept)
     .venv\Scripts\python tools\vault.py status                              (what waits, what is approved, what is posted)
     .venv\Scripts\python tools\slowed.py [SOUND.mp3]                       (a slowed + reverb version of a sound you have)
     .venv\Scripts\python analytics_brain.py --dry-run                      (what worked on Instagram; advice only)

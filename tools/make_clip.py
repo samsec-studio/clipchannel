@@ -227,6 +227,9 @@ def main():
     pulse = R.get("pulse"); pulse_at = []                                   # a calm preset: no bursts or beat flicker, one soft push-in on the climax
     if pulse: flashes, exposures = [], []; pulse_at = [co] if co is not None and co < total else []
     tight = p.get("max_zoom", 1.02 if p.get("ranks") else None)             # a ranking keeps the natural framing: 100% to 102%, never more
+    natural = p.get("preset") in ("cinematic_drama", "action_cinema") or p.get("scene") in ("movie_action", "romance", "cinema")      # films and dramas fill the frame at 1.00x; 1.03x only for three frames on the music's drop (user, 2026-12-30)
+    if natural:
+        for q in P: q["trans"] = "whip" if q["trans"] == "zoom" else q["trans"]
     box = R.get("frame"); y0 = int(box[0] * H) // 2 * 2 if box else 0; y1 = int(box[1] * H) // 2 * 2 if box else H   # a cinema frame on black
     view = (W, y1 - y0); aspect = view[0] / view[1]
     stickers = [look.Sticker(q, x) for x, q in events("stickers")]; labels = events("labels"); freeze = next((q for q in P if q["kind"] == "freeze"), None)
@@ -306,7 +309,10 @@ def main():
             for x in pulse_at:
                 if 0 <= t - x < .3: z += pulse * (1 - (t - x) / .3) ** 2
             if tight: z = 1.0 + (tight - 1.0) * min(1.0, sum(beat_physics.punch(t - x) for x in punch))
-            img = look.warp(fr, 1.04 + .05 * i / q["n"], mx, my) if cx is None and not box else look.reframe(fr, .5 if cx is None else cx[min(i, len(cx) - 1)], z, mx + qx, my + qy, 1, view)
+            if natural:                                                     # no drift, no push-in; a shake only as far as the three-frame punch leaves room
+                beat = (t - co) * 30 + 1e-3 if music and co is not None else -1; z = 1 + .03 * (1 - int(beat) / 3) if 0 <= beat < 3 else 1.0; room = z - 1
+                mx, my = float(np.clip(qx, -room * view[0] / 2, room * view[0] / 2)), float(np.clip(qy, -.58 * room * view[1], .42 * room * view[1])); qx = qy = 0
+            img = look.warp(fr, 1.0 if natural else 1.04 + .05 * i / q["n"], mx, my) if cx is None and not box else look.reframe(fr, .5 if cx is None else cx[min(i, len(cx) - 1)], z, mx + qx, my + qy, 1, view)
             if cx is not None: shot = img
             if box: canvas = np.zeros((H, W, 3), np.uint8); canvas[y0:y1] = img; img = canvas
             if peak_img is None and t >= peak: peak_img = img.copy()              # clean picture for the cover
@@ -348,7 +354,7 @@ def main():
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(info[q["src"]][0][1] for q in P), "preset": p.get("preset"), "peak": round(peak, 2), "title": clip_title}, ensure_ascii=False), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "film": natural, "peak": round(peak, 2), "title": clip_title}, ensure_ascii=False), encoding="utf-8")
     if peak_final is not None: cover = out.with_name(out.stem + "_cover.jpg"); cover.write_bytes(cv2.imencode(".jpg", peak_final, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes())    # it already carries its words
     else: cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")

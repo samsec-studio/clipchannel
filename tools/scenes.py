@@ -1,0 +1,122 @@
+"""Whole scenes for the three accounts: one moment of a film, a drama, an anime or a sketch, as long as its story needs (14 to 58 seconds).
+What to look for is in config/vault_sources.json ("pillars"). fetch_vault.py calls plan(); nothing is posted from here.
+A wide window (75 s) around the most replayed spot is fetched, never a full film or episode. The vision model says where the story starts and ends,
+and bounds() moves both to a camera cut or a breath, so no line is cut in half. A logo or subtitles burned into the picture: passed over, never cropped away."""
+import concurrent.futures as cf, json, re, subprocess, sys
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
+import speech
+from common import ytdlp
+
+FILM = ("movie_action", "romance", "cinema")       # real films and dramas: never zoomed, and never mostly tight faces (user, 2026-12-30)
+TIGHT = .35                                        # the share of the clip in which a face may fill the picture
+DARK = .10                                         # darker than this on average, a phone shows only shadows
+WINDOW, LEAST, LONGEST = 75.0, 14.0, 57.5          # the last half second is room for rounding: nothing over 58 s is ever made
+NOT_A_SCENE = re.compile(r"trailer|teaser|preview|interview|behind the|making of|reaction|review|recap|explained|breakdown|\bamv\b|\bfmv\b|#shorts|\bedits?\b|gameplay|lyrics|\bost\b|soundtrack|full (?:movie|episode|film)|"
+                         r"compilation|\btop ?\d+|ranking|tutorial|how to|eng ?sub|with sub|sub(?:titulado|title)|audio only|podcast|hot scenes?|cover\b|piano|theme song", re.I)
+
+def found(p, most=12):
+    """Uploads that fit a pillar, sharp and clean ones first (4K, scene packs), then the most watched. Metadata only."""
+    got = {}; lo, hi = p.get("min_seconds", 25), p.get("max_minutes", 15) * 60
+    look = [(f"ytsearch10:{q}", 10) for q in p.get("queries", [])] + [(c, 25) for c in p.get("channels", [])]
+    with cf.ThreadPoolExecutor(4) as pool: answers = list(pool.map(lambda t: ytdlp("--flat-playlist", "--dump-json", "--ignore-errors", "--no-warnings", "--playlist-end", str(t[1]), t[0], timeout=150)[1], look))
+    for out in answers:
+        for line in out.splitlines():
+            try: v = json.loads(line)
+            except ValueError: continue
+            name = v.get("title") or ""; maker = (v.get("channel") or v.get("uploader") or "").lower()
+            if not v.get("id") or not lo <= (v.get("duration") or 0) <= hi or NOT_A_SCENE.search(name): continue
+            if p.get("match") and not re.search(p["match"], name, re.I) or p.get("never") and re.search(p["never"], name, re.I) or any(n in maker for n in p.get("never_channels", [])): continue
+            got[v["id"]] = v
+    return sorted(got.values(), key=lambda v: (not re.search(p.get("prefer", r"\b4k\b|scene ?pack|logo ?less"), v.get("title") or "", re.I), -(v.get("view_count") or 0)))[:most]
+
+def bounds(start, climax, end, words, cuts, length, span=(LEAST, LONGEST)):
+    """(start, end) of the clip in seconds of this file: what the vision model chose, held inside `span` and moved to a camera cut or a breath.
+    The climax and at least 1.5 s after it always stay in. words: [{"s", "e", "w"}], cuts: times of camera cuts."""
+    lo, hi = max(LEAST, span[0]), min(LONGEST, span[1]); length = max(0.0, length - .05); climax = min(max(0.0, climax), length)
+    s = min(max(0.0, start), climax); e = min(length, max(end, climax + 1.5))
+    if e - s > hi:                                                         # too long: the end of the story is worth more than its first seconds
+        e = min(e, max(climax + 1.5, s + hi)) if climax + 1.5 <= s + hi else min(length, climax + 2.5); s = max(s, e - hi)
+    if e - s < lo:                                                         # too short: a little more lead-in, then the reaction
+        s = max(0.0, s - .6 * (lo - (e - s))); e = min(length, max(e, s + lo)); s = max(0.0, min(s, e - lo))
+    talk = speech.phrases(words); inside = lambda t: any(a + .03 < t < b - .03 for a, b in talk)
+    quiet = lambda t, a, b: t is not None and a <= t <= b and not inside(t)
+    # the start: the camera cut nearest to it, else just before the line that is being said
+    near = [c for c in cuts if quiet(c, s - 2.5, min(s + 1.5, climax - 1)) and lo <= e - c <= hi]
+    if near: s = min(near, key=lambda c: abs(c - s))
+    elif inside(s):
+        a = next(a for a, b in talk if a + .03 < s < b - .03); early = max(0.0, a - .1); s = early if s - early <= 3 and e - early <= hi else speech.clear(words, s)
+    # the end: a camera cut after the last line, else the breath after it
+    top = min(length, s + hi); late = [c for c in cuts if quiet(c, max(climax + 1.2, s + lo, e - 1.5), min(top, e + 3))]
+    if late: e = min(late, key=lambda c: abs(c - e))
+    elif inside(e):
+        b = next(b for a, b in talk if a + .03 < e < b - .03); after = next((a for a, _ in talk if a > b + .01), length)
+        if b + .1 <= top: e = min(top, b + .8, max(b + .1, after - .05))
+        else: before = [b for _, b in talk if max(climax + .5, s + lo) <= b <= top]; e = before[-1] + .1 if before else speech.clear(words, top)
+    s = max(0.0, s); e = min(e, s + hi, length)
+    if speech.clear(words, s) >= max(0.0, e - hi): s = max(0.0, speech.clear(words, s))
+    if speech.clear(words, e) >= climax: e = speech.clear(words, e)         # whatever was chosen: never through the middle of a word
+    return round(s, 2), round(e, 2)
+
+def light(f, a, b):
+    """How bright the chosen part is, 0 to 1: the middle of nine pictures."""
+    import numpy as np, style
+    return float(np.median([q.mean() / 255 for q in style.grab(Path(f).resolve(), np.linspace(a + .3, b - .3, 9), 160, 90)] or [0]))
+
+def words_of(f, lang=None):
+    """(words, language) of a file."""
+    subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), *(["--lang", lang] if lang else [])], cwd=ROOT, check=True, capture_output=True)
+    d = json.loads((ROOT / f"work/{Path(f).stem}.json").read_text(encoding="utf-8")); return [{**w, "e": min(w["e"], w["s"] + 1.2)} for q in d["segments"] for w in q["words"] if w["w"]], d.get("language")
+
+def size(f): return tuple(int(x) for x in subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout.strip().strip(",").split(",")[:2])
+
+def sharper(url, a, b, f, off, words):
+    """The chosen part (seconds of the video) in up to 4K, with its words moved to the new clock. The file we have, when that does not work."""
+    import auto_director as director, slices, vod_miner
+    try: g, at = slices.fetch(url, a, b, vod_miner.yt, 2160)
+    except (RuntimeError, OSError, subprocess.CalledProcessError, SystemExit): return f, off
+    g = director.crop_bars(g); W = [{**w, "s": round(w["s"] + off - at, 3), "e": round(w["e"] + off - at, 3)} for w in words]; W = [w for w in W if w["s"] >= 0 and w["s"] + at < b + 2]
+    (ROOT / f"work/{g.stem}.json").write_text(json.dumps({"segments": [{"start": W[0]["s"], "end": W[-1]["e"], "text": " ".join(w["w"] for w in W), "words": W}] if W else []}, ensure_ascii=False), encoding="utf-8"); return g, at
+
+def plan(url, p, channel, folder="scenes"):
+    """Downloads one window and writes the plan. p: the pillar. channel: "channel_doomroast" ... or None. Returns (plan file, None) or (None, why it was passed over)."""
+    import auto_director as director, beat_map, hud, kdrama, mood_matcher, outcome, slices, visual_director, vod_miner
+    code, out, err = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=150)
+    if code or not out.strip().startswith("{"): return None, outcome.reason(err) or "YouTube did not describe it"
+    info = json.loads(out); dur = float(info.get("duration") or 0); vid = info["id"]; title = info.get("title") or ""
+    w, h = info.get("width") or 0, info.get("height") or 0
+    if h < 1080 and w < 1900 or w < h: return None, "no wide 1080p version"
+    if dur > p.get("max_minutes", 15) * 60: return None, "too long: whole films and episodes are never fetched"
+    window = min(90.0, max(65.0, float(p.get("window", WINDOW)))); a = 0.0 if dur <= window + 5 else director.hot_window(info.get("heatmap"), dur, window)
+    f, off = slices.fetch(url, a, min(dur, a + window), vod_miner.yt, 1080)      # 1080p is enough to judge it; only the chosen part is fetched in full size
+    marked = None if p.get("own_channel") else hud.logo(f)                  # a creator's own upload has the creator's own graphics
+    if marked: f.unlink(missing_ok=True); return None, marked + " (a mark is never cropped away)"
+    g = director.crop_bars(f); L = visual_director.length(g); W, lang = words_of(g, p.get("lang")); said = " ".join(q["w"] for q in W)
+    if director.blocked(said): return None, "a blocked word in what is said"
+    H = beat_map.hits(g); span = tuple(p.get("seconds", (LEAST, LONGEST)))
+    seen = visual_director.judge(g, said if lang == "en" or p.get("lang") else "", p["kind"], title=title, hits=[t for t, _ in H][:12], span=span, channel=channel)
+    if not seen: return None, "no vision model answered, so nobody could judge the scene"
+    if seen["burned_text"] and not p.get("own_channel"): return None, "marks or subtitles on screen"
+    if not seen["passed"]: return None, visual_director.verdict(seen)
+    shots = kdrama.camera_shots(g); cuts = sorted({round(x, 2) for a0, b0 in shots for x in (a0 - .06, b0 + .08) if x > .1}); c = seen["climax_sec"]
+    s, e = bounds(seen["setup_start"], c, seen["end_sec"], W, cuts, L, span)
+    if e - s < LEAST - 1: return None, f"only {e - s:.0f} s of it can be used"
+    if light(g, s, e) < DARK: return None, "too dark to see on a phone"
+    if p["kind"] in FILM:
+        if seen.get("zoomed"): return None, "the footage is already zoomed in on faces"
+        share, opening = kdrama.tight_share(g, s, e)
+        if opening > .5 or share > TIGHT: return None, f"tight face close-ups {'at the start' if opening > .5 else f'in {share:.0%} of it'}"
+    look = p.get("look"); hook = seen["line"]; box = look == "action_cinema"; hits = sorted(((t, v) for t, v in H if s + .5 <= t < e - .5), key=lambda q: -q[1])[:max(3, int((e - s) / 5))]
+    track = [[round(off + t, 2), x] for t, x in director.movement_track(g, s, e - s)] if look == "action_cinema" or p["kind"] == "anime" else "auto"; at = off
+    if h > 1080 or w > 1920: g, at = sharper(url, s + off, e + off, g, off, W)
+    if not box and size(g)[1] < 1080: return None, "the film is too low for a full screen (black bars)"
+    if box and not hook: hook = director.brain_hook(title, said)
+    music = p.get("music", "auto"); own = None if music in (None, "off") else mood_matcher.choose(look or "action_cinema", anchor=c - s, total=e - s) if music == "auto" else music
+    captions = bool(p.get("captions")) and lang == "en"                     # only words the speech model heard in English
+    d = {"preset": look, "style": "hype", "scene": p["kind"], "pillar": p["name"], "channel": channel, "niche": "action_cinema" if channel is None else None, "title": hook or p.get("title", ""), "music": own and (Path(own).relative_to(ROOT).as_posix() if Path(own).is_absolute() else own),
+         "gate": "off", "captions": captions, "cta_text": None, "page": None, "reaction_pip": False, "fps": 60 if channel else 30, "source_title": title, "credit": "" if p.get("own_channel") else info.get("uploader") or "", "source_url": url, "out": f"output/{folder}/{vid}.mp4",
+         ("header" if box else "hook_banner"): hook, "climax_time": round(c + off, 2), "climax_seg": 0,
+         "segments": [{"source": str(g), "offset": at, "start": round(s + off, 2), "end": round(e + off, 2),
+                       "focus": track,
+                       **({"punch": sorted(round(off + t, 2) for t, _ in hits), "shake": sorted(round(off + t, 2) for t, _ in hits[:3])} if p.get("hits") else {})}]}
+    q = ROOT / f"plans/scene_{vid}.json"; q.parent.mkdir(exist_ok=True); q.write_text(json.dumps({k: v for k, v in d.items() if v is not None or k == "music"}, ensure_ascii=False, indent=1), encoding="utf-8"); return q, None

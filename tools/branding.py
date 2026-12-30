@@ -20,16 +20,16 @@ def channel_of(plan):
         if got: return got
     return load()["default_channel"]
 
-LUMACUE = ("football_aura", "cinematic_drama", "kdrama_velocity")
+LUMACUE = ("football_aura", "cinematic_drama", "kdrama_velocity", "anime", "cinema", "romance", "sport")      # presets, styles and kinds of scene (tools/scenes.py)
 def streamer(text):
     """True when a title or account name is about one of the streamers, or streaming in general."""
     S = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8")); names = [n for q in S["original_streams"] for n in (q["full_name"], *q["profiles"])] + S["niches"]["streamers"]["tiktok_profiles"]
     return bool(re.search(r"i\s?show\s?speed|streamer|livestream|twitch|" + "|".join(re.escape(n) for n in names if n not in ("complex", "rap")), str(text), re.I))
 
 def wrong_channel(plan):
-    """Why a plan may not go to Lumacue, or None. Lumacue takes football aura and action K-drama edits, never a streamer's clip (user, 2026-12-30)."""
+    """Why a plan may not go to Lumacue, or None. Lumacue takes sport aura, K-drama, film aura and anime, never a streamer's clip (user, 2026-12-30)."""
     if channel_of(plan) != "channel_lumacue": return None
-    if not {plan.get("preset"), plan.get("style")} & set(LUMACUE): return "Lumacue takes only football aura and K-drama edits"
+    if not {plan.get("preset"), plan.get("style"), plan.get("scene")} & set(LUMACUE): return "Lumacue takes only sport aura, drama, film aura and anime"
     used = json.dumps([plan.get("source"), plan.get("source_url"), plan.get("segments"), plan.get("setup")])
     ids = set(re.findall(r"(?:v=|youtu\.be/)([\w-]{11})", used)) | set(re.findall(r"([\w-]{11})_\d+_\d+(?:_4k)?(?:_nobars)?_hd", used))
     seen = [json.loads(f.read_text(encoding="utf-8")) for i in ids if (f := ROOT / f"temp/radar/{i}.info.json").exists()]      # every stream that was looked at leaves its details here

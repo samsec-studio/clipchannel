@@ -1,6 +1,6 @@
 """Looks at a finished clip the way a viewer would, before it goes anywhere.
    python vision_critic.py output/x.mp4        writes output/x_contact_sheet.jpg and state/critic/x.json
-Fails a clip when words or badges sit on a face, the picture is flat, or it freezes or goes black. auto_ranker.py and the
+Fails a clip when words or badges sit on a face, the picture is flat, it freezes or goes black, or a film or drama edit is mostly tight faces. auto_ranker.py and the
 tournament then move the captions (or the face) and render once more."""
 import json, subprocess, sys
 from pathlib import Path
@@ -8,6 +8,7 @@ ROOT = Path(__file__).resolve().parent; sys.path[:0] = [str(ROOT), str(ROOT / "t
 import cv2, numpy as np
 import look, qa_check
 W, H, STEP, LOW_Y = 1080, 1920, .5, 1490
+TIGHT, MOST_TIGHT = .46, .35                              # a face this tall (share of the picture) is a tight close-up; a film or drama edit may have them in this share of its time (user, 2026-12-30)
 SKIP = ("watermark", "reaction preview", "sponsor")        # see-through, or meant to show a face
 
 def frames(f):
@@ -28,6 +29,16 @@ def clashes(faces_at, words, graphics):
         for name, box, limit in here:
             if any(covered(f, box) > limit for f in F) and t not in hit.setdefault(name, []): hit[name].append(t)
     return {k: v for k, v in hit.items() if len(v) >= 2}
+
+def tight(faces_at):
+    """The share of the clip in which one face fills the picture from chin to forehead."""
+    return sum(max((q[3] for q in F), default=0) > TIGHT * H for _, F in faces_at) / max(1, len(faces_at))
+
+def framing(f):
+    """["tight face close-ups in 60% of the clip"] for a finished film or drama edit that sits too close, else []. No model is asked."""
+    f = Path(f); side = ROOT / f"work/{f.stem}.qa.json"
+    if not side.exists() or not json.loads(side.read_text(encoding="utf-8")).get("film"): return []
+    near = tight([(i * STEP, look.faces(img)) for i, img in enumerate(frames(f))]); return [f"tight face close-ups in {near:.0%} of the clip"] if near > MOST_TIGHT else []
 
 def stuck(f):
     e = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(f), "-an", "-vf", "scale=180:320,blackdetect=d=0.5:pix_th=0.06,freezedetect=n=0.001:d=1", "-f", "null", "-"], capture_output=True, text=True, errors="replace").stderr
@@ -51,12 +62,12 @@ def ask_ai(picture):
 def review(f, quiet=False):
     f = Path(f); F = frames(f); side = ROOT / f"work/{f.stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
     ass = ROOT / f"work/{q['ass']}" if q.get("ass") else None; words = qa_check.caption_boxes(ass, len(F) * STEP) if ass and ass.exists() else []
-    hit = clashes([(i * STEP, look.faces(img)) for i, img in enumerate(F)], words or [], q.get("ui", []))
+    seen_at = [(i * STEP, look.faces(img)) for i, img in enumerate(F)]; hit = clashes(seen_at, words or [], q.get("ui", [])); near = tight(seen_at) if q.get("film") else 0
     flat = float(np.median([cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).std() for img in F])) if len(F) else 0
-    bad = [f"{k} on a face from {v[0]:.1f}s ({len(v) * STEP:.1f}s in all)" for k, v in hit.items()] + ([f"flat picture (contrast {flat:.0f})"] if flat < 25 else []) + stuck(f)
+    bad = [f"{k} on a face from {v[0]:.1f}s ({len(v) * STEP:.1f}s in all)" for k, v in hit.items()] + ([f"flat picture (contrast {flat:.0f})"] if flat < 25 else []) + ([f"tight face close-ups in {near:.0%} of the clip"] if near > MOST_TIGHT else []) + stuck(f)
     pic = f.with_name(f.stem + "_contact_sheet.jpg"); sheet(F, pic) if len(F) else None
     seen, notes = ask_ai(pic); bad += seen
-    r = {"file": f.name, "ai_notes": notes, "passed": not bad, "problems": bad, "covered": list(hit), "contrast": round(flat, 1), "contact_sheet": str(pic)}
+    r = {"file": f.name, "ai_notes": notes, "passed": not bad, "problems": bad, "covered": list(hit), "contrast": round(flat, 1), "tight_faces": round(near, 2), "contact_sheet": str(pic)}
     (ROOT / "state/critic").mkdir(parents=True, exist_ok=True); (ROOT / f"state/critic/{f.stem}.json").write_text(json.dumps(r, indent=1), encoding="utf-8")
     if not quiet: print("critic: " + ("passed" if not bad else "REJECTED: " + "; ".join(bad)), flush=True)
     return r

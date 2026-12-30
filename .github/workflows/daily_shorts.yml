@@ -67,7 +67,7 @@ jobs:
     needs: vault
     if: ${{ needs.vault.outputs.any == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 75
+    timeout-minutes: 150            # a whole scene can be 58 s, and a second of 2K takes about a minute to draw
     strategy:
       fail-fast: false
       max-parallel: 6
@@ -105,7 +105,7 @@ jobs:
     name: ${{ matrix.channel }} candidate ${{ matrix.slot }}
     if: ${{ inputs.youtube_here }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90             # 2K at 60 fps takes about a minute to draw for each second of video
+    timeout-minutes: 150            # 2K at 60 fps takes about a minute to draw for each second of video
     strategy:
       fail-fast: false
       matrix:
@@ -306,7 +306,7 @@ jobs:
           - { lane: couples, who: channel_nearr }
           - { lane: chaos, who: channel_doomroast }
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 150
     permissions:
       contents: write               # to put each clip, encrypted, in the cloud-drop release until it is approved
     steps:

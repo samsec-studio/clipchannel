@@ -52,7 +52,8 @@ Open a terminal in the project folder:
 - [ ] `npx wrangler deploy` again
 
 ## Part 5: a test, then the switches
-- [ ] `.venv\Scripts\python fetch_vault.py` shows what each account needs. With `--yes --only lumacue` it fills one.
+- [ ] `.venv\Scripts\python fetch_vault.py` shows what each account needs. With `--yes --only lumacue` it fills one. What each account is made of (its pillars) is in `config/vault_sources.json`: change the searches there, or add `"off": true` to a pillar.
+- [ ] Teach it your taste: send `/learn doomroast` (or `lumacue`, `nearr`) to your Telegram bot, then forward 10/10 videos (up to 20 MB) or links. The bot reads its messages about every 15 minutes, and it needs the three R2 secrets on GitHub. On the PC: put videos in `references/<account>/` and run `.venv\Scripts\python tools\reference_learner.py`.
 - [ ] GitHub > **Actions > Daily Shorts > Run workflow** (keep `auto`). The clips come to Telegram.
 - [ ] Tap **Approve for Instagram** under one clip. Within about 15 minutes (GitHub is often later) the message says it is in the queue.
 - [ ] In `wrangler.toml` set `PUBLISH = "on"`, then `npx wrangler deploy`. The clip goes out in the next slot. **This post is public.**

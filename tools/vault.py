@@ -99,9 +99,13 @@ def problems(plan_file, video, meta):
     """Why this clip may not go out: the same checks as every other clip, and for a talking clip the 82-point look at the finished video."""
     import qa_check
     why = [] if qa_check.check(video, quiet=True)["passed"] else ["failed the picture and sound check"]
+    import youtube_scheduler as yts
+    if yts.length(video) > yts.MAX_SECONDS + .05: why.append(f"longer than {yts.MAX_SECONDS} seconds")
     if meta["kind"] in ("streamers", "football_aura"):
         import vision_critic
         why += vision_critic.gate(plan_file, video)["problems"][:2]
+    else:
+        import vision_critic; why += vision_critic.framing(video)              # a film or drama edit that is mostly tight faces
     if meta["kind"] == "streamers":
         import render_tournament, visual_director
         plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); eye = visual_director.judge(video, render_tournament.words_in(plan), "stream", title=meta["title"])
@@ -127,7 +131,7 @@ def render(key):
     (ROOT / "temp").mkdir(exist_ok=True); tar = r2.get(key, ROOT / "temp/package.tar"); meta = None
     try:
         with outcome.listen(): plan, meta = unpack(tar); subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
-        video = ROOT / f"output/vault/{meta['id']}.mp4"
+        video = ROOT / f"output/vault/{meta['id']}.mp4"; import reference_learner; reference_learner.sync()      # the owner's 10/10 clips, for the last look
         with outcome.listen(): why = problems(plan, video, meta)
         if not why:
             sent = deliver(video, meta, features(video, meta, json.loads(plan.read_text(encoding="utf-8")))); r2.delete(key); print("made, and " + ("sent to Telegram" if sent else "NOT sent to Telegram")); return 0 if sent else 1

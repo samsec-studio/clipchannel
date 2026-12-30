@@ -1,6 +1,7 @@
 """Approve from your phone. A clip from the vault goes into the publisher's queue in R2; Cloudflare posts it in the next free slot. Then the older way: A held clip waits, encrypted, in the repository's cloud-drop release; notify.hold() puts it there.
 This reads the taps on its Telegram button (telegram_approvals.yml, every 15 minutes), schedules the tapped clip on YouTube and removes it.
 It also posts on Instagram when that login is set up; TikTok is posted by hand. Nothing is uploaded unless the repository variable UPLOAD is true.
+"/learn doomroast" (or lumacue, nearr) and then a forwarded 10/10 video or a link: tools/reference_learner.py learns its pace, length and framing.
 Build logs are public: nothing here prints a title, a link or a name."""
 import json, os, re, subprocess, sys, tarfile, tempfile, urllib.request
 from datetime import datetime, timedelta, timezone
@@ -143,6 +144,35 @@ def skip(vid, message):
     api("editMessageCaption", chat_id=chat, message_id=message["message_id"], caption=("⏭ Skipped (left out of the batch)\n\n" + message.get("caption", ""))[:1024])
     return "skipped"
 
+LEARN = re.compile(r"/learn(?:@\w+)?(?:\s+(doomroast|lumacue|nearr))?(?:\s+(https://\S+))?\s*", re.I); OPEN_FOR = 1800      # after "/learn <account>", videos and links of the next half hour are references
+
+def lesson(m):
+    """A message from your own chat. True when it had to do with /learn."""
+    import reference_learner as learner
+    chat = m["chat"]["id"]; said = (m.get("text") or m.get("caption") or "").strip(); say = lambda t: api("sendMessage", chat_id=chat, text=t, reply_to_message_id=m["message_id"])
+    clip = lambda q: q.get("video") or (q.get("document") if str((q.get("document") or {}).get("mime_type", "")).startswith("video/") else None); film = clip(m); hit = LEARN.fullmatch(said); link = hit[2] if hit else said if learner.SITES.fullmatch(said) else None
+    if not hit and not film and not link: return False
+    if not r2.ready():
+        if hit: say("Learning needs the R2 vault: add the three R2 secrets on GitHub first (CLOUDFLARE_SETUP.md).")
+        return bool(hit)
+    if hit and not hit[1]: say("Which account? Send /learn doomroast, /learn lumacue or /learn nearr, then forward your 10/10 videos."); return True
+    if hit:
+        channel = f"channel_{hit[1].lower()}"; film = film or clip(m.get("reply_to_message") or {})
+        r2.put_json("state/learn.json", {"channel": channel, "until": m["date"] + OPEN_FOR})
+        if not film and not link: say(f"🎓 Ready to learn for {hit[1].lower()}. Forward your 10/10 videos now (up to 20 MB each), or send TikTok, Instagram or YouTube links. This stays open for 30 minutes."); return True
+    else:
+        now = r2.get_json("state/learn.json") or {}
+        if m["date"] > now.get("until", 0): return False                   # an ordinary message
+        channel = now["channel"]
+    if film and film.get("file_size", 0) > learner.TELEGRAM: say("Bots may only download 20 MB. Send its link, or put the file in references/ on your PC and run tools/reference_learner.py."); return True
+    learner.ask(channel, m, file_id=film["file_id"] if film else None, link=None if film else link)
+    say("Got it. I will measure it and tell you what I learned." if film else "Got it. Your PC reads the link at its next daily fetch, and I will tell you what I learned."); return True
+
+def github(waiting):
+    """Tells the next job whether there is a video to learn from."""
+    f = os.environ.get("GITHUB_OUTPUT")
+    if f: open(f, "a", encoding="utf-8").write(f"learn={'true' if waiting else 'false'}\n")
+
 def prune():
     try: assets = json.loads(notify.gh("view", notify.RELEASE, "--json", "assets"))["assets"]
     except (subprocess.CalledProcessError, OSError, ValueError, KeyError): return
@@ -152,13 +182,22 @@ def prune():
 
 def poll():
     if not notify.ready(): print("Telegram is not set up."); return 0
-    only = {"allowed_updates": ["callback_query"], "timeout": 0}; taps = 0
+    only = {"allowed_updates": ["callback_query", "message"], "timeout": 0}; taps = 0; lessons = False
     for u in api("getUpdates", **only) or []:
         api("getUpdates", offset=u["update_id"] + 1, limit=1, **only)                          # marked as read first: never acted on twice
+        said = u.get("message") or {}
+        if str(said.get("chat", {}).get("id")) == notify.setting("TELEGRAM_CHAT_ID"):
+            try: lessons = lesson(said) or lessons
+            except (r2.R2Error, KeyError, ValueError) as x: api("sendMessage", chat_id=said["chat"]["id"], text="The vault did not answer. Send it again in a few minutes."); print(f"learn: {type(x).__name__}")
+            continue
         q = u.get("callback_query") or {}; m = re.fullmatch(r"(approve|drip|skip|one):([0-9a-f]{16})|(approve_all):(\w{1,32})", q.get("data", "")); message = q.get("message") or {}
         if not m or str(message.get("chat", {}).get("id")) != notify.setting("TELEGRAM_CHAT_ID"): continue      # only your own chat can approve
         api("answerCallbackQuery", callback_query_id=q["id"], text="Received")
         print(approve_all(message) if m[3] else {"drip": drip, "skip": skip, "approve": approve, "one": one}[m[1]](m[2], message), flush=True); taps += 1
+    if r2.ready():
+        import reference_learner
+        try: github(any("file_id" in q for q in r2.get_json(reference_learner.QUEUE) or []))
+        except (r2.R2Error, ValueError): pass
     prune(); print(f"{taps} approvals handled"); return 0
 
 if __name__ == "__main__":

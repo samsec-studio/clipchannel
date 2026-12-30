@@ -17,6 +17,7 @@ from common import LOGINS, saved, site, ytdlp
 AGENT = "windows:clip-scout:1.0 (personal research, post details only)"
 SAVED, LOGIN = ROOT / "temp/reddit", ROOT / "credentials/reddit.json"
 PULLPUSH = "https://api.pullpush.io/reddit/search/submission/?"
+ONLY = []                                  # the subreddits of the pillar whose turn it is (config/vault_sources.json); empty: those of the niche
 SEEN = {}                                  # details of the posts already listed, so that no post is asked for twice
 
 def config(): return json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))
@@ -98,7 +99,7 @@ def top_comments(pid, head, n=5):
         return [{"body": q["body"][:200], "score": q.get("score", 0)} for q in sorted(C, key=lambda q: -q.get("score", 0)) if q.get("body") not in (None, "[deleted]", "[removed]") and q.get("author") != "AutoModerator"][:n]
     except (OSError, ValueError, KeyError, IndexError): return []
 
-def subreddits(c, category): return c["niches"].get(category, {}).get("subreddits") or c["reddit_subreddits"]
+def subreddits(c, category): return ONLY or c["niches"].get(category, {}).get("subreddits") or c["reddit_subreddits"]
 
 def least(c, category): return c["niches"].get(category, {}).get("min_score") or c["reddit"]["min_score"]      # upvotes a post needs
 
@@ -150,8 +151,8 @@ def get(url, permission, category="wasted_meme"):
     plan = plan_of(url, category, permission.strip())
     print(f"Saved the video and {plan.name}. Read the caption (it is only a draft), then: python tools/make_clip.py plans/{plan.name}")
 
-def plan_of(url, category, permission, strict=False):
-    """Downloads one post and writes its meme plan. strict (the couples job): None for a clip that is dull or not about a couple."""
+def plan_of(url, category, permission, strict=False, judge=None):
+    """Downloads one post and writes its meme plan. strict (the couples job): None for a clip that is dull or not about a couple. judge: the pillar's own question for the vision model."""
     import subprocess
     m = re.search(r"/comments/(\w+)", url)
     if not m: sys.exit("That is not a Reddit post address.")
@@ -171,7 +172,7 @@ def plan_of(url, category, permission, strict=False):
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)], capture_output=True, text=True).stdout or 0)
     comments = top_comments(m[1], login()); import auto_director; pick, drafts = auto_director.best_caption(title, comments, "couples" if category == "couples_meme" else None)
     import visual_director
-    seen = visual_director.judge(src, title, category, title=title)
+    seen = visual_director.judge(src, title, judge or category, title=title, channel="channel_nearr" if category == "couples_meme" else "channel_doomroast")
     if seen and seen["line"]: pick, drafts = seen["line"], [{"text": seen["line"]}, *drafts]
     sub = ((post or {}).get("subreddit") or url.split("/r/")[-1].split("/")[0]).lower()
     if strict and (not seen["passed"] if seen else not re.search("couple|relationship", sub)): src.unlink(); info.unlink(missing_ok=True); return None      # no vision model: couples subreddits only

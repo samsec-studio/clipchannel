@@ -17,7 +17,7 @@ def fetch(url, a, b, yt, height=1440):
         try: fastslice.fetch(url, a, b, f, height)
         except (RuntimeError, subprocess.CalledProcessError, OSError, IndexError) as x: f.unlink(missing_ok=True); print(f"  part {a:.0f}-{b:.0f} s: using yt-dlp's slower way ({str(x)[:120]})", flush=True)
         for wait in () if f.exists() else (150, 240, 400):                  # YouTube sometimes stops sending: give up on that try and ask again
-            c, o = yt("-f", f"bestvideo[height>=1080][height<={height}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height>=1080]+bestaudio/best[height>=1080]/bestvideo[width>=1900]+bestaudio", "--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts", "--merge-output-format", "mp4", "-o", str(f), url, "--downloader-args", "ffmpeg_i:-rw_timeout 25000000", timeout=wait)
+            c, o = yt("-f", f"bestvideo[height>=1080][height<={height}][ext=mp4][dynamic_range=?SDR]+bestaudio[ext=m4a]/bestvideo[height>=1080][dynamic_range=?SDR]+bestaudio/best[height>=1080]/bestvideo[width>=1900]+bestaudio", "--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts", "--merge-output-format", "mp4", "-o", str(f), url, "--downloader-args", "ffmpeg_i:-rw_timeout 25000000", timeout=wait)
             if f.exists(): break
             f.with_name(f.name + ".part").unlink(missing_ok=True); print(f"  part {a:.0f}-{b:.0f} s: trying again", flush=True)
         if not f.exists(): sys.exit(f"Could not download {a:.0f}-{b:.0f} s:\n" + o[-900:])

@@ -31,6 +31,9 @@ output/
 source/
 clips/
 reference_clips/
+# your 10/10 videos for tools/reference_learner.py: other people's work, never published (only the numbers are)
+references/*/*
+!references/*/README.md
 state/
 logs/
 plans/auto_*
@@ -42,6 +45,7 @@ plans/meme_reddit_*
 # edit plans written by the director: they hold this PC's own file paths
 plans/action_*
 plans/kdrama_*
+plans/scene_*
 plans/aura_*
 __pycache__/
 .claude/

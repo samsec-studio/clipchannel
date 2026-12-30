@@ -20,12 +20,21 @@ def boxes(src, n=24):
     _, _, stats, _ = cv2.connectedComponentsWithStats(m)
     return tuple((x / w, y / h, (x + bw) / w, (y + bh) / h) for x, y, bw, bh, area in stats[1:] if area >= .0012 * w * h and .03 * w <= bw <= .3 * w and bh <= .15 * h and (x < .1 * w or x + bw > .9 * w))     # stream boxes sit against a side
 
+def inside(F):
+    """The film without its black cinema bars. Their edge stays in place like a logo, but it is not one. A bar with anything written in it is no plain bar and stays."""
+    m = np.percentile(F, 97, axis=0) < 30; keep = []
+    for black in (m.mean(1) > .985, m.mean(0) > .985):
+        n = len(black); a = int(np.argmin(black)) if not black.all() else 0; b = int(np.argmin(black[::-1])) if not black.all() else 0
+        keep.append(slice(a + 4 if 3 < a < .3 * n else 0, n - b - 4 if 3 < b < .3 * n else n))
+    return F[:, keep[0], keep[1]]
+
 def logo(src, n=30):
     """Why this video cannot be shown to be free of a burned-in channel or station logo, or None when it is. In doubt, it is not."""
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)], capture_output=True, check=True, text=True).stdout)
     w, h = 640, 360; b = subprocess.run(["ffmpeg", "-v", "error", "-i", str(src), "-an", "-vf", f"fps={n / max(dur, 1):.4f},scale={w}:{h},format=gray", "-f", "rawvideo", "-"], capture_output=True, check=True).stdout
     F = np.frombuffer(b[:len(b) // (w * h) * w * h], np.uint8).reshape(-1, h, w)
     if len(F) < 8: return "too short to check for a logo"
+    F = inside(F); h, w = F.shape[1:]
     keep = np.mean([cv2.dilate(cv2.Canny(g, 40, 100), np.ones((3, 3))) > 0 for g in F], axis=0) >= .7
     if keep[h // 4:3 * h // 4, w // 4:3 * w // 4].mean() > .15: return "the picture hardly moves, so a logo cannot be ruled out"
     ys, xs = int(.2 * h), int(.22 * w)

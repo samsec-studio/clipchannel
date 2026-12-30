@@ -13,7 +13,7 @@ import notify, promo
 CLIENT, TOKEN, HISTORY, CONFIG = ROOT / "credentials/client_secrets.json", ROOT / "credentials/token.json", ROOT / "state/history.json", ROOT / "config/auto.json"
 SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.force-ssl"]          # upload; read own videos and comment
 API = "https://www.googleapis.com"
-MAX_SECONDS = 60                        # nothing longer is posted
+MAX_SECONDS = 58                        # nothing longer is posted
 
 def shorts_title(t):
     """At most 100 characters, #Shorts included."""
@@ -102,7 +102,7 @@ def next_slot(h, now=None):
 def upload(file, title, description="", tags=(), at=None, niche="mixed", comment=None, extra=None, privacy="private"):
     """at: None = private, 'next' = next free time, or a UK time. comment: True = from promo_comments.json, or your own text. Returns the history entry."""
     file = Path(file); h = history(); size = file.stat().st_size
-    if length(file) > MAX_SECONDS + .5: raise RuntimeError(f"the video is longer than {MAX_SECONDS} seconds, so it was not uploaded")
+    if length(file) > MAX_SECONDS + .05: raise RuntimeError(f"the video is longer than {MAX_SECONDS} seconds, so it was not uploaded")
     when = next_slot(h) if at == "next" else None
     if at and not when: d = datetime.fromisoformat(at); d = d.astimezone(timezone.utc) if d.tzinfo else (lambda q: q - (uk(q) - q))(d.replace(tzinfo=timezone.utc)); when = d.strftime("%Y-%m-%dT%H:%M:%SZ")
     clean = lambda s: s.replace("<", "").replace(">", ""); own = comment if isinstance(comment, str) else None; text = promo.comment(niche, len(h["videos"]), own) if own or comment and notify.setting("PROMO_CTA_ENABLED").lower() == "true" else None      # no app offer while training

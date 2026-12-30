@@ -1,7 +1,8 @@
 """kdrama_velocity: a two-act drama edit (look: user, 2026-12-30).
 Act 1 (7-10 s, up to the song's drop): the build-up, 2-4 shots at 0.65x, a small spaced title in capitals at y 64%, the last 1.2 s slower still.
-The drop: the title is gone on that frame, a three-frame shake, a two-frame bloom, a zoom punch from 1.00 to 1.10.
-Act 2: another place or outfit, 7-9 sharp power shots cut hard on kicks and snares every 0.65-1.10 s; strong snares get a small bloom and punch.
+The drop: the title is gone on that frame, a three-frame shake, a two-frame bloom, a 1.03x punch for the same three frames. Everything else stays at the natural 1.00x (at most 1.02x).
+Shots: medium, waist-up, knee-up and full-body; a tight face close-up is never used (CLOSE), nor footage that somebody already zoomed in.
+Act 2: another place or outfit, 7-9 sharp power shots cut hard on kicks and snares every 0.65-1.10 s; strong snares get a small bloom.
 Deep blacks and warm skin, fine film grain, a soft vignette, a typewriter watermark at y 84%, fade to black. Nothing is uploaded from here.
 
     python auto_director.py --style kdrama_velocity                              lists what it would try, for both accounts
@@ -25,7 +26,8 @@ GRADE = "eq=contrast=1.14:saturation=1.04:gamma={gamma:.2f},curves=all='0/0 0.08
 FILM = f"{CAS},vignette=PI/7,noise=alls=2:allf=t+u"  # contrast adaptive sharpening of the finished picture, a soft vignette, very fine grain (user, 2026-12-30)
 MOST_HEIGHT = 2160                                     # 4K where there is one: a 9:16 crop of it is still more than 1080x1920
 TITLE_Y, MARK_Y = .64, .84
-MOST_ZOOM = 1.12                                       # over the full-screen crop: heads and hands stay in (user, 2026-12-30)
+MOST_ZOOM, PUSH = 1.03, .02                            # the picture fills the height at 1.00x: 1.03 only on the drop's three frames, a push of at most 1.02 in Act 1 (user, 2026-12-30)
+CLOSE, WAIST, CROWDED = .42, .32, .6                   # face height as a share of the picture: over CLOSE it is a tight close-up and never used, up to WAIST clothes, hands and room are seen; more tight shots than CROWDED: the footage itself is zoomed in
 TAIL = FADE = .3                                       # seconds: the picture and the song go to black from the last bass hit on (user, 2026-12-30: no long hold on the last face)
 PACE, RAMP, RAMP_PACE, POWER_PACE = .65, 1.2, .45, .7  # speed of Act 1, its last seconds, their speed, speed of Act 2
 OPEN_MOST, STILL_MOST, STILL = 2.2, 1.8, 1.0; OPEN_SHOTS = 3         # seconds one shot of Act 1 may stay, a nearly still one, and what counts as still (user, 2026-12-30: people swipe on a slow opening)
@@ -142,6 +144,22 @@ def is_cut(a, b):
     """Two small grey pictures from different camera shots? Dark scenes too, where the brightness hardly changes."""
     a, b = a.astype(np.float32), b.astype(np.float32); d = np.abs(a - b).mean()
     return d > 26 or (d > 5 and np.corrcoef(a.ravel(), b.ravel())[0, 1] < .45)
+
+def fit(q):
+    """How well a shot is framed, 0 to 1: medium to full-body shots first, a tight face last (user, 2026-12-30)."""
+    t = q["tall"]
+    return .5 if not t else 0.0 if t > CLOSE else .7 if t < .05 else 1.0 if t <= WAIST else 1.0 - .6 * (t - WAIST) / (CLOSE - WAIST)
+
+def zoomed(pool):
+    """Is this footage already blown up? True when most shots with a face are tight or have the head cut off."""
+    F = [q for q in pool if q["tall"]]; return len(F) >= 5 and sum(q["tall"] > CLOSE or q["top"] < -.05 for q in F) > CROWDED * len(F)
+
+def tight_share(src, a, b, first=2.0):
+    """(share of the time between a and b in which a face fills the picture, the same for the first two seconds)."""
+    src = proxy(src); sw, sh, _ = probe(src); w, h = 640, int(640 * sh / sw / 2) * 2; det = finder(w, h, threading.get_ident()); near = []
+    for f in decode(src, a, max(.5, b - a), 3, w, h):
+        found = det.detect(f)[1]; near.append(found is not None and max(q[3] for q in found) / h > CLOSE)
+    n = max(1, int(first * 3)); return (float(np.mean(near)), float(np.mean(near[:n]))) if near else (0.0, 0.0)
 
 def track(src, start, dur):
     """The biggest face, ten times a second: (crop centre x, smoothed; top of the hair; chin; face height), the last three as shares of the picture or None."""
@@ -277,7 +295,7 @@ def render(p, plan_name, t0=None, preview=False):
     if longest > OPEN_MOST + 1.5 / FPS: raise SystemExit(f"A shot of Act 1 would stay {longest:.1f} s; the most is {OPEN_MOST} s.")
     todo = []
     for k, (q, _) in enumerate(acts):
-        n = ends[k] - i; starts.append(round(i / FPS, 3)); hold = q.get("hold", 9); near, push = (1.06, .06) if q.get("close") else (1.0, .09 if q.get("moves", 2) < 2 else .05)      # the camera moves in more where the picture itself is still
+        n = ends[k] - i; starts.append(round(i / FPS, 3)); hold = q.get("hold", 9); near, push = 1.0, PUSH
         ramp = min(int(RAMP * FPS), n) if k == len(acts) - 1 else 0; pieces = [(q["t"], n - ramp, PACE, hold), (q["t"] + (n - ramp) / FPS * PACE, ramp, RAMP_PACE, hold - (n - ramp) / FPS * PACE)]
         todo += [(q, start, frames, pace, room, i, n, near, push) for start, frames, pace, room in pieces if frames > 0]; i = ends[k]
     i = 0; slow = lambda k: ahead.submit(lambda q, start, frames, pace, room, *_: list(play(path(q["source"]), start, frames / FPS, pace, max(.2, room), pace == RAMP_PACE)), *todo[k]) if k < len(todo) else None
@@ -292,7 +310,7 @@ def render(p, plan_name, t0=None, preview=False):
     for k in range(len(shots)):
         frames = coming.result(); coming = ready(k + 1); n = int(edges[k + 1] - edges[k]); hit = 2 if k == 0 else 1 if any(abs(cuts[k] - s) < .02 for s in strong) else 0
         for f, (fr, cx, top) in enumerate(frames):
-            ease = 1 - (1 - min(1.0, f / (.4 * FPS))) ** 3; zoom = 1 + (.10 * ease + .015 * f / n if hit == 2 else .06 * ease if hit else .035 * f / n)
+            beat = f * FOOT // FPS; zoom = 1 + (MOST_ZOOM - 1) * (1 - beat / 3) if hit == 2 and beat < 3 else 1.0
             img = shot_frame(fr, cx, top, zoom, *((q * U for q in SHAKE[f * FOOT // FPS]) if hit == 2 and f * FOOT // FPS < len(SHAKE) else (0, 0)))
             if hit and f * FOOT // FPS < len(BLOOM): img = bloom(img, BLOOM[f * FOOT // FPS] * (1 if hit == 2 else .55))
             if peak is None and k == 0 and f >= .4 * FPS: peak = img.copy()
@@ -314,7 +332,7 @@ def render(p, plan_name, t0=None, preview=False):
     silent.unlink(); wav.unlink()
     if peak is not None: cv2.imwrite(str(out.with_name(out.stem + "_cover.jpg")), peak, [cv2.IMWRITE_JPEG_QUALITY, 92])
     pic, x, y = title; sizes = [probe(path(q["source"])) for q in [*setup, *shots]]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": act1, "box": [x / W, y / H, (x + pic.shape[1]) / W, (y + pic.shape[0]) / H]}], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": act1, "box": [x / W, y / H, (x + pic.shape[1]) / W, (y + pic.shape[0]) / H]}], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", "film": True, "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
     print(f"{total:.1f}s, drop at {act1:.2f}s, {len(setup)} + {len(shots)} shots, none before the drop over {longest:.2f}s, cuts every {min(lengths[:-1]):.2f}-{max(lengths[:-1]):.2f}s, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
     return out
 
@@ -382,9 +400,9 @@ def shot_pool(files, most=36):
                 continue
             pool.append(q); seen.append((q, small))
     det.close()
-    if len(pool) > most: keep = sorted(pool, key=lambda q: -(q["sharp"] * (2 if q["tall"] and .12 <= q["tall"] <= .55 else 1) * (.3 + q["stays"])))[:most]; pool = [q for q in pool if q in keep]
+    if len(pool) > most: keep = sorted(pool, key=lambda q: -(q["sharp"] * (.3 + 1.7 * fit(q)) * (.3 + q["stays"])))[:most]; pool = [q for q in pool if q in keep]
     limit = .4 * float(np.median([q["sharp"] for q in pool])) if pool else 0
-    for q in pool: q["power"] = bool(q["sharp"] >= limit and q["stays"] > .45 and q["eyes"] is not False and q["tall"] and q["tall"] < .62 and q["top"] > -.06)      # sharp, steady, whole head, eyes open
+    for q in pool: q["power"] = bool(q["sharp"] >= limit and q["stays"] > .45 and q["eyes"] is not False and q["tall"] and q["tall"] <= CLOSE and q["top"] > -.05)      # sharp, steady, whole head, no tight face, eyes open
     return pool
 
 def sheet(pool, out):
@@ -399,19 +417,19 @@ def two_acts(pool, seen, most=9):
     """(Act 1 shots, Act 2 shots, height of the title). The vision director's picks where they are sharp and well framed, filled up by measurement. Act 1 never shares a shot with Act 2."""
     pick = lambda key: [pool[n - 1] for n in (seen or {}).get(key, []) if n <= len(pool)]
     crowd = (seen or {}).get("people", []); star = characters.lead(crowd, (seen or {}).get("act2", [])); mine = {id(pool[n - 1]) for n in star["shots"] if n <= len(pool)} if star else set(); else_ = {id(pool[n - 1]) for q in crowd if q is not star for n in q["shots"] if n <= len(pool)} if star else set()
-    text = {id(q) for q in pick("text_shots")}; clean = [q for q in pool if id(q) not in text]
-    two = [q for q in pick("act2") + pick("spare") + pick("world") if q["power"] and id(q) not in text]; one = [q for q in pick("act1") if id(q) not in text and q["hold"] + q["t"] - q["from"] >= 1.0]
-    best = sorted((q for q in clean if q["power"]), key=lambda q: (id(q) in else_, -q["sharp"] * (.5 + (q["tall"] or 0))))
+    text = {id(q) for q in pick("text_shots")} | {id(q) for q in pool if (q["tall"] or 0) > CLOSE} | {id(q) for q in pick("too_close") if not q["tall"]}; clean = [q for q in pool if id(q) not in text]
+    two = [q for q in {id(q): q for q in pick("act2") + pick("spare") + pick("world")}.values() if q["power"] and id(q) not in text]; one = [q for q in pick("act1") if id(q) not in text and q["hold"] + q["t"] - q["from"] >= 1.0]
+    best = sorted((q for q in clean if q["power"]), key=lambda q: (id(q) in else_, -q["sharp"] * fit(q)))
     if not seen: quiet = sorted((q for q in clean if q["tall"]), key=lambda q: q["moves"] - 3 * q["hold"])[:3]; one = sorted(quiet, key=lambda q: (q["part"], q["t"]))
     for q in best:
         if len(two) >= most: break
         if q not in two and q not in one: two.append(q)
     two = two[:most]; one = [q for q in one if q not in two and q["tall"]]      # Act 1 shows a face too
     if star: one = [q for q in one if id(q) not in else_]                  # the build-up belongs to the person the drop lands on
-    if two: hero = max([q for q in two[:6] if id(q) in mine] or two[:6], key=lambda q: q["sharp"] * (q["tall"] or .1)); two.remove(hero); two.insert(0, hero)      # the drop lands on the sharpest, closest stare
+    if two: hero = max([q for q in two[:6] if id(q) in mine] or two[:6], key=lambda q: q["sharp"] * fit(q)); two.remove(hero); two.insert(0, hero)      # the drop lands on the sharpest shot that still shows the body
     one = [q for q in one if (q["chin"] or 0) < .73] or one                 # the title must fit under the chin
     world = pick("world"); rest = [q for q in clean if q not in two and q not in one and q not in world and q["tall"] and (q["chin"] or 0) < .73 and min((abs(q["t"] - o["t"]) for o in two if o["part"] == q["part"]), default=99) > 4]      # not from a place of Act 2
-    for q in sorted(rest, key=lambda q: (id(q) in else_, q["moves"])):
+    for q in sorted(rest, key=lambda q: (id(q) in else_, fit(q) < 1, q["moves"])):
         if len(one) >= 8: break
         one.append(q)
     named = {id(pool[n - 1]): a for n, a in (seen or {}).get("angles", {}).items() if n <= len(pool)}; 
@@ -447,9 +465,10 @@ def found(cfg, channel, most=10):
             got[v["id"]] = {**v, "official": bool(official) or (v.get("channel") or "") in official_names}
     return sorted(characters.order(got.values(), channel, c.get("match", [])), key=lambda v: (v["official"], not PACK.search(v.get("title") or ""), -(v.get("view_count") or 0)))[:most]      # scene packs first
 
-def plan(url, cfg, channel, title=None):
-    """Downloads up to two short sections and writes the plan. Returns (plan file, None) or (None, why it was passed over)."""
+def plan(url, cfg, channel, title=None, world=None):
+    """world: the kind of edit when it is not the account's own ("nearr" is romance, "lumacue" power and revenge). Downloads up to two short sections and writes the plan. Returns (plan file, None) or (None, why it was passed over)."""
     import hud, slices, vod_miner, visual_director
+    world = world or channel
     from auto_director import crop_bars
     for wait in (150, 300):                                                # it sometimes does not answer the first time
         code, out, err = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=wait, cookies=CI)
@@ -469,7 +488,7 @@ def plan(url, cfg, channel, title=None):
     if not pack:                                                           # one scene: each section must hold a strong, complete moment
         judged = []; why = []
         for f in files:
-            v = visual_director.judge(f, " ".join(w["w"] for w in words_of(f)), "kdrama_action" if channel == "lumacue" else "kdrama", title=info.get("title", ""), hits=[t for t, _ in beat_map.hits(f)])
+            v = visual_director.judge(f, " ".join(w["w"] for w in words_of(f)), "kdrama_action" if world == "lumacue" else "kdrama", title=info.get("title", ""), channel=f"channel_{channel}", hits=[t for t, _ in beat_map.hits(f)])
             if v and not CI: print(f"  seen: {v['score']}/100{', text or logo on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
             if not v and visual_director.ready(): return None, "no vision model answered, so nobody could judge the scene"
             if v and (v["burned_text"] or not v["passed"]): why.append("subtitles or a mark on screen" if v["burned_text"] else visual_director.verdict(v)); continue
@@ -478,13 +497,15 @@ def plan(url, cfg, channel, title=None):
         files = judged
     pool = shot_pool(files); show = characters.show_of(info.get("title", ""), c.get("match", []))
     if len(pool) < 9: return None, f"only {len(pool)} different camera angles"
-    v = visual_director.arc(sheet(pool, ROOT / f"work/kdrama_{vid}_shots.jpg"), len(pool), channel, info.get("title", ""), characters.before(show, channel))      # all shots together, sorted into the two acts
+    if zoomed(pool): return None, "the footage is already zoomed in on faces"
+    v = visual_director.arc(sheet(pool, ROOT / f"work/kdrama_{vid}_shots.jpg"), len(pool), world, info.get("title", ""), characters.before(show, channel), f"channel_{channel}")      # all shots together, sorted into the two acts
     if v and not CI: print(f"  the edit: {v['score']}/100 {v.get('scores')}{', text on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
     if not v and visual_director.ready(): return None, "no vision model answered, so nobody could judge the shots"
     if v and v["burned_text"] and len(v["text_shots"]) > .25 * len(pool): return None, "subtitles or a mark on screen"
+    if v and v.get("zoomed"): return None, "the footage is already zoomed in on faces"
     if v and not v["passed"]: return None, visual_director.verdict(v)
     setup, shots, title_y = two_acts(pool, v)
-    if len(shots) < 6: return None, f"only {len(shots)} sharp power shots"
+    if len(shots) < 6: return None, f"only {len(shots)} sharp medium shots (tight faces are not used)"
     if len(setup) < OPEN_SHOTS: return None, f"only {len(setup)} different shots for the build-up"
     pick = int(hashlib.md5(vid.encode()).hexdigest(), 16); title = title or (v and v["line"]) or c["titles"][pick % len(c["titles"])]
     songs = [k for k, t in tracks(c["moods"]) if t["mood"] == c["moods"][0] and t["drop_timestamp"] >= 7]           # take turns between the account's own sounds
