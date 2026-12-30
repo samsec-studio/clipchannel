@@ -22,4 +22,4 @@ def blur(img, length, vertical=False):
 def cut_blur(img, d, vertical=False):
     """d = seconds from the cut. Three 30 fps frames are smeared, the one on the cut the most."""
     w = 1.5 / 30
-    return blur(img, 121 * (1 - .6 * abs(d) / w), vertical) if -w <= d < w else img
+    return blur(img, 121 * img.shape[1] / 1080 * (1 - .6 * abs(d) / w), vertical) if -w <= d < w else img

@@ -41,9 +41,10 @@ def handle(plan):
 def mark(plan, size=40):
     """The handle as a see-through BGRA picture, or None when switched off."""
     from PIL import Image, ImageDraw, ImageFilter, ImageFont
-    c = load(); name = handle(plan)
+    from look import U
+    c = load(); name = handle(plan); size = int(size * U)
     if not c["enabled"] or not name: return None
-    f = ImageFont.truetype(str(FONT), size); w, h = int(f.getlength(name)) + 24, int(size * 1.6); s = Image.new("RGBA", (w, h)); ImageDraw.Draw(s).text((w / 2, h / 2 + 2), name, font=f, fill=(0, 0, 0, 255), anchor="mm"); im = s.filter(ImageFilter.GaussianBlur(3))
+    f = ImageFont.truetype(str(FONT), size); w, h = int(f.getlength(name)) + int(24 * U), int(size * 1.6); s = Image.new("RGBA", (w, h)); ImageDraw.Draw(s).text((w / 2, h / 2 + 2 * U), name, font=f, fill=(0, 0, 0, 255), anchor="mm"); im = s.filter(ImageFilter.GaussianBlur(3 * U))
     ImageDraw.Draw(im).text((w / 2, h / 2), name, font=f, fill=(255, 255, 255, 255), anchor="mm"); a = np.array(im); a[:, :, 3] = (a[:, :, 3] * float(c["opacity"])).astype(np.uint8); return a[:, :, [2, 1, 0, 3]].copy()
 
 def place(picture, width):

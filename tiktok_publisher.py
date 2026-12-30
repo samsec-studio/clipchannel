@@ -9,10 +9,9 @@ Keys live in GitHub secrets / .env, one per channel:
   LIMESOCIAL_KEY_DOOMROAST   LIMESOCIAL_KEY_LUMACUE   LIMESOCIAL_KEY_NEARR
 A channel whose key is missing is SKIPPED (never an error). Any LimeSocial error is reported to Telegram.
 
-LimeSocial's exact endpoint and auth header are not public, so they are configurable and default to the
-values given in the request. CONFIRM them against LimeSocial's own docs before the first live run:
-  LIMESOCIAL_API_URL      (default https://limesocial.io)
-  LIMESOCIAL_AUTH_HEADER  (default "Authorization"; value sent as "Bearer <key>")
+From LimeSocial's own docs (doc.limesocial.io/docs/api-reference/post, read 2026-12-30): POST https://api.limesocial.io/v1/post,
+header "Authorization: <key>" with nothing in front of the key (no "Bearer"), JSON body as below, answer 201.
+  python tiktok_publisher.py --check          asks each key which accounts it may post to; posts nothing
 """
 import argparse, json, sys, urllib.error, urllib.request
 from pathlib import Path
@@ -22,6 +21,7 @@ r2 = __import__("r2")                                           # tools/r2.py (t
 
 KEY_ENV = {"channel_doomroast": "LIMESOCIAL_KEY_DOOMROAST", "channel_lumacue": "LIMESOCIAL_KEY_LUMACUE", "channel_nearr": "LIMESOCIAL_KEY_NEARR"}
 CHANNELS = ROOT / "config/channels.json"
+API = "https://api.limesocial.io/v1"
 PRESIGN_SECONDS = 604800                                        # 7 days: the S3v4 maximum, enough for any scheduled slot
 
 
@@ -38,16 +38,27 @@ def key_for(channel):
     return notify.setting(KEY_ENV.get(channel, ""))
 
 
-def _endpoint():
-    return (notify.setting("LIMESOCIAL_API_URL") or "https://limesocial.io").rstrip("/")
+def _request(path, key, body=None):
+    return urllib.request.Request(f"{API}/{path}", data=json.dumps(body).encode() if body else None, method="POST" if body else "GET",
+                                  headers={"Content-Type": "application/json", "Accept": "application/json", "User-Agent": "clip-engine", "Authorization": key})
+
+
+def check():
+    """Whether each key works and holds its channel's TikTok account. Posts nothing, prints no key."""
+    for channel in KEY_ENV:
+        key = key_for(channel)
+        if not key: print(f"{channel}: no key"); continue
+        try:
+            with urllib.request.urlopen(_request("me", key), timeout=60) as r: found = json.loads(r.read()).get("accounts", [])
+        except urllib.error.HTTPError as x: print(f"{channel}: the key was refused (HTTP {x.code})"); continue
+        except (OSError, ValueError) as x: print(f"{channel}: no answer ({type(x).__name__})"); continue
+        mine = [a for a in found if a.get("platform") == "tiktok" and a.get("username", "").lstrip("@").lower() == handle(channel).lower()]
+        print(f"{channel}: " + ("ready" if mine and mine[0].get("can_post", True) else f"the key works, but @{handle(channel)} on TikTok is not connected in LimeSocial"))
 
 
 def _post(body, key):
     """POST the JSON body to LimeSocial with the channel's key. Returns (ok, detail)."""
-    header = notify.setting("LIMESOCIAL_AUTH_HEADER") or "Authorization"
-    value = f"Bearer {key}" if header.lower() == "authorization" else key
-    req = urllib.request.Request(_endpoint(), data=json.dumps(body).encode(), method="POST",
-                                 headers={"Content-Type": "application/json", "Accept": "application/json", header: value})
+    req = _request("post", key, body)
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return True, (r.read(300).decode("utf-8", "replace") or f"HTTP {r.status}")
@@ -81,6 +92,7 @@ def schedule(video, caption, channel, at_iso):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+    if sys.argv[1:] == ["--check"]: sys.exit(check())
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
     ap.add_argument("--caption", required=True)

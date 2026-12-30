@@ -61,7 +61,8 @@ Open a terminal in the project folder:
 - [ ] After a few weeks: the variable `ANALYTICS_BRAIN` = `on`. Every Monday you get advice about what works. It changes nothing by itself.
 
 ## Every day
-1. On your PC: `.venv\Scripts\python fetch_vault.py --yes` (or `--days 3` once every three days).
+1. Nothing, if the Windows task is on: `powershell -ExecutionPolicy Bypass -File tools\fetch_task.ps1` (with `-Remove` to take it away). 45 seconds after you log in or unlock the PC it fetches the day's footage, unseen, once a day. What it did: `logs\fetch_vault.log`.
+   By hand: `.venv\Scripts\python fetch_vault.py --yes` (`--days 3` for three days, `--force` to fetch again on the same day).
 2. In Telegram: tap the clips you like.
 
 `.venv\Scripts\python tools\vault.py status` shows what is waiting, approved and posted.
@@ -72,5 +73,6 @@ Open a terminal in the project folder:
 
 ## Good to know
 - If the publisher is not sure whether a clip went out, it does not try again. It tells you to look at the account.
-- **Approve & Schedule All** is a second way: one card for the held Reddit clips. It puts them on YouTube at set times, in this Instagram queue, and on TikTok through LimeSocial if you added its keys (`LIMESOCIAL_KEY_...`). Use Skip under a clip to leave it out. It needs the variable `UPLOAD` = `true`. LimeSocial's address is not confirmed yet: check it in their own guide first.
+- **Approve & Schedule All** is a second way: one card after each run for every clip that waits (vault clips, Reddit couples memes, tournament winners, football and K-drama edits). Vault clips go into this Instagram queue. The others go on YouTube at set times, into this queue, and on TikTok through LimeSocial if you added its keys (`LIMESOCIAL_KEY_...`). Each clip uses only its own account's logins: with no login for that account it is not posted there. Tap Skip under a clip to leave it out: a clip you ignore counts as waiting. It needs the variable `UPLOAD` = `true`.
+- LimeSocial: `.venv\Scripts\python tiktok_publisher.py --check` tests the keys and posts nothing. On 2026-12-30 the security certificate of their API had been expired since 1 October, so nothing can be sent there until they renew it. Do not pay for it before the check works.
 - The variable `KEEP` (1 to 5) overrides the number of clips a day.

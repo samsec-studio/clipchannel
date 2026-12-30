@@ -55,7 +55,6 @@ jobs:
           LIMESOCIAL_KEY_DOOMROAST: ${{ secrets.LIMESOCIAL_KEY_DOOMROAST }}
           LIMESOCIAL_KEY_LUMACUE: ${{ secrets.LIMESOCIAL_KEY_LUMACUE }}
           LIMESOCIAL_KEY_NEARR: ${{ secrets.LIMESOCIAL_KEY_NEARR }}
-          LIMESOCIAL_API_URL: ${{ vars.LIMESOCIAL_API_URL || 'https://limesocial.io' }}
         run: python tools/approvals.py
       - uses: actions/cache/save@v4
         if: always() && hashFiles('state/history.json') != ''

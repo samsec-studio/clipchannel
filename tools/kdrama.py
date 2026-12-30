@@ -16,13 +16,13 @@ from pathlib import Path
 import numpy as np
 import cv2
 import beat_map, branding, characters, look, mixer, outcome, speech
-from common import FONTS, FONT, ROOT, encoder, ytdlp
+from common import CAS, FONTS, FONT, ROOT, SWS, master, ytdlp
+from look import U, W, H
 
-W, H, FPS = 1080, 1920, 30
+FPS, FOOT = 60, 30                                    # the finished video; different pictures a second of the footage itself. Zooms, shakes and fades move at the first
 CI = bool(os.environ.get("GITHUB_ACTIONS"))                    # the logs of a public repository are public: no titles or links there
 GRADE = "eq=contrast=1.14:saturation=1.04:gamma={gamma:.2f},curves=all='0/0 0.08/0.05 0.5/0.52 0.9/0.94 1/1',colorbalance=rs=-0.02:gs=-0.02:bs=0.03:rm=0.03:gm=-0.03:bm=0.01:rh=0.05:gh=-0.03:bh=0"      # deep blacks, cool shadows, warm skin
-FILM = "cas=0.75,vignette=PI/7,noise=alls=2:allf=t+u"  # contrast adaptive sharpening of the finished picture, a soft vignette, very fine grain (user, 2026-12-30)
-SWS = "lanczos+accurate_rnd+full_chroma_int"           # every resize and colour conversion
+FILM = f"{CAS},vignette=PI/7,noise=alls=2:allf=t+u"  # contrast adaptive sharpening of the finished picture, a soft vignette, very fine grain (user, 2026-12-30)
 MOST_HEIGHT = 2160                                     # 4K where there is one: a 9:16 crop of it is still more than 1080x1920
 TITLE_Y, MARK_Y = .64, .84
 MOST_ZOOM = 1.12                                       # over the full-screen crop: heads and hands stay in (user, 2026-12-30)
@@ -30,7 +30,7 @@ TAIL = FADE = .3                                       # seconds: the picture an
 PACE, RAMP, RAMP_PACE, POWER_PACE = .65, 1.2, .45, .7  # speed of Act 1, its last seconds, their speed, speed of Act 2
 OPEN_MOST, STILL_MOST, STILL = 2.2, 1.8, 1.0; OPEN_SHOTS = 3         # seconds one shot of Act 1 may stay, a nearly still one, and what counts as still (user, 2026-12-30: people swipe on a slow opening)
 CUT_MIN, CUT_MAX = .65, 1.10                           # seconds between the cuts of Act 2
-SHAKE, BLOOM = ((24, -15), (-13, 9), (6, -4)), (.85, .4)      # pixels, damped over three frames; strength over two frames
+SHAKE, BLOOM = ((24, -15), (-13, 9), (6, -4)), (.85, .4)      # pixels of a 1080 picture, damped over three frames of 1/30 s; strength over two
 MANIFEST = ROOT / "assets/audio/audio_manifest.json"
 
 # ---------------------------------------------------------------- music and timing
@@ -121,21 +121,21 @@ def spaced(d, f, text, cx, y, track):
 def title_layer(title, at=TITLE_Y):
     """One small line of spaced capitals with a light white glow, at chest height."""
     from PIL import Image, ImageDraw
-    ink = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(ink); text = title.upper(); size = 62; wide = lambda: sum(font(["Montserrat-Black.ttf"], size).getlength(c) for c in text) + .16 * size * (len(text) - 1)
-    while size > 40 and wide() > 800: size -= 2
+    ink = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(ink); text = title.upper(); size = int(62 * U); wide = lambda: sum(font(["Montserrat-Black.ttf"], size).getlength(c) for c in text) + .16 * size * (len(text) - 1)
+    while size > 40 * U and wide() > 800 * U: size -= 2
     spaced(d, font(["Montserrat-Black.ttf"], size), text, W / 2, at * H, .16 * size)
-    return glowing(ink, 11, .5, .45)
+    return glowing(ink, 11 * U, .5, .45)
 
 def marks(word):
     """Every state of the typewriter watermark: (letters typed, cursor on) -> layer. The word does not move while it is typed."""
     from PIL import Image, ImageDraw
-    f = font(["Montserrat-Black.ttf"], 26); track = 17; widths = [f.getlength(c) for c in word]; full = sum(widths) + track * (len(word) - 1); x0 = (W - full - track - 6) / 2; y = int(MARK_Y * H); out = {}
+    f = font(["Montserrat-Black.ttf"], round(26 * U)); track = 17 * U; widths = [f.getlength(c) for c in word]; full = sum(widths) + track * (len(word) - 1); x0 = (W - full - track - 6 * U) / 2; y = int(MARK_Y * H); out = {}
     for n in range(len(word) + 1):
         for on in (False, True):
             ink = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(ink); x = x0
             for c, w in zip(word[:n], widths): d.text((x, y), c, font=f, fill=(255, 255, 255, 235), anchor="lm"); x += w + track
-            if on: d.rectangle((x, y - 15, x + 3, y + 15), fill=(255, 255, 255, 235))
-            out[n, on] = glowing(ink, 7, .5, .4) if n or on else None
+            if on: d.rectangle((x, y - 15 * U, x + 3 * U, y + 15 * U), fill=(255, 255, 255, 235))
+            out[n, on] = glowing(ink, 7 * U, .5, .4) if n or on else None
     return out
 
 def is_cut(a, b):
@@ -169,12 +169,12 @@ def lift(src, t):
     return float(np.clip(1.0 + (70 - m) / 95, .96, 1.5))
 
 def play(src, start, seconds, speed, hold, invent=False):
-    """`seconds` of slow motion as finished 30 fps frames, only the strip of picture the crop needs. New in-between frames are made where the footage has too few, or always (invent).
+    """`seconds` of slow motion as finished 60 fps frames (30 different ones a second, each shown twice), only the strip of picture the crop needs. New in-between frames are made where the footage has too few, or always (invent).
     Yields (frame, crop centre in that strip, extra move down that keeps the hair in the picture as the zoom grows)."""
     sw, sh, _ = probe(src); need = min(seconds * speed, hold); x, top, _, _ = track(src, start, need); cw = min(sw, sh * W / H)
     lo = int(max(0, x.min() * sw - cw / 2 - 8)) // 2 * 2; hi = min(sw, int(x.max() * sw + cw / 2 + 8) // 2 * 2); lo, hi = max(0, min(lo, int(sw - cw) // 2 * 2)), max(hi, int(cw) // 2 * 2 + 2); hi = min(hi, sw)
     smooth = invent or real_fps(src, start, need) * speed < 27
-    chain = [f"crop={hi - lo}:{sh}:{lo}:0"] + (["mpdecimate=max=4"] if smooth else []) + [f"setpts=(PTS-STARTPTS)/{speed}"] + ([f"minterpolate=fps={FPS}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"] if smooth else [f"fps={FPS}"]) + [GRADE.format(gamma=lift(src, start))]
+    chain = [f"crop={hi - lo}:{sh}:{lo}:0"] + (["mpdecimate=max=4"] if smooth else []) + [f"setpts=(PTS-STARTPTS)/{speed}"] + ([f"minterpolate=fps={FOOT}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"] if smooth else [f"fps={FOOT}"]) + [GRADE.format(gamma=lift(src, start))]
     wide, high = hi - lo, sh
     if smooth and sh > H: wide, high = int(wide * H / sh / 2) * 2, H; chain.insert(1, f"scale={wide}:{high}:flags={SWS}")      # new frames are drawn at the finished size: from 4K that is all there is to see
     n = int(round(seconds * FPS)); size = wide * high * 3; extra = min(.35, max(0.0, hold - need))
@@ -182,7 +182,7 @@ def play(src, start, seconds, speed, hold, invent=False):
     last = None
     try:
         for i in range(n):
-            b = p.stdout.read(size) if p else b""
+            b = p.stdout.read(size) if i % (FPS // FOOT) == 0 else b""
             if len(b) == size: last = np.frombuffer(b, np.uint8).reshape(high, wide, 3)
             if last is None: raise SystemExit("A shot could not be read.")
             yield last, (float(np.interp(i * speed * 10 / FPS, np.arange(len(x)), x)) * sw - lo) / (hi - lo), top
@@ -192,7 +192,7 @@ def shot_frame(fr, cx, top, zoom, dx=0, dy=0):
     """The finished 9:16 picture of one frame: zoomed around the face without ever cutting the hair, then sharpened."""
     zoom = min(MOST_ZOOM, zoom); keep = 0.0
     if top is not None: keep = float(np.clip((.03 - (.42 + (top - .42) * zoom)) * H, 0, .42 * (zoom - 1) * H))
-    img = look.reframe(fr, cx, zoom, dx=dx, dy=dy + keep); img = cv2.addWeighted(img, 1.3, cv2.GaussianBlur(img, (0, 0), 1.8), -.3, 0)      # the finished picture is sharpened once more (FILM)
+    img = look.reframe(fr, cx, zoom, dx=dx, dy=dy + keep); img = cv2.addWeighted(img, 1.3, cv2.GaussianBlur(img, (0, 0), 1.8 * U), -.3, 0)      # the finished picture is sharpened once more (FILM)
     return halation(img)
 
 def bloom(img, k):
@@ -263,7 +263,7 @@ def render(p, plan_name, t0=None, preview=False):
     edges = np.round((act1 + np.concatenate([[0], np.cumsum(lengths)])) * FPS).astype(int); total = edges[-1] / FPS; n1 = int(edges[0])
     title = title_layer(p.get("title", "THE GOAT:"), float(np.clip(p.get("title_y", TITLE_Y), TITLE_Y, .77))); word = (p.get("watermark") or branding.channels()["channel_lumacue"]["wordmark"]).upper(); mark = marks(word)
     silent = work / f"{out.stem}_v.mp4"
-    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", FILM, "-sws_flags", SWS, *encoder(quality=16), "-pix_fmt", "yuv420p", str(silent)], stdin=subprocess.PIPE)
+    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", FILM, "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE)
     def write(img, i):
         now = i / FPS; typed = min(len(word), int(max(0, now - .3) / .11)); m = mark[typed, typed < len(word) or int(now * 2) % 2 == 0]
         if m: over(img, m)
@@ -293,8 +293,8 @@ def render(p, plan_name, t0=None, preview=False):
         frames = coming.result(); coming = ready(k + 1); n = int(edges[k + 1] - edges[k]); hit = 2 if k == 0 else 1 if any(abs(cuts[k] - s) < .02 for s in strong) else 0
         for f, (fr, cx, top) in enumerate(frames):
             ease = 1 - (1 - min(1.0, f / (.4 * FPS))) ** 3; zoom = 1 + (.10 * ease + .015 * f / n if hit == 2 else .06 * ease if hit else .035 * f / n)
-            img = shot_frame(fr, cx, top, zoom, *(SHAKE[f] if hit == 2 and f < len(SHAKE) else (0, 0)))
-            if hit and f < len(BLOOM): img = bloom(img, BLOOM[f] * (1 if hit == 2 else .55))
+            img = shot_frame(fr, cx, top, zoom, *((q * U for q in SHAKE[f * FOOT // FPS]) if hit == 2 and f * FOOT // FPS < len(SHAKE) else (0, 0)))
+            if hit and f * FOOT // FPS < len(BLOOM): img = bloom(img, BLOOM[f * FOOT // FPS] * (1 if hit == 2 else .55))
             if peak is None and k == 0 and f >= .4 * FPS: peak = img.copy()
             write(img, int(edges[k]) + f)
     enc.stdin.close()
@@ -522,7 +522,9 @@ def run(url=None, channel="both", title=None, yes=False, send=False):
         used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps([*used, v["url"].split("v=")[-1][:11]][-200:]), encoding="utf-8")
         print(f"{channel}: an edit was made", flush=True)
         if send:
-            sent = notify.ready() and notify.video(video, f"kdrama_velocity for {channel}\nFOR REVIEW, not posted\nfootage collected by: {json.loads(p.read_text(encoding='utf-8')).get('credit') or '?'}")
+            import fetch_vault
+            held = fetch_vault.held(p, video, f"kdrama_{channel}_{v['url'].split('v=')[-1][:11]}")
+            sent = notify.ready() and notify.video(video, f"kdrama_velocity for {channel}\nFOR REVIEW, not posted\nfootage collected by: {json.loads(p.read_text(encoding='utf-8')).get('credit') or '?'}", approve=held and f"one:{held}", skip=held)
             print("sent to Telegram:", bool(sent)); return 0 if sent else 1
         return 0
     if send: notify.message(outcome.report(who, tried))

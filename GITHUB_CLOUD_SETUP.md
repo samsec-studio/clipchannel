@@ -51,7 +51,7 @@ A cookies file is as good as the password, and a site can ban an account that a 
 
 **The daily batch runs** at 04:00 UTC and only sends clips to Telegram. The repository variable `DAILY_BATCH` = `off` pauses it. The daily batch and the Instagram publisher are explained in `CLOUDFLARE_SETUP.md`. The finished video is not kept on GitHub, so test the look on your PC. The list of used moments is kept in the Actions cache.
 
-A run makes one video. Expect roughly 10 to 20 minutes, not 3: downloading and drawing 60 fps video takes time. A private repository has 2,000 free minutes a month, so `"fps": 30` in `config/auto.json` helps to stay under it.
+A run makes one video. Expect roughly 10 to 20 minutes, not 3: downloading and drawing 1440x2560 video at 60 fps takes time. A private repository has 2,000 free minutes a month; a public one has no such limit.
 
 ## The free way without GitHub: your own PC
 Right-click `tools/schedule_on_this_pc.ps1` > Run with PowerShell. It adds three daily tasks (09:00, 14:00, 18:00) that only run when the PC is on and plugged in. No cookies needed. To stop them: `tools\schedule_on_this_pc.ps1 -Remove`.

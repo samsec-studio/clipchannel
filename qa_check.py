@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 import cv2, numpy as np
+import look
 SAFE = (.08, .92, .15, .82); STILL, STILL_MAX = .35, 2.2
 SHARP_FAIL, SHARP_WARN, FINE_FAIL, FINE_WARN = 3, 5, 1.08, 1.15          # measured here: real 1080p footage 5-19 and 1.17-1.39, enlarged 480p 1.0-1.05
 sh = lambda c, **k: subprocess.run(c, capture_output=True, **k)
@@ -14,9 +15,9 @@ def info(f):
     q = json.loads(sh(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height,avg_frame_rate", "-of", "json", str(f)]).stdout); v = next(s for s in q["streams"] if s["codec_type"] == "video"); n, d = map(int, v["avg_frame_rate"].split("/")); return v["width"], v["height"], n / max(1, d), float(q["format"]["duration"]), any(s["codec_type"] == "audio" for s in q["streams"])
 
 def sharpness(f, w, h, dur, n=14):
-    """Laplacian variance of the footage between the leaderboard and the captions, where nothing is drawn. Second number: how much fine detail would be lost at half size; an enlarged small picture loses almost nothing."""
+    """Laplacian variance of the footage between the leaderboard and the captions, where nothing is drawn. Second number: how much fine detail would be lost at half size; an enlarged small picture loses almost nothing. Measured at 1080 wide, where the limits above come from."""
     y0, y1 = int(.40 * h), int(.57 * h); L, R = [], []
-    def one(t): b = sh(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(f), "-frames:v", "1", "-vf", f"crop=iw:{(y1 - y0) // 2 * 2}:0:{y0 // 2 * 2}", "-f", "rawvideo", "-pix_fmt", "gray", "-"]).stdout; return np.frombuffer(b, np.uint8).reshape(-1, w) if b and len(b) % w == 0 else None
+    def one(t): b = sh(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(f), "-frames:v", "1", "-vf", f"crop=iw:{(y1 - y0) // 2 * 2}:0:{y0 // 2 * 2},scale=1080:-2:flags=area", "-f", "rawvideo", "-pix_fmt", "gray", "-"]).stdout; return np.frombuffer(b, np.uint8).reshape(-1, 1080) if b and len(b) % 1080 == 0 else None
     with ThreadPoolExecutor(3) as ex: F = [g for g in ex.map(one, np.linspace(.04, .94, n) * dur) if g is not None]
     for g in F:
         soft = cv2.resize(cv2.resize(g, (g.shape[1] // 2, g.shape[0] // 2), interpolation=cv2.INTER_AREA), (g.shape[1], g.shape[0]), interpolation=cv2.INTER_CUBIC); a, b = cv2.Laplacian(g, cv2.CV_64F).var(), cv2.Laplacian(soft, cv2.CV_64F).var(); L.append(a); R.append(a / max(b, .5))
@@ -53,7 +54,7 @@ def check(f, quiet=False):
     ass = ROOT / f"work/{q['ass']}" if q.get("ass") else None
     with ThreadPoolExecutor(3) as ex:
         a, b, c, d = ex.submit(sharpness, f, w, h, dur), ex.submit(loudness, f), ex.submit(still, f, dur), ex.submit(caption_boxes, ass, dur) if ass and ass.exists() else None; (lap, fine), (lufs, peak), (hold, at, black), boxes = a.result(), b.result(), c.result(), d.result() if d else None
-    add("size", f"{w}x{h}", (w, h) == (1080, 1920), "1080x1920"); film = q.get("preset") in ("action_cinema", "cinematic_drama"); add("frames per second", round(fps, 1), fps >= (23.9 if film else 29), "24, 30 or 60" if film else "30 or 60")
+    add("size", f"{w}x{h}", (w, h) == (look.W, look.H), f"{look.W}x{look.H}"); add("frames per second", round(fps, 1), fps >= 59.9, "60")
     add("sharpness (Laplacian)", round(lap, 1), lap >= SHARP_WARN, f"{SHARP_WARN}+", lap >= SHARP_FAIL); add("real detail (not enlarged)", round(fine, 2), fine >= FINE_WARN, f"{FINE_WARN}+", fine >= FINE_FAIL)
     if q.get("source_height"): add("source footage", f"{q['source_height']}p", q["source_height"] >= 1080, "1080p or more")
     add("loudness", f"{lufs} LUFS", lufs is not None and abs(lufs + 14) <= 1, "-14 +/- 1"); add("true peak", f"{peak} dBTP", peak is not None and peak <= -1, "-1 or lower")

@@ -9,13 +9,13 @@ import argparse, json, os, re, shutil, subprocess, sys, time
 from datetime import datetime, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools")); TEMP = ROOT / "temp"
-import ab_hook_engine, branding, resilient_scout, vision_critic, notify, outlier_multiplier, auto_director as director, promo, slices, viral_radar as radar, vod_miner, youtube_scheduler as yts
+import ab_hook_engine, branding, look, resilient_scout, vision_critic, notify, outlier_multiplier, auto_director as director, promo, slices, viral_radar as radar, vod_miner, youtube_scheduler as yts
 NICHES = ["streamers", "football", "mixed"]
 
 def check(f, plan):
     """A last look before anything is uploaded. Returns a list of problems."""
     bad = []; q = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:stream=codec_type,width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout); d = float(q["format"]["duration"]); v = next((s for s in q["streams"] if s["codec_type"] == "video"), {})
-    if (v.get("width"), v.get("height")) != (1080, 1920): bad.append(f"size is {v.get('width')}x{v.get('height')}")
+    if (v.get("width"), v.get("height")) != (look.W, look.H): bad.append(f"size is {v.get('width')}x{v.get('height')}")
     if not 10 <= d <= 90: bad.append(f"length is {d:.0f}s")
     if not any(s["codec_type"] == "audio" for s in q["streams"]): bad.append("no sound")
     e = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(f), "-vf", "fps=4,scale=180:-1,blackdetect=d=1:pix_th=0.06,freezedetect=n=0.001:d=3", "-af", "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True).stderr.decode("utf-8", "replace"); black = sum(float(x) for x in re.findall(r"black_duration:([\d.]+)", e)); lufs = re.findall(r"I:\s+(-?[\d.]+) LUFS", e)

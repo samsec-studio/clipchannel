@@ -20,7 +20,7 @@ def message(text):
     return ready() and _post("sendMessage", json.dumps({"chat_id": setting("TELEGRAM_CHAT_ID"), "text": text[:4000], "disable_web_page_preview": True}).encode(), "application/json")
 
 def fit(f, limit=47_000_000):
-    """A copy under the bot limit that keeps the full 1080x1920 picture: only the bit rate comes down."""
+    """A copy under the bot limit that keeps the full picture size: only the bit rate comes down."""
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout)
     rate = int(limit * 8 / dur - 200_000); out = Path(tempfile.gettempdir()) / f"tg_{f.stem}.mp4"
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(f), "-c:v", "libx264", "-preset", "medium", "-b:v", str(rate), "-maxrate", str(int(rate * 1.15)), "-bufsize", str(rate * 2), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)], check=True)
@@ -49,14 +49,14 @@ def hold(path, post, meta):
     return vid
 
 def video(path, caption="", approve=None, skip=None):
-    """approve: an id from hold(), or "drip:<id>" for a clip in the vault, puts the approve button under the video. skip: an id from hold() adds a button that leaves the clip out of "Approve & Schedule All"."""
+    """approve: an id from hold() (a NEARR Reddit clip), "one:<id>" for a held clip of any account, or "drip:<id>" for a clip in the vault, puts the approve button under the video. skip: an id from hold() adds a button that leaves the clip out of "Approve & Schedule All"."""
     if not ready(): return False
     f = Path(path)
     if f.stat().st_size > 49_000_000: f = fit(f)
     if f.stat().st_size > 49_000_000: return message(f"{caption}\n(the video is over Telegram's 50 MB limit for bots)")
-    row = [{"text": "✅ Approve for Instagram", "callback_data": approve} if ":" in approve else {"text": "✅ Approve & Auto-Post", "callback_data": f"approve:{approve}"}] if approve else []
+    row = [{"text": "✅ Approve for Instagram" if approve.startswith("drip:") else "✅ Approve & Auto-Post", "callback_data": approve} if ":" in approve else {"text": "✅ Approve & Auto-Post", "callback_data": f"approve:{approve}"}] if approve else []
     if skip: row.append({"text": "⏭ Skip", "callback_data": f"skip:{skip}"})
-    b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1080"), ("height", "1920"),
+    b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1440"), ("height", "2560"),
         *([("reply_markup", json.dumps({"inline_keyboard": [row]}, ensure_ascii=False))] if row else [])))
     body += f'--{b}\r\nContent-Disposition: form-data; name="video"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
     return _post("sendVideo", body, f"multipart/form-data; boundary={b}")

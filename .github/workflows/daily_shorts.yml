@@ -105,7 +105,7 @@ jobs:
     name: ${{ matrix.channel }} candidate ${{ matrix.slot }}
     if: ${{ inputs.youtube_here }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90             # 2K at 60 fps takes about a minute to draw for each second of video
     strategy:
       fail-fast: false
       matrix:
@@ -165,6 +165,8 @@ jobs:
     if: ${{ !cancelled() && inputs.youtube_here }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: write               # to hold each winner, encrypted, in the cloud-drop release until it is approved
     strategy:
       fail-fast: false
       matrix:
@@ -212,6 +214,9 @@ jobs:
           CHANNEL: ${{ matrix.channel }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: python render_tournament.py pick --keep "$KEEP"
       - name: Queue a follow-up for any breakout
         run: python learn_winners.py --outliers-only || true
@@ -230,11 +235,13 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state locked
-  edits:                            # Lumacue: football aura and action K-drama. NEARR: romance K-drama when asked for. Telegram only, never uploaded and never left as an artifact
+  edits:                            # Lumacue: football aura and action K-drama. NEARR: romance K-drama when asked for. to Telegram and held for your tap, never left as an artifact
     name: ${{ matrix.style }} channel_${{ matrix.channel }}
     if: ${{ inputs.youtube_here }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: write               # to hold each winner, encrypted, in the cloud-drop release until it is approved
     strategy:
       fail-fast: false
       matrix:
@@ -268,6 +275,9 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: python auto_director.py --style ${{ matrix.style }} --channel ${{ matrix.channel }} --yes --send
       - uses: actions/cache/save@v4
         if: always()
@@ -342,10 +352,10 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state source
-  summary:                          # one Telegram card for the held clips, with a single "Approve & Schedule All" button
+  summary:                          # one Telegram card for every clip of this run that waits for a tap, with a single "Approve & Schedule All" button
     name: Daily batch card
-    needs: [couples]
-    if: ${{ !cancelled() && github.event_name == 'schedule' && vars.DAILY_BATCH != 'off' }}
+    needs: [draw, pick, edits, couples]
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || vars.DAILY_BATCH != 'off') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -361,4 +371,8 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
         run: python tools/batch.py summary || true

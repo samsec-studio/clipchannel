@@ -2,7 +2,7 @@
 from pathlib import Path
 from PIL import ImageFont
 from common import FONT, FONT_NAME
-from look import W, H, rgb
+from look import DW as W, DH as H, rgb                        # written for 1080x1920; libass scales everything to the finished size
 def col(c): r, g, b = rgb(c); return f"&H{b:02X}{g:02X}{r:02X}&"
 def key(w): return "".join(ch for ch in w.lower() if ch.isalnum())
 def tm(t): t = max(0, t); return f"{int(t//3600)}:{int(t//60)%60:02d}:{t%60:05.2f}"

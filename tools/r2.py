@@ -84,7 +84,7 @@ def must(status, data, ok=(200, 204)):
     if status in ok: return data
     code = re.search(rb"<Code>(\w+)</Code>", data); raise R2Error(f"R2 said {status}" + (f" ({code[1].decode()})" if code else ""))
 
-def put(key, file): must(*call("PUT", key, file=file, kind="video/mp4" if str(file).endswith(".mp4") else "application/octet-stream"))
+def put(key, file): must(*call("PUT", key, file=file, tries=7, kind="video/mp4" if str(file).endswith(".mp4") else "application/octet-stream"))
 def put_json(key, value): must(*call("PUT", key, body=json.dumps(value, ensure_ascii=False).encode(), kind="application/json"))
 def get(key, to): must(*call("GET", key, to=to)); return Path(to)
 def get_json(key, other=None):

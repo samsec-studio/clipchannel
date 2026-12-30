@@ -1,5 +1,5 @@
-"""wasted_meme layout: ONE clip on a pure black 1080x1920 screen (1080p source or better).
-White bold lowercase caption 50 px above the video's top edge (never above 8%), the whole video centred between 24% and 78% in its own shape
+"""wasted_meme layout: ONE clip on a pure black 1440x2560 screen (1080p source or better).
+White bold lowercase caption 67 px above the video's top edge (never above 8%), the whole video centred between 24% and 78% in its own shape
 (nothing is cropped or zoomed, so faces and the source's own marks stay), and the handle small and grey in the bottom black area.
 No subtitles (unless "force_subtitles"), a light contrast and sharpness grade, no shakes, flashes or music.
 Everything is drawn by ffmpeg in one pass. make_clip.py calls this when a plan has "style": "wasted_meme".
@@ -13,13 +13,13 @@ import cv2
 import caps, look, mixer, speech, story_gate
 from global_twin import phrases, split
 import branding, cover_maker, sponsor
-from common import FONT, FONTS, ROOT, WINDOWS, encoder
+from common import CAS, FONT, FONTS, ROOT, SWS, WINDOWS, master
+from look import U, W, H
 
-W, H = 1080, 1920
-PAD_X = 56
+PAD_X = 56 * U
 GRADE = "eq=contrast=1.08:saturation=1.12,hqdn3d=1.2:1.2:5:5"
 ROMANCE = "eq=contrast=1.05:saturation=1.08:gamma=1.03,colorbalance=rh=0.03:gh=0.01:bh=-0.02,hqdn3d=1.2:1.2:5:5"      # couples (user, 2026-12-30)
-CAPTION_TOP, CAPTION_GAP = int(.08 * H), 50                     # never above this; its distance to the video
+CAPTION_TOP, CAPTION_GAP = int(.08 * H), int(50 * U)                     # never above this; its distance to the video
 VIDEO_TOP, VIDEO_END = int(.24 * H), int(.78 * H)              # where the video may be
 def font_file():
     for f in (FONTS / "Inter-Bold.ttf", Path("C:/Windows/Fonts/arialbd.ttf"), Path("/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf")):
@@ -30,9 +30,9 @@ def header(text, out, video_top, handle):
     """White bold lowercase caption just above the video, plus the handle below it. Saved as a see-through full screen. Returns (lines, box of the caption)."""
     from PIL import Image, ImageDraw, ImageFont
     tokens = re.findall(rf"{look.EMO.pattern}|[^\s\U0001F300-\U0001FAFF\u2600-\u27BF]+|\n", text.lower())
-    for size in (64, 60, 56, 52):
+    for size in (int(q * U) for q in (64, 60, 56, 52)):
         f = ImageFont.truetype(str(font_file()), size); space = f.getlength(" "); em = size
-        wide = lambda t: sum(em + 4 for c in t if c not in "\ufe0f\u200d") if look.EMO.fullmatch(t) else f.getlength(t)
+        wide = lambda t: sum(em + 4 * U for c in t if c not in "\ufe0f\u200d") if look.EMO.fullmatch(t) else f.getlength(t)
         lines, cur, x = [], [], 0
         for t in tokens:
             if t == "\n" or cur and x + space + wide(t) > W - 2 * PAD_X: lines.append((cur, x)); cur, x = [], 0
@@ -49,13 +49,13 @@ def header(text, out, video_top, handle):
             if look.EMO.fullmatch(t):
                 for c in t:
                     if c in "\ufe0f\u200d": continue
-                    e = look.emoji_image(c, em); im.alpha_composite(e, (int(x), int(y - e.height / 2))); x += em + 4
+                    e = look.emoji_image(c, em); im.alpha_composite(e, (int(x), int(y - e.height / 2))); x += em + 4 * U
             else: d.text((x, y), t, font=f, fill=(255, 255, 255, 255), anchor="lm"); x += f.getlength(t)
         y += lh
     words = im.crop(im.getbbox()); x, y = (W - words.width) // 2, max(CAPTION_TOP, video_top - CAPTION_GAP - words.height)      # placed by the ink, so the gap is exact
     box = [x / W, y / H, (x + words.width) / W, (y + words.height) / H]; im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); im.paste(words, (x, y)); d = ImageDraw.Draw(im)
     c = branding.load()
-    if c["enabled"] and handle: d.text((W / 2, int(.82 * H)), handle, font=ImageFont.truetype(str(font_file()), 30), fill=(128, 128, 128, 255), anchor="mm")
+    if c["enabled"] and handle: d.text((W / 2, int(.82 * H)), handle, font=ImageFont.truetype(str(font_file()), int(30 * U)), fill=(128, 128, 128, 255), anchor="mm")
     im.save(out); return len(lines), box
 
 def trim(segs, off, words, src, punch):
@@ -92,7 +92,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     if p.get("auto_trim", True): segs = trim(segs, [o for _, o in files], [W_[f] for f, _ in files], [f for f, _ in files], punch)
     total = sum(s["end"] - s["start"] for s in segs)
     if not 6 <= total <= 20: print(f"note: {total:.1f}s; this layout works best between 8 and 18 seconds")
-    at = 0; chains = []; inputs = []; audio = []; heights = []; fps = p.get("fps", 30); words = []
+    at = 0; chains = []; inputs = []; audio = []; heights = []; fps = 60; words = []
     png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
     grade = ROMANCE if branding.channel_of(p) == "channel_nearr" else GRADE
     sizes = [json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0] for f, _ in files]
@@ -103,7 +103,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         a = s["start"] - off; n = int(round((s["end"] - s["start"]) * fps)); d = n / fps
         words += [{"w": p.get("fix", {}).get(w["w"], w["w"]), "piece": i, "lim": at + d, "s": at + max(0, w["s"] - a), "e": min(at + d, at + w["e"] - a)} for w in W_[f] if a <= (w["s"] + w["e"]) / 2 < a + d]
         j = len(chains); inputs += ["-ss", f"{a:.3f}", "-t", f"{d + .2:.3f}", "-i", str(f)]
-        chains.append(f"[{j}:v]fps={fps},trim=end_frame={n},setpts=PTS-STARTPTS,{grade},scale={W}:{VH}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags=lanczos,cas=0.5,pad={W}:{H}:(ow-iw)/2:{middle}-ih/2:black,setsar=1[v{j}]")
+        chains.append(f"[{j}:v]fps={fps},trim=end_frame={n},setpts=PTS-STARTPTS,{grade},scale={W}:{VH}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags={SWS},{CAS},pad={W}:{H}:(ow-iw)/2:{middle}-ih/2:black,setsar=1[v{j}]")
         x = mixer.read(f, a, d); k = int(.006 * mixer.SR); r = np.linspace(0, 1, k)[:, None]
         if len(x) > 2 * k: x[:k] *= r; x[-k:] *= r[::-1]
         audio.append(x[:int(d * mixer.SR)]); audio[-1] = np.pad(audio[-1], ((0, int(d * mixer.SR) - len(audio[-1])), (0, 0))); at += d
@@ -127,7 +127,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     for k, (file, at_) in enumerate(extra):
         more += ["-i", str(file)]; graph += f"[h{k}];[h{k}][{n + 2 + k}:v]overlay={at_}"
     graph += (f",ass={ass.name}:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}" if ass else "") + "[o]"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-i", str(wav), "-i", str(png), *more, "-filter_complex", graph, "-map", "[o]", "-map", f"{n}:a", *encoder(), "-c:a", "aac", "-b:a", "192k", "-r", str(fps), "-movflags", "+faststart", "-shortest", str(out)], check=True, cwd=work)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-i", str(wav), "-i", str(png), *more, "-filter_complex", graph, "-map", "[o]", "-map", f"{n}:a", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-r", str(fps), "-movflags", "+faststart", "-shortest", str(out)], check=True, cwd=work)
     for file, _ in extra: file.unlink(missing_ok=True)
     wav.unlink(); png.unlink()
     before = 0; peak = .6 * total                                        # the punch, on the clip's own clock
@@ -145,7 +145,7 @@ def join(parts, out, fps):
     """Hard cuts with no held frame: each part lasts exactly as long as its pictures, and the sound is trimmed to match. (Copying the parts end to end left a two-frame stall.)"""
     long = [int(json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=nb_frames", "-of", "json", str(q)], capture_output=True, check=True).stdout)["streams"][0]["nb_frames"]) / fps for q in parts]
     graph = "".join(f"[{i}:v]setpts=PTS-STARTPTS[v{i}];[{i}:a]apad,atrim=0:{d:.5f},asetpts=PTS-STARTPTS[a{i}];" for i, d in enumerate(long)) + "".join(f"[v{i}][a{i}]" for i in range(len(parts))) + f"concat=n={len(parts)}:v=1:a=1[v][a]"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", *[x for q in parts for x in ("-i", str(q))], "-filter_complex", graph, "-map", "[v]", "-map", "[a]", *encoder(quality=18), "-c:a", "aac", "-b:a", "192k", "-r", str(fps), "-movflags", "+faststart", str(out)], check=True)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", *[x for q in parts for x in ("-i", str(q))], "-filter_complex", graph, "-map", "[v]", "-map", "[a]", *master(), "-c:a", "aac", "-b:a", "192k", "-r", str(fps), "-movflags", "+faststart", str(out)], check=True)
 
 def trilogy(p, plan_name, transcript, t0=None, preview=False):
     """Three of these clips back to back, each under its own caption. Plan: {"style": "wasted_trilogy", "clips": [three wasted_meme plans], "title": "..."}."""
@@ -154,7 +154,7 @@ def trilogy(p, plan_name, transcript, t0=None, preview=False):
     out = Path(p.get("out", f"output/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(exist_ok=True); work = ROOT / "work"
     parts = [render({**c, "style": "wasted_meme", "out": str(work / f"{out.stem}_part{i}.mp4"), "cover": False, "ends": (i == 0, i == 2)}, f"{plan_name}_{i}", transcript) for i, c in enumerate(clips)]     # fades only at the very start and end
     Q = [json.loads((work / f"{q.stem}.qa.json").read_text(encoding="utf-8")) for q in parts]
-    join(parts, out, clips[0].get("fps", 30))
+    join(parts, out, 60)
     ui = []; at = 0.0
     for q in Q: u = q["ui"][0]; ui.append({**u, "from": at, "to": at + u["to"]}); at += u["to"]
     title = p.get("title") or Q[0]["title"]

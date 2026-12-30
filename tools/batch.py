@@ -15,7 +15,7 @@ import json, re, subprocess, sys, tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path.insert(0, str(ROOT / "tools"))
-import notify
+import notify, r2
 
 SKIPS = "batch_skips.json"
 CONFIG = ROOT / "config/auto.json"
@@ -41,6 +41,15 @@ def pending_vids():
         if m:
             out.append(m.group(1))
     return out
+
+
+def vault_vids():
+    """The ids of finished vault clips that were neither approved nor posted yet, newest first."""
+    if not r2.ready(): return []
+    try:
+        gone = {k.rsplit("/", 1)[-1][:-5].rsplit("_", 1)[-1] for p in ("queue/", "posted/") for k, _, _ in r2.listing(p)}
+        return [k[6:-5] for k, _, _ in sorted(r2.listing("clips/"), key=lambda q: q[2], reverse=True) if re.fullmatch(r"clips/[0-9a-f]{16}\.json", k) and k[6:-5] not in gone]
+    except r2.R2Error: print("the vault did not answer"); return []
 
 
 def read_skips():
@@ -90,12 +99,14 @@ def slot_for(index, now=None):
 def send_summary():
     if not notify.ready():
         print("Telegram is not set up."); return 1
-    vids = pending_vids(); skipped = read_skips(); live = [v for v in vids if v not in skipped]
+    skipped = read_skips(); held, vault = [[v for v in vids if v not in skipped] for vids in (pending_vids(), vault_vids())]; live = held + vault
     if not live:
         print("Nothing waiting; no card sent."); return 0
     slots = slots_utc()
     text = (f"🎬 Daily batch: {len(live)} clip(s) ready.\n"
-            f"Tap once to schedule them all across today's WAT slots ({', '.join(slots)} UTC).\n"
+            f"Tap once to approve them all, each on its own account.\n"
+            + (f"• {len(held)} go to YouTube, Instagram and TikTok (where a login exists), spread over {', '.join(slots)} UTC.\n" if held else "")
+            + (f"• {len(vault)} from the vault go into the Instagram queue, one per slot.\n" if vault else "") +
             f"To drop one first, tap ⏭ Skip under that clip above, then approve the batch.\n"
             f"Nothing posts unless the repository variable UPLOAD is true.")
     ok = notify.summary(text, today_id())

@@ -70,7 +70,7 @@ Cuts, punches, shakes and flashes move to the nearest beat when one is within 0.
 - `face_bias` (default 0.12) keeps faces to the right of the leaderboard.
 
 ## Quality
-- Parts are downloaded in 1080p or 1440p, 60 frames. `"height": 1080` saves data. Output is 1080x1920, 60 frames; `"fps": 30` halves the work.
+- Parts are downloaded in 1080p or 1440p, 60 frames. `"height": 1080` saves data. Output is always 1440x2560, 60 frames; positions in a plan are fractions of the frame, so nothing changes in a plan.
 - `--seconds 8` renders only the first 8 seconds. No small copy is made: check the real file.
 
 ## Presets, story rules and checks

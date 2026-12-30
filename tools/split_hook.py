@@ -3,13 +3,13 @@ Switch on with "reaction_pip": true in a plan. Only used when the climax comes a
 import subprocess
 import cv2, numpy as np
 import look
-from look import W, H
-SHOW, LEAVE, AFTER, PW, PH = 1.4, .35, 4.0, 280, 373
+from look import U, W, H
+SHOW, LEAVE, AFTER, PW, PH = 1.4, .35, 4.0, int(280 * U), int(373 * U)
 
 def wanted(plan, climax): return bool(plan.get("reaction_pip")) and climax is not None and climax > AFTER
 
 def grab(src, t):
-    b = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, t):.3f}", "-i", str(src), "-frames:v", "1", "-vf", "scale=-2:1080", "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True, check=True).stdout
+    b = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, t):.3f}", "-i", str(src), "-frames:v", "1", "-vf", "scale=-2:'min(ih,2160)':flags=lanczos", "-f", "image2pipe", "-c:v", "png", "-"], capture_output=True, check=True).stdout
     return cv2.imdecode(np.frombuffer(b, np.uint8), cv2.IMREAD_COLOR)
 
 def card(frame):
@@ -24,7 +24,7 @@ def card(frame):
         cv2.rectangle(m, (a + r, b), (c - r, d), 255, -1); cv2.rectangle(m, (a, b + r), (c, d - r), 255, -1)
         for p in ((a + r, b + r), (c - r, b + r), (a + r, d - r), (c - r, d - r)): cv2.circle(m, p, r, 255, -1, cv2.LINE_AA)
         return cv2.resize(m, (PW, PH), interpolation=cv2.INTER_AREA)
-    outer, inner = rounded(0, 30), rounded(6, 25); k = (inner / 255)[:, :, None]
+    outer, inner = rounded(0, int(30 * U)), rounded(int(6 * U), int(25 * U)); k = (inner / 255)[:, :, None]
     rgb = (pic * k + 255 * (1 - k)).astype(np.uint8)
     return np.dstack([rgb, outer])
 

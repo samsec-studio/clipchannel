@@ -38,6 +38,7 @@ def approve(vid, message):
         with tempfile.TemporaryDirectory() as d:
             try:
                 video, meta = fetch(vid, Path(d))
+                if meta.get("channel", "channel_nearr") != "channel_nearr": raise RuntimeError("this clip belongs to another account")
                 if not done: yts.upload(video, meta["title"], meta["description"], ["couples", "shorts"], at="next", niche="couples_meme", extra={"file": vid}); done = True
                 if drips:                                                   # the vault is set up: Instagram gets it in the next free slot, not all at once
                     r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d)); queue(vid, "channel_nearr", f"{meta['title']}\n\n{meta['description']}", None, {"kind": "couples"})
@@ -68,6 +69,20 @@ def drip(vid, message):
     else: say(f"This one is {got}.")
     return got
 
+def login(channel):
+    """The YouTube login file of exactly this account, or None. A clip never goes out through another account's login."""
+    own = yts.ROOT / f"credentials/token_{SHORT[channel]}.json"
+    return own if own.exists() else yts.TOKEN if channel == "channel_nearr" and yts.TOKEN.exists() else None
+
+def one(vid, message):
+    """A tap under a single held clip of any account: the same as in the batch, at the next free time."""
+    chat = message["chat"]["id"]; say = lambda text: api("sendMessage", chat_id=chat, text=text[:4000], reply_to_message_id=message["message_id"])
+    if os.environ.get("UPLOAD") != "true": say("Got your approval, but uploading is switched off. Set the repository variable UPLOAD to true, then tap again."); return "uploading is off"
+    if vid not in batch.pending_vids(): say("This one was already handled, or it has expired."); return "gone"
+    got = schedule_one(vid, yts.next_slot(yts.history()), 0)
+    if " @ " not in got: say(got); return "not scheduled"
+    api("editMessageCaption", chat_id=chat, message_id=message["message_id"], caption=(f"✅ Approved: {got}\n\n" + message.get("caption", "").replace("FOR REVIEW, not posted", "approved"))[:1024]); return "queued"
+
 def schedule_one(vid, when, index):
     """Schedule one pending clip to its channel's YouTube + Instagram + TikTok at the UTC time <when>.
     Reads the clip's own meta: meta['channel'] (default channel_nearr) and meta['niche'] (default couples_meme).
@@ -76,25 +91,30 @@ def schedule_one(vid, when, index):
         try: video, meta = fetch(vid, Path(d))
         except (subprocess.CalledProcessError, RuntimeError, OSError, KeyError, tarfile.TarError) as x:
             return f"skipped (could not read, {type(x).__name__})"
-        channel = meta.get("channel", "channel_nearr"); niche = meta.get("niche", "couples_meme"); tags = meta.get("tags") or [niche.split("_")[0], "shorts"]
+        channel = meta.get("channel", "channel_nearr")
+        if channel not in SHORT: return "not scheduled (this clip belongs to no app channel)"
+        niche = meta.get("niche", "couples_meme"); tags = meta.get("tags") or [niche.split("_")[0], "shorts"]
         caption = f"{meta.get('title', '')}\n\n{meta.get('description', '')}".strip()
-        short = SHORT.get(channel)
-        if short and (yts.ROOT / f"credentials/token_{short}.json").exists(): yts.use(short)   # per-channel login if present, else the default token.json
-        done = []
-        h = yts.history()
-        if not any(v.get("file") == vid for v in h["videos"]):
+        done, bad = [], []
+        if any(v.get("file") == vid for v in yts.history()["videos"]): pass
+        elif not login(channel): bad.append("no YouTube login")
+        else:
+            before = yts.TOKEN; yts.TOKEN = login(channel)
             try: yts.upload(video, meta.get("title", ""), meta.get("description", ""), tags, at=when, niche=niche, extra={"file": vid, "channel": channel}); done.append("YouTube")
-            except RuntimeError as x: return f"YouTube failed ({str(x)[:80]})"
+            except RuntimeError as x: return f"{channel}: YouTube failed ({str(x)[:80]}), it stays in the batch"
+            finally: yts.TOKEN = before
         if (r2.ready() or insta.account(channel)) and not any(p.get("file") == vid for p in yts.history().get("instagram", [])):
             try:
                 if r2.ready(): r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d)); queue(vid, channel, caption, None, {"kind": niche}); done.append("Instagram in the queue")      # one per slot, never all at once
                 else: insta.post_once(video, caption, channel, vid, yts); done.append("Instagram")
-            except (subprocess.CalledProcessError, RuntimeError, OSError, KeyError, ValueError) as x: done.append(f"IG failed ({type(x).__name__})")
-        if tiktok and tiktok.key_for(channel):
+            except (subprocess.CalledProcessError, RuntimeError, OSError, KeyError, ValueError) as x: bad.append(f"Instagram failed ({type(x).__name__})")
+        if tiktok.key_for(channel) and vid not in yts.history().get("tiktok", []):
             st = tiktok.schedule(video, meta.get("title", caption)[:150], channel, when)
-            done.append("TikTok" if st == "scheduled" else f"TikTok {st}")
-        remove(f"pending_{vid}.enc")
-        return (", ".join(done) + f" @ {when}") if done else "nothing scheduled (no logins for this channel)"
+            if st == "scheduled": h = yts.history(); h.setdefault("tiktok", []).append(vid); yts.save(h); done.append("TikTok")
+            else: bad.append(f"TikTok {st}")
+        said = f"{channel}: " + ", ".join(done + bad)
+        if not done: return said + ". Nothing was scheduled, so it stays in the batch"
+        remove(f"pending_{vid}.enc"); return f"{said} @ {when}"
 
 def approve_all(message):
     """Schedule every pending clip that was not skipped, each at the next staggered WAT slot."""
@@ -102,13 +122,18 @@ def approve_all(message):
     def say(t): api("sendMessage", chat_id=chat, text=t[:4000], reply_to_message_id=message["message_id"])
     if os.environ.get("UPLOAD") != "true":
         say("Got it, but uploading is off. Set the repository variable UPLOAD to true, then tap again."); return "uploading is off"
-    skipped = batch.read_skips(); vids = [v for v in batch.pending_vids() if v not in skipped]
-    if not vids:
+    skipped = batch.read_skips(); vids, vault = [[v for v in found if v not in skipped] for found in (batch.pending_vids(), batch.vault_vids())]
+    if not vids and not vault:
         say("Nothing to schedule (every clip was skipped or already handled)."); return "nothing to do"
     lines = []
     for i, vid in enumerate(vids):
         lines.append(schedule_one(vid, batch.slot_for(i), i))
-    say("✅ Batch scheduled:\n" + "\n".join(f"  • {l}" for l in lines) + "\n(TikTok by LimeSocial; post anything it skipped by hand.)")
+    for vid in vault:                                      # already in the vault with a cover: only the Instagram queue
+        try:
+            clip = r2.get_json(f"clips/{vid}.json"); got = queue(vid, clip["channel"], clip["caption"], clip["thumb_offset"], clip.get("features")) if clip and clip["channel"] in SHORT else "not in the vault any more"
+            lines.append(f"{clip['channel'] if clip else 'vault clip'}: Instagram, {got}")
+        except (r2.R2Error, KeyError, ValueError) as x: lines.append(f"vault clip: failed ({type(x).__name__}), it stays in the batch")
+    say("✅ Batch scheduled:\n" + "\n".join(f"  • {l}" for l in lines) + "\n(Post anything missing here by hand.)")
     try: api("editMessageReplyMarkup", chat_id=chat, message_id=message["message_id"], reply_markup={"inline_keyboard": []})
     except Exception: pass                                 # noqa: BLE001
     return "batch scheduled"
@@ -130,10 +155,10 @@ def poll():
     only = {"allowed_updates": ["callback_query"], "timeout": 0}; taps = 0
     for u in api("getUpdates", **only) or []:
         api("getUpdates", offset=u["update_id"] + 1, limit=1, **only)                          # marked as read first: never acted on twice
-        q = u.get("callback_query") or {}; m = re.fullmatch(r"(approve|drip|skip):([0-9a-f]{16})|(approve_all):(\w{1,32})", q.get("data", "")); message = q.get("message") or {}
+        q = u.get("callback_query") or {}; m = re.fullmatch(r"(approve|drip|skip|one):([0-9a-f]{16})|(approve_all):(\w{1,32})", q.get("data", "")); message = q.get("message") or {}
         if not m or str(message.get("chat", {}).get("id")) != notify.setting("TELEGRAM_CHAT_ID"): continue      # only your own chat can approve
         api("answerCallbackQuery", callback_query_id=q["id"], text="Received")
-        print(approve_all(message) if m[3] else {"drip": drip, "skip": skip, "approve": approve}[m[1]](m[2], message), flush=True); taps += 1
+        print(approve_all(message) if m[3] else {"drip": drip, "skip": skip, "approve": approve, "one": one}[m[1]](m[2], message), flush=True); taps += 1
     prune(); print(f"{taps} approvals handled"); return 0
 
 if __name__ == "__main__":

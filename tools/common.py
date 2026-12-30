@@ -17,6 +17,15 @@ def encoder(w=1080, h=1920, quality=18):
         except subprocess.CalledProcessError: pass
     return ["-c:v", "libx264", "-preset", "fast", "-crf", str(quality), "-pix_fmt", "yuv420p"]
 
+def master():
+    """The finished video (user, 2026-12-30): 1440x2560 at 60 fps, H.264 High, CRF 17, at most 18 Mbps. Always libx264: the graphics chip cannot hold a quality and a limit together."""
+    return ["-c:v", "libx264", "-preset", "fast", "-profile:v", "high", "-crf", "17", "-maxrate", "18M", "-bufsize", "36M", "-pix_fmt", "yuv420p"]
+SWS = "lanczos+accurate_rnd+full_chroma_int"           # every resize and colour conversion of a finished video
+CAS = "cas=0.80"                                       # contrast adaptive sharpening of a finished video
+def rate(native):
+    """Frames a second of a finished video: 60, or 59.94 when the footage itself runs on that clock."""
+    return 60 * 1000 / 1001 if any(abs(native - q * 1000 / 1001) < .004 for q in (24, 30, 60)) else 60.0
+
 def run_tree(cmd, timeout):
     """Run a program; if it hangs, stop it and everything it started. Returns (code, output, errors); code None = timed out."""
     p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, **({} if WINDOWS else {"start_new_session": True})); code = 0

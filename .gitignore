@@ -32,6 +32,7 @@ source/
 clips/
 reference_clips/
 state/
+logs/
 plans/auto_*
 plans/ab_*
 plans/twins/

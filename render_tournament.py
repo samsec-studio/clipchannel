@@ -89,7 +89,9 @@ def nothing(rows, niche=""):
     if notify.ready(): notify.message(text)
 
 def pick(keep, niche="", review=False):
-    """niche: only that channel's candidates (on this PC both can lie in the folder). review: to Telegram only, not queued and not posted."""
+    """niche: only that channel's candidates (on this PC both can lie in the folder). review: to Telegram only, not queued and not posted.
+    On GitHub a winner is held for your tap instead of queued, except when the run was started with "upload" ticked."""
+    import instagram_publisher as insta
     rows = rank([json.loads(f.read_text(encoding="utf-8")) for f in DIR.glob(f"{niche}*.json")]) if DIR.exists() else []
     if not any(r["passed"] for r in rows): nothing(rows, niche)
     if not rows: print("SKIPPED: no candidates to choose from today."); return
@@ -100,8 +102,9 @@ def pick(keep, niche="", review=False):
         f = win / winner_name(r); shutil.copyfile(DIR / f"{r['name']}.mp4", f)
         f.with_suffix(".txt").write_text(f"{r['title']}\n\n{r['description']}\n\nTags: {', '.join(r['tags'])}\n", encoding="utf-8")
         h.setdefault("used", []).append({**r["moment"], "made": f"auto_{time.strftime('%Y%m%d_%H%M')}_{r['niche']}"}); yts.save(h)
-        if notify.ready(): print("  sent to Telegram" if notify.video(f, f"{r['title']}\n" + ("FOR REVIEW, not posted\n" if review else "") + (f"vision {r['vision']}/100, " if r.get("vision") is not None else "") + f"picture and sound {r['score']}") else "  not sent")
-        if not review: vault_scheduler.add(f, False, r["niche"], r["title"], r["description"], r["tags"]); h = yts.history()
+        held = None if review or os.environ.get("UPLOAD") == "true" else notify.hold(f, f"{r['moment']['video']}_{int(r['moment']['start'])}", {"title": r["title"], "description": r["description"], "tags": r["tags"], "niche": r["niche"], "channel": os.environ.get("CHANNEL") or insta.channel_for(r["niche"])})      # waits for "Approve & Schedule All"
+        if notify.ready(): print("  sent to Telegram" if notify.video(f, f"{r['title']}\n" + ("FOR REVIEW, not posted\n" if review or held else "") + (f"vision {r['vision']}/100, " if r.get("vision") is not None else "") + f"picture and sound {r['score']}", approve=held and f"one:{held}", skip=held) else "  not sent")
+        if not review and not held: vault_scheduler.add(f, False, r["niche"], r["title"], r["description"], r["tags"]); h = yts.history()
     if review: return
     if os.environ.get("UPLOAD") == "true" and won: reel(won[0], win / winner_name(won[0]))
     vault_scheduler.run(upload=os.environ.get("UPLOAD") == "true")

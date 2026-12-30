@@ -283,7 +283,7 @@ def aura(url=None, yes=False, send=False):
         except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, KeyError, SystemExit) as x: tried.append(outcome.reason(x) or f"could not be used ({type(x).__name__})"); print("skipped: " + tried[-1] + ("" if quiet else f": {str(x)[:200]}"), flush=True); continue
         finally: used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-400:]), encoding="utf-8")
         print("football aura: an edit was made", flush=True)
-        if send: sent = notify.ready() and notify.video(video, "football_aura for lumacue (not posted)"); print("sent to Telegram:", bool(sent)); return 0 if sent else 1
+        if send: import fetch_vault; held = fetch_vault.held(p, video, f"football_aura_{vid}"); sent = notify.ready() and notify.video(video, "football_aura for lumacue\nFOR REVIEW, not posted", approve=held and f"one:{held}", skip=held); print("sent to Telegram:", bool(sent)); return 0 if sent else 1
         return 0
     tried = tried or [outcome.reason(said) or "the search found no match clip that was not used before"]
     print("SKIPPED: no football clip passed the checks."); outcome.note("; ".join(dict.fromkeys(tried))[:300])

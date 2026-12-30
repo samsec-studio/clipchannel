@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import numpy as np
 from common import ROOT
-W, H = 1080, 1920
+from look import U, W, H
 ZONE = (.75, .18, .95, .35)
 
 def load():
@@ -24,7 +24,7 @@ def logo():
     if not v: return None
     from PIL import Image
     im = Image.open(path(v)).convert("RGBA"); bw, bh = (ZONE[2] - ZONE[0]) * W, (ZONE[3] - ZONE[1]) * H
-    k = min(bw / im.width, bh / im.height, 2); im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
+    k = min(bw / im.width, bh / im.height, 2 * U); im = im.resize((max(1, int(im.width * k)), max(1, int(im.height * k))), Image.LANCZOS)
     print("sponsor logo is on: mark this post as a paid promotion")
     return np.array(im)[:, :, [2, 1, 0, 3]].copy(), (ZONE[0] + ZONE[2]) / 2 * W, (ZONE[1] + ZONE[3]) / 2 * H
 

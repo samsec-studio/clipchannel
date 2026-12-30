@@ -9,13 +9,13 @@ import caps, look, mixer, speech as talk, story_gate, style
 import hud as overlays
 import branding, cover_maker, promo
 import beat_physics, hook_optimizer, notify, split_hook, sponsor
-from common import FONTS, encoder
+from common import CAS, FONTS, SWS, master, rate
 from caps import key
 from global_twin import phrases, split
-from look import W, H
+from look import U, W, H
 
 ROOT = Path(__file__).resolve().parent.parent; SR = mixer.SR
-DENOISE, SHARP = "hqdn3d=1.2:1.2:5:5", "cas=0.6"          # light denoise, then sharpen; on the footage only, never on text
+DENOISE, SHARP = "hqdn3d=1.2:1.2:5:5", CAS          # light denoise, then sharpen; on the footage only, never on text
 CUT_SOUND = {"zoom": "whoosh", "whip": "whoosh_fast", "flash": "impact", "glitch": "glitch", "vblur": "whoosh_fast"}
 EMO = look.EMO
 def run(c, **k): return subprocess.run(c, check=True, capture_output=True, **k).stdout
@@ -25,9 +25,10 @@ def probe(src):
     s = json.loads(run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,r_frame_rate", "-of", "json", str(src)]))["streams"][0]
     n, d = map(int, s["r_frame_rate"].split("/")); return s["width"], s["height"], n / d
 
-def frames(src, start, n, fps, w, h, pre="", post="", speed=1.0, smooth=False):
-    rate = f"minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:vsbmc=1" if smooth else f"fps={fps}"          # smooth: invent the missing in-between pictures of slow motion
-    vf = ",".join(q for q in ((f"setpts=(PTS-STARTPTS)/{speed}" if abs(speed - 1) > .001 else ""), *((pre, rate) if smooth else (rate, pre)), f"scale={w}:{h}:flags={'lanczos' if pre else 'bilinear'}", post) if q)
+def frames(src, start, n, fps, w, h, pre="", post="", speed=1.0, smooth=False, late=False):
+    """late: the footage has fewer pictures than fps, so they are repeated at the end, after the work on each one is done."""
+    clock = f"minterpolate=fps={fps}:mi_mode=mci:mc_mode=aobmc:vsbmc=1" if smooth else f"fps={fps}"; late = late and not smooth          # smooth: invent the missing in-between pictures of slow motion
+    vf = ",".join(q for q in ((f"setpts=(PTS-STARTPTS)/{speed}" if abs(speed - 1) > .001 else ""), *((pre, clock) if smooth else (pre,) if late else (clock, pre)), f"scale={w}:{h}:flags={SWS if pre else 'bilinear'}", post, clock if late else "") if q)
     p = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{max(0, start):.4f}", "-i", str(src), "-an", "-vf", vf, "-frames:v", str(n), "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE, bufsize=w * h * 3, cwd=ROOT / "tools"); last = None
     for _ in range(n):
         b = p.stdout.read(w * h * 3)
@@ -96,8 +97,8 @@ def transcript(src):
     f = ROOT / f"work/{src.stem}.json"; return [w for q in json.loads(f.read_text(encoding="utf-8"))["segments"] for w in q["words"] if w["w"]] if f.exists() else []
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("plan"); ap.add_argument("--seconds", type=float, help="only the first seconds, for a quick look"); ap.add_argument("--preview", action="store_true", help="also save a small 480p copy"); ap.add_argument("--cloud-quality", action="store_true", help="supersampled footage, stronger clean-up; always on in GitHub Actions"); ap.add_argument("--mode", choices=["clip", "ranking"], default="clip"); ap.add_argument("--no-qa", action="store_true"); ap.add_argument("--style", choices=["hype", "wasted_meme", "kdrama_velocity", *style.START], help="override the style in the plan"); a = ap.parse_args(); t0 = time.time()
-    cloud = a.cloud_quality or bool(os.environ.get("GITHUB_ACTIONS")); denoise, crisp = ("hqdn3d=1.8:1.8:6:6", "cas=0.6") if cloud else (DENOISE, SHARP)
+    ap = argparse.ArgumentParser(); ap.add_argument("plan"); ap.add_argument("--seconds", type=float, help="only the first seconds, for a quick look"); ap.add_argument("--preview", action="store_true", help="also save a small 480p copy"); ap.add_argument("--cloud-quality", action="store_true", help="stronger clean-up; always on in GitHub Actions"); ap.add_argument("--mode", choices=["clip", "ranking"], default="clip"); ap.add_argument("--no-qa", action="store_true"); ap.add_argument("--style", choices=["hype", "wasted_meme", "kdrama_velocity", *style.START], help="override the style in the plan"); a = ap.parse_args(); t0 = time.time()
+    cloud = a.cloud_quality or bool(os.environ.get("GITHUB_ACTIONS")); denoise, crisp = ("hqdn3d=1.8:1.8:6:6", SHARP) if cloud else (DENOISE, SHARP)
     raw = json.loads(path(a.plan).read_text(encoding="utf-8")); name = path(a.plan).stem
     if a.style: raw.update({"preset": a.style} if a.style in style.START else {"style": a.style})
     if raw.get("style") == "wasted_trilogy" and not raw.get("allow_trilogy"): sys.exit('wasted_trilogy is off: one meme per video ("style": "wasted_meme").')
@@ -119,7 +120,7 @@ def main():
         f = path(s.get("source") or p["source"])
         if talky and not (ROOT / f"work/{f.stem}.json").exists(): subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
         info.setdefault(f, (probe(f), transcript(f))); return f, s.get("offset", p.get("offset", 0) if not s.get("source") else 0)
-    P = []; sf = info; first = src_of(p["segments"][0])[0]; fps = info[first][0][2]; fps = fps if fps <= p.get("fps", 60) + .5 else fps / 2; frames_of = lambda q: max(1, int(round((q["b"] - q["a"]) / q["speed"] * fps)))
+    P = []; sf = info; first = src_of(p["segments"][0])[0]; fps = rate(info[first][0][2]); frames_of = lambda q: max(1, int(round((q["b"] - q["a"]) / q["speed"] * fps)))
     def piece(kind, seg, s, x, y, speed=1.0, trans=None): f, o = src_of(s); P.append({"kind": kind, "seg": seg, "src": f, "offset": o, "a": x, "b": y, "speed": speed, "trans": trans, "focus": s.get("focus", "auto"), "bias": s.get("face_bias"), "tension": s.get("tension", p.get("tension", .5)), "fps": fps, "mute": s.get("mute", False), "smooth": s.get("smooth", False)})
     for s in p["segments"]: src_of(s)
     p, story = story_gate.enforce(p, src_of, lambda f: info[f][1], R.get("hold_speed", 1.0))
@@ -272,18 +273,18 @@ def main():
     clip_title = p.get("title") or cover_maker.title("ranking" if p.get("ranks") else "clip", " ".join(w["w"] for w in words), sum(map(ord, name)))
     out = path(p.get("out", f"output/{name}.mp4")); out.parent.mkdir(exist_ok=True); vig = look.Vignette() if p.get("vignette", hyped) else None; speech = np.zeros(int(total * fps) + 2, bool); t1 = time.time(); shot = None
     for w in words: speech[int(w["s"] * fps):int(w["e"] * fps) + 3] = True
-    logo = sponsor.logo(); pip = None; pip_x, pip_y = 36, int((.40 if p.get("ranks") else .16) * H)        # a ranking keeps its leaderboard on top
+    logo = sponsor.logo(); pip = None; pip_x, pip_y = int(36 * U), int((.40 if p.get("ranks") else .16) * H)        # a ranking keeps its leaderboard on top
     if split_hook.wanted(p, co):
         r_at = co + .3; q = next((q for q in P if q["kind"] == "main" and q["at"] <= r_at < q["at"] + q["n"] / fps), None)
         if q: pip = split_hook.card(split_hook.grab(q["src"], q["a"] - q["offset"] + (r_at - q["at"]) * q["speed"]))
     blur_at = {q["at"]: q["trans"] == "vblur" for q in P if q["trans"] in ("whip", "vblur")}                 # whip cuts and rank switches get a short motion blur
     blur_at.update({x: False for x, _, _ in ranks if x > 0 and x not in blur_at})
-    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.5f}", "-i", "-", "-i", f"{name}.wav", "-vf", f"ass={name}.ass:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}", *encoder(), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, cwd=work)
+    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.5f}", "-i", "-", "-i", f"{name}.wav", "-vf", f"ass={name}.ass:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, cwd=work)
     import speaker
     grade = p.get("tune", {}).get("grade", preset["grade"] if preset else {}); table = None
     if hyped: table = f"lut3d={style.lut(grade)}" if grade else look.lut()
     for k, q in enumerate(P):
-        safe = 0; sw, sh, _ = info[q["src"]][0]; dh = min(sh, 2160 if cloud else 1080) // 2 * 2; dw = int(round(sw * dh / sh / 2) * 2); st = q["a"] - q["offset"]; nxt = P[k + 1] if k + 1 < len(P) else None; f0 = int(round(q["at"] * fps))
+        safe = 0; sw, sh, _ = info[q["src"]][0]; dh = min(sh, 2160) // 2 * 2; own = info[q["src"]][0][2]; own = own if own <= 60.5 else own / 2; dw = int(round(sw * dh / sh / 2) * 2); st = q["a"] - q["offset"]; nxt = P[k + 1] if k + 1 < len(P) else None; f0 = int(round(q["at"] * fps))
         if q["kind"] == "freeze": base = look.frozen(shot); src = (base for _ in range(q["n"])); cx = None
         else:
             ah = int(960 * sh / sw / 2) * 2; half = 2 if fps > 31 else 1; m = -(-q["n"] // half); cx = speaker.crop_path(frames(q["src"], st, m, fps / half, 960, ah, speed=q["speed"]), m, fps / half, 960, ah, q["focus"], speech[f0:f0 + q["n"]][::half], start=q["a"], speed=q["speed"]); cx = [cx[min(m - 1, i // half)] for i in range(q["n"])]
@@ -295,7 +296,7 @@ def main():
             cut = ""; x0, ww = 0, sw
             if None not in cx:                                             # take only the part of the picture the camera path needs, enlarged once with Lanczos
                 cw = min(sw, sh * aspect); x0 = int(max(0, min(np.clip(c * sw - cw / 2, 0, sw - cw) for c in cx))) // 2 * 2; ww = min(sw - x0, int(max(np.clip(c * sw - cw / 2, 0, sw - cw) for c in cx) + cw + 3 - x0) // 2 * 2); cut = f"crop={ww}:{sh // 2 * 2}:{x0}:0"; dh = view[1]; dw = int(round(ww * view[1] / sh / 2) * 2); cx = [(np.clip(c * sw - cw / 2, 0, sw - cw) + cw / 2 - x0) / ww for c in cx]
-            sharp = p.get("sharpen", True); src = frames(q["src"], st, q["n"], fps, dw, dh, ",".join(x for x in (cut, denoise if sharp else "") if x) or "null", ",".join(x for x in (crisp if sharp else "", lift(q["src"], st, q["b"] - q["a"]) if hyped else "", table or "") if x), q["speed"], (cloud or p.get("preset") == "cinematic_drama" and q["smooth"] and q["speed"] < 1) and info[q["src"]][0][2] * q["speed"] < fps * .95 and steady_closeup(q["src"], st, q["b"] - q["a"]))
+            sharp = p.get("sharpen", True); src = frames(q["src"], st, q["n"], fps, dw, dh, ",".join(x for x in (cut, denoise if sharp else "") if x) or "null", ",".join(x for x in (crisp if sharp else "", lift(q["src"], st, q["b"] - q["a"]) if hyped else "", table or "") if x), q["speed"], (cloud or p.get("preset") == "cinematic_drama" and q["smooth"] and q["speed"] < 1) and info[q["src"]][0][2] * q["speed"] < own * .95 and steady_closeup(q["src"], st, q["b"] - q["a"]), own * q["speed"] < fps * .9)
         for i, fr in enumerate(src):
             t = q["at"] + i / fps; mx, my = look.drift(t); qx, qy = look.shake(t, shakes, fps); z = safe + .01 * i / max(1, q["n"]) if safe else 1.035 + (.03 if hyped else .02) * i / max(1, q["n"]); z = max(z, R.get("base_zoom", 0))
             for x in punch:
@@ -305,7 +306,7 @@ def main():
             for x in pulse_at:
                 if 0 <= t - x < .3: z += pulse * (1 - (t - x) / .3) ** 2
             if tight: z = 1.0 + (tight - 1.0) * min(1.0, sum(beat_physics.punch(t - x) for x in punch))
-            img = look.warp(fr, 1.04 + .05 * i / q["n"], mx, my) if cx is None and not box else look.reframe(fr, .5 if cx is None else cx[min(i, len(cx) - 1)], z, mx + qx, my + qy, 2 if cloud else 1, view)
+            img = look.warp(fr, 1.04 + .05 * i / q["n"], mx, my) if cx is None and not box else look.reframe(fr, .5 if cx is None else cx[min(i, len(cx) - 1)], z, mx + qx, my + qy, 1, view)
             if cx is not None: shot = img
             if box: canvas = np.zeros((H, W, 3), np.uint8); canvas[y0:y1] = img; img = canvas
             if peak_img is None and t >= peak: peak_img = img.copy()              # clean picture for the cover
@@ -337,11 +338,11 @@ def main():
     if enc.wait(): sys.exit("ffmpeg failed")
     ui = []                                                                # where the other graphics are, so the checker can see whether captions touch them
     if top_text: ui.append({"name": "hook", "from": 0, "to": total, "box": top_text[2]})
-    if header: ui.append({"name": "header", "from": 0, "to": total, "box": [(header.x + 26) / W, (header.y - 55) / H, (header.x + header.g.im.shape[1] - 26) / W, (header.y + 55) / H]})
-    if board: ui.append({"name": "leaderboard", "from": 0, "to": total, "box": [0, board.TOP / H, (board.X + board.h + board.GAP + max(g.im.shape[1] for g in board.pill.values()) - 48) / W, board.END / H]})
-    if badge: ui.append({"name": "badge", "from": badge.at, "to": total, "box": [.5 - badge.im.shape[1] / W / 2, (badge.y - 60) / H, .5 + badge.im.shape[1] / W / 2, (badge.y + 60) / H]})
-    if mark is not None: ui.append({"name": "watermark", "from": 0, "to": total, "box": [(mark_x - mark.shape[1] / 2) / W, (mark_y - 24) / H, (mark_x + mark.shape[1] / 2) / W, (mark_y + 24) / H]})
-    if debate: ui.append({"name": "debate line", "from": debate.at, "to": total, "box": [.5 - debate.im.shape[1] / W / 2, (debate.y - 60) / H, .5 + debate.im.shape[1] / W / 2, (debate.y + 60) / H]})
+    if header: ui.append({"name": "header", "from": 0, "to": total, "box": [(header.x + 26 * U) / W, (header.y - 55 * U) / H, (header.x + header.g.im.shape[1] - 26 * U) / W, (header.y + 55 * U) / H]})
+    if board: ui.append({"name": "leaderboard", "from": 0, "to": total, "box": [0, board.TOP / H, (board.X + board.h + board.GAP + max(g.im.shape[1] for g in board.pill.values()) - 48 * U) / W, board.END / H]})
+    if badge: ui.append({"name": "badge", "from": badge.at, "to": total, "box": [.5 - badge.im.shape[1] / W / 2, (badge.y - 60 * U) / H, .5 + badge.im.shape[1] / W / 2, (badge.y + 60 * U) / H]})
+    if mark is not None: ui.append({"name": "watermark", "from": 0, "to": total, "box": [(mark_x - mark.shape[1] / 2) / W, (mark_y - 24 * U) / H, (mark_x + mark.shape[1] / 2) / W, (mark_y + 24 * U) / H]})
+    if debate: ui.append({"name": "debate line", "from": debate.at, "to": total, "box": [.5 - debate.im.shape[1] / W / 2, (debate.y - 60 * U) / H, .5 + debate.im.shape[1] / W / 2, (debate.y + 60 * U) / H]})
     if pip is not None: ui.append({"name": "reaction preview", "from": 0, "to": split_hook.SHOW, "box": split_hook.box(pip_x, pip_y)})
     cut_words = []
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
