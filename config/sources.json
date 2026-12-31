@@ -307,5 +307,81 @@
         ]
       }
     }
+  },
+ "cinema_landscape_90": {
+  "_help": "The weekly widescreen edit for Lumacue (tools/landscape.py): full 16:9 pictures from three worlds, turned 90 degrees. sources: how many videos of each world. A film wider than 2.05:1 is passed over, because it could only fill the screen cropped; so the cinema list names IMAX and open matte scenes. Never a streamer's or creator's clip.",
+  "sources": 3,
+  "never_channels": [
+   "movieclips",
+   "binge society",
+   "boxoffice",
+   "flashback fm",
+   "netflix",
+   "tvn",
+   "sbs",
+   "kbs",
+   "mbc",
+   "jtbc",
+   "prime video",
+   "hbo",
+   "warner",
+   "universal pictures",
+   "sony pictures",
+   "lionsgate",
+   "paramount",
+   "crunchyroll",
+   "viki",
+   "iqiyi",
+   "wetv",
+   "rotten tomatoes",
+   "filmisnow",
+   "joblo",
+   "ufc",
+   "formula 1",
+   "espn"
+  ],
+  "worlds": {
+   "anime": {
+    "prefer": "4k|twixtor|scenery",
+    "never": "manga|\\bai\\b|\\bamv\\b|subtit",
+    "queries": [
+     "solo leveling twixtor 4k",
+     "gojo vs sukuna twixtor 4k",
+     "demon slayer twixtor 4k scenery",
+     "your name anime scenery 4k",
+     "attack on titan twixtor 4k",
+     "suzume scenery 4k"
+    ],
+    "match": "solo leveling|gojo|sukuna|jujutsu|demon slayer|kimetsu|your name|kimi no na wa|suzume|attack on titan|makoto shinkai|weathering"
+   },
+   "cinema": {
+    "prefer": "imax|open matte|4k",
+    "never": "\\bgame\\b|\\bai\\b",
+    "queries": [
+     "interstellar imax scene 4k",
+     "dune imax scene 4k",
+     "dune part two imax sandworm scene 4k",
+     "the dark knight imax scene 4k",
+     "blade runner 2049 open matte 4k",
+     "oppenheimer imax scene 4k",
+     "top gun maverick imax scene 4k",
+     "avatar way of water scene 4k"
+    ],
+    "match": "interstellar|\\bdune\\b|dark knight|blade runner|oppenheimer|top gun|avatar|tenet|inception"
+   },
+   "football": {
+    "prefer": "free clip|cinematic|4k",
+    "never": "efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|podcast|reaction",
+    "queries": [
+     "football cinematic 4k free clips no watermark",
+     "ronaldo 4k free clips no watermark",
+     "messi 4k free clips no watermark",
+     "neymar 4k free clips no watermark",
+     "mbappe 4k free clips no watermark",
+     "champions league night cinematic 4k"
+    ],
+    "match": "football|ronaldo|messi|neymar|mbapp|champions league|yamal|haaland|bellingham|vinicius"
+   }
   }
+ }
 }

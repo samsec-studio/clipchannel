@@ -48,8 +48,12 @@ def on_hits(k, most=9):
     """Does every cut of Act 2 land on a real kick or snare of this song (within 0.05 s)?"""
     t = json.loads(MANIFEST.read_text(encoding="utf-8"))["tracks"][k]; cuts, _ = cut_times(ROOT / k, t["drop_timestamp"], t["bpm"], most); return len(cuts) > most and beat_map.off_beat(ROOT / k, cuts) <= .05
 
-def song(moods, number):
-    """The song of an edit: one that may be used with a credit where there is one with a hit for every cut (they take turns), else one of the account's own sounds."""
+def song(moods, number, kind=None, vibe=None):
+    """The song of an edit: one that may be used with a credit where there is one with a hit for every cut (they take turns), else one of the account's own sounds.
+    With the kind of edit (nearr: romance, lumacue: power) only a song of the right feeling, None when there is none (vibe_matcher)."""
+    if kind:
+        import vibe_matcher
+        room = lambda k, t: t["drop_timestamp"] >= 7 and t["duration"] - t["drop_timestamp"] >= 7.5; return vibe_matcher.match(kind, vibe, only=lambda k, t: room(k, t) and on_hits(k)) or vibe_matcher.match(kind, vibe, only=room)
     import mood_matcher
     T = [(k, t) for k, t in tracks(moods) if t["drop_timestamp"] >= 7]
     if mood_matcher.safe_first():
@@ -364,7 +368,8 @@ def render(p, plan_name, t0=None, preview=False):
     a = int(round(offset * mixer.SR)); lead = max(0, -a); part = song[max(0, a):max(0, a) + N - lead]; sound[lead:lead + len(part)] = part
     d = int(round(act1 * mixer.SR)); gain = np.ones(N, np.float32); gain[:d] = mixer.db(-4); r = int(.02 * mixer.SR); gain[d - r:d] = np.linspace(gain[0], 1, r); s = int(.25 * mixer.SR); gain[:s] *= np.linspace(0, 1, s)
     sound *= gain[:, None]
-    fx = mixer.effects([(act1, "riser", -13), (act1, "cinematic", -8), (act1, "sub_drop", -8), *((s, "whoosh_slow", -21) for s in starts[1:])], total)      # quiet air under the slow cuts, a rise into the drop and one hit on it
+    import dsp, zlib
+    hard = [act1 + c - cuts[0] for c in cuts[1:-1] if any(abs(c - s) < .02 for s in strong)]; fx = mixer.effects(dsp.snap(act1, hard, starts[1:], zlib.crc32(out.stem.encode())), total)      # quiet air under the slow cuts, a rise into the drop, one hit on it, a low push on the hardest cuts
     sound = mixer.sidechain(sound, fx, 5.0) + fx                              # the song steps back for the hit and comes straight back
     f = int(FADE * mixer.SR); sound[-f:] *= np.linspace(1, 0, f, dtype=np.float32)[:, None]
     wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, tail=False)
@@ -566,9 +571,10 @@ def plan(url, cfg, channel, title=None, world=None):
     if len(shots) < 6: return None, f"only {len(shots)} sharp medium shots (tight faces are not used)"
     if len(setup) < OPEN_SHOTS: return None, f"only {len(setup)} different shots for the build-up"
     pick = int(hashlib.md5(vid.encode()).hexdigest(), 16); title = title or (v and v["line"]) or c["titles"][pick % len(c["titles"])]
-    music = song(c["moods"], pick)
+    vibe = (v or {}).get("vibe"); music = song(c["moods"], pick, world, vibe)
+    if not music: return None, "no saved song has the right feeling for it (python sound_harvester.py brings more)"
     more = spares(pool, setup, shots); shots = timed(shots, music)
-    p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "credit": info.get("uploader") or "", "title": title, "title_y": title_y, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "music": music, "source_url": url, "setup": setup, "shots": shots, "spares": more, "out": f"output/kdrama/{channel}_{vid}.mp4"}
+    p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "credit": info.get("uploader") or "", "title": title, "title_y": title_y, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "vibe": vibe, "world": world, "music": music, "source_url": url, "setup": setup, "shots": shots, "spares": more, "out": f"output/kdrama/{channel}_{vid}.mp4"}
     f = ROOT / f"plans/kdrama_{channel}_{vid}.json"; f.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
     crowd = (v or {}).get("people", []); star = characters.lead(crowd, (v or {}).get("act2", [])); characters.remember(vid, show, channel, star and star["look"], [q["look"] for q in crowd if q is not star]); return f, None
 

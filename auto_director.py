@@ -457,9 +457,10 @@ def meme_plan(m, f, off, ws, out):
     return {"style": "wasted_meme", "title": cover_maker.title("clip", text(s["words"]), int(off)), "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_url": m.get("url"), "source": str(f), "offset": off, "segments": [{"start": p[0], "end": p[1]} for p in s["parts"]], "punch": s["climax"], "out": out}
 
 if __name__ == "__main__":
-    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True); ap = argparse.ArgumentParser(); ap.add_argument("url", nargs="?"); ap.add_argument("--niche", default="streamers"); ap.add_argument("--style", choices=["action_cinema", "football_aura", "kdrama_velocity"]); ap.add_argument("--channel", default="both", choices=["both", "lumacue", "nearr"]); ap.add_argument("--title", help="kdrama_velocity: the big line, e.g. 'DEFINE REVENGE:'")
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True); ap = argparse.ArgumentParser(); ap.add_argument("url", nargs="?"); ap.add_argument("--niche", default="streamers"); ap.add_argument("--style", choices=["action_cinema", "football_aura", "kdrama_velocity", "cinema_landscape_90"]); ap.add_argument("--channel", default="both", choices=["both", "lumacue", "nearr"]); ap.add_argument("--title", help="kdrama_velocity: the big line, e.g. 'DEFINE REVENGE:'")
     ap.add_argument("--yes", action="store_true"); ap.add_argument("--send", action="store_true", help="send the preview to Telegram"); ap.add_argument("--seconds", type=float, help="action_cinema: the longest the clip may be"); a = ap.parse_args()
     if a.style == "kdrama_velocity": import kdrama; sys.exit(kdrama.run(a.url, a.channel, a.title, a.yes, a.send))
+    if a.style == "cinema_landscape_90": import landscape; sys.exit(landscape.run(a.yes, a.send))
     if a.style == "football_aura": sys.exit(aura(a.url, a.yes, a.send))
     if a.style: sys.exit(action(a.url, a.yes, a.send, a.seconds))
     if not a.url: ap.error("give a stream address, or --style action_cinema")

@@ -161,9 +161,11 @@ def main():
 
     # ---- music and beat alignment: the drop lands on the climax, and cuts move onto beats
     music = None; snaps = 0; hold = .9
-    if p.get("music"):
-        anchor = (co + (hold if at_climax else 0)) if co is not None else total * .6; want = p["music"]
-        if want == "auto" and p.get("preset"): import mood_matcher; want = mood_matcher.choose(p["preset"], quiet=False, anchor=anchor, total=total) or "auto"
+    want = p.get("music"); anchor = (co + (hold if at_climax else 0)) if co is not None else total * .6
+    if want == "auto" and p.get("preset"):
+        import mood_matcher, vibe_matcher
+        want = mood_matcher.choose(p["preset"], quiet=False, anchor=anchor, total=total, kind=p.get("scene") or p["preset"], vibe=p.get("vibe")) or (None if vibe_matcher.wanted(p.get("scene") or p["preset"]) and vibe_matcher.songs() else "auto")      # no song of the right feeling: none at all
+    if want:
         music = mixer.pick(anchor, total, want); beat = music[1]
         if p.get("beat_snap", True):
             def ok(q, side, new):                                          # never cut through a word

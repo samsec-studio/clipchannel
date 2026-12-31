@@ -54,6 +54,18 @@ def swap(v, names):
     if isinstance(v, list): return [swap(x, names) for x in v]
     return names.get(v, v) if isinstance(v, str) else v
 
+def note_of(key): return key.replace("raw/", "notes/", 1).replace(".tar", ".json")      # what a package feels like, so that a song can look for footage (vibe_matcher.py --track)
+
+def retune(plan_file, note):
+    """A song that was chosen first (vibe_matcher.py --track): the waiting edit is cut to it instead of its old one."""
+    s = (note or {}).get("song"); plan = json.loads(Path(plan_file).read_text(encoding="utf-8"))
+    if not s or plan.get("style") != "kdrama_velocity" or not re.fullmatch(r"assets/audio/(?:harvested/\w+|trending)/[\w.-]+\.mp3", s["key"]) or not re.fullmatch(r"audio-library/[\w/.-]+\.mp3", s["file"]) or ".." in s["key"] + s["file"]: return False
+    import kdrama
+    f = ROOT / s["key"]; f.parent.mkdir(parents=True, exist_ok=True)
+    if not f.exists(): r2.get(s["file"], f)
+    D = json.loads(MANIFEST.read_text(encoding="utf-8")) if MANIFEST.exists() else {"tracks": {}}; D["tracks"][s["key"]] = s["track"]; MANIFEST.write_text(json.dumps(D, ensure_ascii=False), encoding="utf-8")
+    plan["music"] = s["key"]; plan["shots"] = kdrama.timed(plan["shots"], s["key"]); Path(plan_file).write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8"); print("cut to a song that was chosen first"); return True
+
 def pack(plan_file, channel, caption, kind, title="", credit=""):
     """One package in the vault. Returns its key, or None when the vault is full."""
     if channel not in CHANNELS: raise SystemExit("Only the three app channels have a vault.")
@@ -75,7 +87,8 @@ def pack(plan_file, channel, caption, kind, title="", credit=""):
             for name, v in (("plan.json", plan), ("meta.json", meta)): b = json.dumps(v, ensure_ascii=False).encode(); q = tarfile.TarInfo(name); q.size = len(b); z.addfile(q, io.BytesIO(b))
             for k, f in files.items(): q = tarfile.TarInfo(k); q.size = f.stat().st_size; z.addfile(q, open(f, "rb"))
         if r2.used() + tar.stat().st_size > r2.ROOM: print("The vault is almost at its free limit, so nothing was added."); return None
-        key = f"raw/{channel}/{vid}.tar"; r2.put(key, tar); print(f"in the vault: {tar.stat().st_size / 1e6:.0f} MB"); return key
+        key = f"raw/{channel}/{vid}.tar"; r2.put(key, tar); quick = plan.get("style") == "kdrama_velocity"
+        r2.put_json(note_of(key), {"id": vid, "channel": channel, "kind": plan.get("world") or channel.split("_")[-1] if quick else plan.get("scene") or plan.get("preset") or kind, "vibe": plan.get("vibe"), "energy": (.8 if (plan.get("world") or channel).endswith("lumacue") else .45) if quick else .5, "key": key, "note": note_of(key), "retune": quick}); print(f"in the vault: {tar.stat().st_size / 1e6:.0f} MB"); return key
 
 # ---------------------------------------------------------------- on GitHub
 SAFE = re.compile(r"temp/vault/[0-9a-f]{16}/[\w.-]+|work/[\w-]+\.json|assets/audio/(?:trending|harvested/\w+|music_tension)/[\w.-]+")
@@ -127,7 +140,12 @@ def render(key):
     if not re.fullmatch(r"raw/channel_[a-z]+/[0-9a-f]{16}\.tar", key): sys.exit("not a package")
     (ROOT / "temp").mkdir(exist_ok=True); tar = r2.get(key, ROOT / "temp/package.tar"); meta = None
     try:
-        with outcome.listen(): plan, meta = unpack(tar); subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
+        with outcome.listen(): plan, meta = unpack(tar)
+        try:
+            import sound_harvester
+            if json.loads(plan.read_text(encoding="utf-8")).get("style") == "kdrama_velocity": sound_harvester.pull(songs=False); retune(plan, r2.get_json(note_of(key)))
+        except (r2.R2Error, OSError, ValueError, KeyError) as x: print(f"the extra sounds did not arrive ({type(x).__name__}), so the built-in ones are used")
+        with outcome.listen(): subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
         video = ROOT / f"output/vault/{meta['id']}.mp4"; import reference_learner; reference_learner.sync()      # the owner's 10/10 clips, for the last look
         with outcome.listen(): why = problems(plan, video, meta)
         if not why:
@@ -150,6 +168,9 @@ def prune(now=None):
     old = (now or datetime.now(timezone.utc)) - timedelta(days=KEEP_DAYS); waiting = {k.rsplit("_", 1)[-1][:16] for k, _, _ in r2.listing("queue/")}; n = 0
     for k, _, at in r2.listing("raw/") + r2.listing("clips/"):
         if at < old and Path(k).stem not in waiting: r2.delete(k); n += 1
+    raw = {k for k, _, _ in r2.listing("raw/")}
+    for k, _, _ in r2.listing("notes/"):
+        if k.replace("notes/", "raw/", 1).replace(".json", ".tar") not in raw: r2.delete(k)
     return n
 
 def github(rows):

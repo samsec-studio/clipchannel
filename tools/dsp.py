@@ -110,6 +110,37 @@ def outro(x, seconds=1.6):
     y = x.copy(); y[-n:] = x[-n:] * np.cos(np.pi / 2 * np.clip(t / .6, 0, 1)) ** 2 + wet[-n:] * .8 * np.sin(np.pi / 2 * np.clip(t / .3, 0, 1)) * (1 - t) ** .8; return y
 
 
+def shape(path):
+    """{"kind", "hit", "length", "low"} of one sound effect (low: its share of sub-bass): where its loudest moment is, and whether it rises to it (riser), starts with it (impact) or passes by (whoosh)."""
+    import mixer
+    raw = mixer.read(path); P = np.abs(np.fft.rfft(raw.mean(1))) ** 2; low = float(P[:int(150 * len(raw) / mixer.SR) + 1].sum() / (P.sum() + 1e-9)); x = np.abs(raw).max(1); n = mixer.SR // 200; e = np.sqrt((x[:len(x) // n * n].reshape(-1, n) ** 2).mean(1)); e = np.convolve(e, np.ones(3) / 3, "same"); length = len(x) / mixer.SR; top = e.max() + 1e-9
+    i = int(np.argmax(e)); early = int(np.argmax(e > .7 * top)); hit = (early if early < .2 * len(e) else i) / 200
+    return {"kind": "riser" if hit >= .55 * length and length >= .8 else "impact" if hit <= max(.12, .15 * length) else "whoosh", "hit": round(hit, 3), "length": round(length, 3), "low": round(low, 2)}
+
+def split(src, folder, name, quiet=-42, gap=.18):
+    """Cuts one long recording of a sound pack at its silences (ffmpeg silencedetect) into single WAV files. [{"file", "kind", "hit", "length"}]."""
+    import re
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(src), "-vn", "-af", f"loudnorm=I=-16:TP=-1,silencedetect=noise={quiet}dB:d={gap}", "-f", "null", "-"], capture_output=True, text=True, encoding="utf-8", errors="replace").stderr
+    h = re.search(r"Duration: (\d+):(\d+):([\d.]+)", r); end = int(h[1]) * 3600 + int(h[2]) * 60 + float(h[3]) if h else 0; at, parts = 0.0, []
+    for what, t in re.findall(r"silence_(start|end): (-?[\d.]+)", r) + [("start", end)]:
+        t = max(0.0, float(t))
+        if what == "end": at = t
+        elif at is not None: parts.append((at, t)); at = None
+    out = []; folder = Path(folder); folder.mkdir(parents=True, exist_ok=True)
+    for i, (a, b) in enumerate((a, b) for a, b in parts if .15 <= b - a <= 12):
+        f = folder / f"{re.sub(r'[^A-Za-z0-9_-]', '', name)}_{i + 1:02d}.wav"; a = max(0.0, a - .01); d = min(end, b + .08) - a
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.3f}", "-t", f"{d:.3f}", "-i", str(src), "-vn", "-af", f"afade=t=in:d=0.004,afade=t=out:st={max(0, d - .06):.3f}:d=0.06", "-ac", "2", "-ar", "48000", "-c:a", "pcm_s16le", str(f)], check=True, capture_output=True); q = shape(f)
+        out.append({"file": f.name, **q})
+    return out
+
+SYNTH = {   # made by FFmpeg alone: a sine that falls for the drop, noise that swells for the rise and passes by for the whoosh
+    "impact": "aevalsrc='0.95*sin(2*PI*(34*t+13*(1-exp(-5*t))))*exp(-2.1*t)':d=1.8:s=48000,alimiter=limit=0.89,afade=t=in:d=0.002,afade=t=out:st=1.5:d=0.3",
+    "whoosh": "anoisesrc=d=0.9:c=pink:r=48000:a=0.9:seed=7,highpass=f=350,lowpass=f=6500,volume='pow(sin(PI*pow(t/0.9,0.8)),2.4)':eval=frame,alimiter=limit=0.89",
+    "riser": "anoisesrc=d=2:c=pink:r=48000:a=0.8:seed=7,highpass=f=500[n];aevalsrc='0.30*sin(2*PI*(140*t+190*t*t))':d=2:s=48000[s];[n][s]amix=inputs=2:normalize=0,volume='pow(t/2,2.3)':eval=frame,alimiter=limit=0.89,afade=t=out:st=1.985:d=0.015"}
+def synth(kind, out):
+    """A clean sub-bass drop, whoosh or riser without any download."""
+    out = Path(out); out.parent.mkdir(parents=True, exist_ok=True); subprocess.run(["ffmpeg", "-y", "-v", "error", "-filter_complex", SYNTH[kind] + ",aformat=channel_layouts=stereo[o]", "-map", "[o]", "-ar", "48000", "-c:a", "pcm_s16le", str(out)], check=True, capture_output=True); return out
+
 def onsets(path):
     """{'drop': seconds, 'beats': [...], 'hits': [...], 'bpm': n} from the numpy beat_map (no scipy)."""
     b = beat_map.beats(path)
@@ -119,6 +150,15 @@ def onsets(path):
         drop = max(drops, key=lambda d: d.get("db", 0))["t"] if drops else None
     return {"drop": drop, "beats": b.get("beat_times", []), "hits": [t for t, _ in beat_map.hits(path)], "bpm": b.get("bpm")}
 
+
+def snap(drop, strong=(), slow_cuts=(), seed=0):
+    """The effects of a drama edit, each with its measured hit point exactly on its moment: a riser that ends on the drop, a big hit and a sub-bass drop on it, a quiet
+    sub-bass impact on the (at most three) hardest cuts of Act 2, soft air under the slow cuts of Act 1. seed: another edit gets other sounds. [(time, sound, level)] for mixer.effects."""
+    import mixer
+    L = mixer.studio(); one = lambda own, extra, k: (own + extra)[(seed // k) % len(own + extra)]
+    out = [(drop, one(L["riser"], [q for q in L["studio_risers"] if 1.5 <= q["hit"] <= 6.5], 1), -13), (drop, one(L["cinematic"], [q for q in L["studio_impacts"] if q.get("low", 0) >= .3 and .8 <= q["length"] <= 4.5], 7), -8), (drop, L["sub_drop"][0], -8)]
+    out += [(t, L["sub_drop"][0], -19) for t in [t for t in strong if t > drop + .5][:3]]; air = L["whoosh_slow"] + [q for q in L["studio_whooshes"] if .5 <= q["length"] <= 1.6 and .1 <= q["hit"]]
+    return out + [(t, air[(seed + i) % len(air)], -21) for i, t in enumerate(slow_cuts)]
 
 def cues(drop, act2_beats=(), *, riser_lead=1.0, click_level=-16.0, boom_level=-4.0, riser_level=-8.0, max_clicks=8):
     """Sound-effect cues (at, name, level) for tools/mixer.mix(), given the music drop and the Act-2 cut times.

@@ -114,11 +114,21 @@ def sidechain(bed, key, depth=6.0, up=.004, down=.16):
     for i, a in enumerate(e): v += (a - v) * (1 - np.exp(-.005 / (up if a > v else down))); y[i] = v
     return bed * db(-depth * np.interp(np.arange(len(bed)) / n, np.arange(k), y)).astype(np.float32)[:, None]
 
+def studio():
+    """library.json plus the public-domain sounds sound_harvester.py brought (config/sounds.json, effects) as studio_risers, studio_impacts and studio_whooshes; a file that is not on this machine is left out."""
+    lib = json.loads((AUDIO / "library.json").read_text(encoding="utf-8"))
+    try: E = json.loads((ROOT / "config/sounds.json").read_text(encoding="utf-8")).get("effects", {})
+    except (OSError, ValueError): E = {}
+    for k in ("risers", "impacts", "whooshes"): lib[f"studio_{k}"] = [{**q, "file": f"harvested/sfx/{k}/{q['file']}"} for q in E.get(k, []) if q.get("studio") and (AUDIO / f"harvested/sfx/{k}/{q['file']}").exists()]
+    return lib
+
 def effects(cues, total):
-    """One layer with the listed sounds from library.json, each with its peak on its exact time: [(seconds, name, level in dB)]."""
+    """One layer with the listed sounds from library.json, each with its peak on its exact time: [(seconds, name or its entry, level in dB)]."""
     N = int(round(total * SR)); out = np.zeros((N, 2), np.float32); lib = json.loads((AUDIO / "library.json").read_text(encoding="utf-8")); used = {}
-    for at, name, level in sorted(cues):
-        o = lib[name][used.get(name, 0) % len(lib[name])]; used[name] = used.get(name, 0) + 1; x = read(AUDIO / o["file"]); x *= db(level) / max(1e-4, np.abs(x).max()); i = int(round((at - o["hit"]) * SR))
+    for at, name, level in sorted(cues, key=lambda q: q[0]):
+        if isinstance(name, dict): o = name
+        else: o = lib[name][used.get(name, 0) % len(lib[name])]; used[name] = used.get(name, 0) + 1
+        x = read(AUDIO / o["file"]); x *= db(level) / max(1e-4, np.abs(x).max()); i = int(round((at - o["hit"]) * SR))
         if i < 0: x = x[-i:]; i = 0
         x = x[:max(0, N - i)]; f = min(len(x), int(.001 * SR)); x[:f] *= np.linspace(0, 1, f)[:, None]; out[i:i + len(x)] += x
     return out

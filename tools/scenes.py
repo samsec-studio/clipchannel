@@ -121,9 +121,10 @@ def plan(url, p, channel, folder="scenes"):
     if h > 1080 or w > 1920: g, at = sharper(url, s + off, e + off, g, off, W)
     if not box and size(g)[1] < 1080: return None, "the film is too low for a full screen (black bars)"
     if box and not hook: hook = director.brain_hook(title, said)
-    music = p.get("music", "auto"); own = None if music in (None, "off") else mood_matcher.choose(look or "action_cinema", anchor=c - s, total=e - s) if music == "auto" else music
+    pace = min(1.0, .15 + .8 * sum(s < t < e for t in cuts) / max(1.0, e - s))      # many camera cuts want a driving song
+    music = p.get("music", "auto"); own = None if music in (None, "off") else mood_matcher.choose(look or "action_cinema", anchor=c - s, total=e - s, kind=p["kind"], vibe=seen.get("vibe"), energy=pace) if music == "auto" else music
     captions = bool(p.get("captions")) and lang == "en"                     # only words the speech model heard in English
-    d = {"preset": look, "style": "hype", "scene": p["kind"], "pillar": p["name"], "channel": channel, "niche": "action_cinema" if channel is None else None, "title": hook or p.get("title", ""), "music": own and (Path(own).relative_to(ROOT).as_posix() if Path(own).is_absolute() else own),
+    d = {"preset": look, "style": "hype", "scene": p["kind"], "vibe": seen.get("vibe"), "pillar": p["name"], "channel": channel, "niche": "action_cinema" if channel is None else None, "title": hook or p.get("title", ""), "music": own and (Path(own).relative_to(ROOT).as_posix() if Path(own).is_absolute() else own),
          "gate": "off", "captions": captions, "cta_text": None, "page": None, "reaction_pip": False, "fps": 60 if channel else 30, "source_title": title, "credit": "" if p.get("own_channel") else info.get("uploader") or "", "source_url": url, "out": f"output/{folder}/{vid}.mp4",
          ("header" if box else "hook_banner"): hook, "climax_time": round(c + off, 2), "climax_seg": 0,
          "segments": [{"source": str(g), "offset": at, "start": round(s + off, 2), "end": round(e + off, 2),

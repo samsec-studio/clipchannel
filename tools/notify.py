@@ -66,6 +66,15 @@ def video(path, caption="", approve=None, skip=None):
     if sent and words: message(words)
     return sent
 
+def document(path, caption=""):
+    """The untouched file (Telegram shows it as a file, not as a compressed preview). Bots may send 50 MB."""
+    if not ready(): return False
+    f = Path(path)
+    if f.stat().st_size > 49_000_000: f = fit(f)
+    b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("disable_content_type_detection", "true")))
+    body += f'--{b}\r\nContent-Disposition: form-data; name="document"; filename="{Path(path).name}"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
+    return _post("sendDocument", body, f"multipart/form-data; boundary={b}")
+
 def summary(text, batch_id):
     """One card for the whole day's batch, with a single "Approve & Schedule All" button (callback approve_all:<batch_id>)."""
     if not ready(): return False

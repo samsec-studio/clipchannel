@@ -73,8 +73,8 @@ def fed(most=4):
 def sources(): f = ROOT / "config/vault_sources.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
 
 def music(count=3):
-    """A few new songs a day that may be used with a credit."""
-    try: subprocess.run([sys.executable, str(ROOT / "sound_harvester.py"), "--safe", "--yes", "--count", str(count)], cwd=ROOT, timeout=1500)
+    """A few new songs a day, new sound effects, their vibes, and all of it copied to the vault."""
+    try: subprocess.run([sys.executable, str(ROOT / "sound_harvester.py"), "--count", str(count)], cwd=ROOT, timeout=2400)
     except (OSError, subprocess.TimeoutExpired) as x: print(f"  music: {type(x).__name__}")
 
 def connected():
@@ -223,6 +223,10 @@ def main():
             try: f.unlink(missing_ok=True)
             except OSError: pass                                           # another program is using it: it stays
         if need and kept == before: print("  nothing good enough was found this time")
+    if a.yes and not a.only and online():
+        import landscape
+        try: landscape.prepare()                                           # Saturday's widescreen edit, when none is waiting
+        except (*SLOW, r2.R2Error) as x: print(f"  weekly masterpiece: {type(x).__name__}")
     if a.yes and not a.only and (kept or not short): DONE.write_text(today(), encoding="utf-8")      # something was stored, or nothing was needed
     print(f"{kept} packages added." if a.yes else "Run again with --yes to fetch them."); return 0
 

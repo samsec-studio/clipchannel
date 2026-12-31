@@ -72,8 +72,17 @@ def tagged():
     T = json.loads(f.read_text(encoding="utf-8"))["tracks"] if f.exists() else {}
     return {k: t["mood"] for k, t in T.items() if k.startswith(OWN + "/") and (ROOT / k).exists()}
 
-def choose(preset, quiet=True, anchor=None, total=None):
-    """Path of the best track for a style, or None when there is no preference."""
+def choose(preset, quiet=True, anchor=None, total=None, kind=None, vibe=None, energy=None):
+    """Path of the best track for a style, or None when there is no preference. With the kind of video (and the vibe that was seen in it) only a song of a fitting vibe, and None when there is none: a wrong song is worse than no song."""
+    import vibe_matcher
+    if vibe_matcher.wanted(kind or preset, vibe) and vibe_matcher.songs():
+        got = vibe_matcher.match(kind or preset, vibe, anchor, total, energy)
+        if not got:
+            own = [t for t in library() if vibe_matcher.ok(ROOT / t["file"], kind or preset, vibe)]
+            if own: got = min(own, key=lambda t: fit(t, WANT.get(preset, {"bpm": (60, 180), "bright": "any", "bass": "any"})))["file"]
+        if got: print(f"music: matched by feeling ({vibe or vibe_matcher.wanted(kind or preset)[0]}), " + ("may be used with its credit" if (vibe_matcher.songs().get(got) or {}).get("licence") else "someone else's music: a platform can mute or claim the video"))
+        else: print("music: no saved song has the right feeling, so there is none")
+        return str(ROOT / got) if got else None
     if safe_first():
         got = cleared(preset, anchor, total)
         if got: print("music: a song that may be used with a credit (the credit goes into the caption)"); return got

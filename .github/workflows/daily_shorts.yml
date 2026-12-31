@@ -132,8 +132,13 @@ jobs:
         env:
           YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
         run: python tools/ci_secrets.py
-      - name: Fetch the listed sounds (only their links are in the repository)
-        run: python sound_harvester.py --list config/sounds.json || true
+      - name: Bring the songs and effects from the private vault, then the listed sounds
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+        run: python sound_harvester.py --pull || true; python sound_harvester.py --list config/sounds.json || true
       - name: Render and measure one candidate
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -267,8 +272,13 @@ jobs:
         env:
           YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
         run: python tools/ci_secrets.py
-      - name: Fetch the listed sounds (only their links are in the repository)
-        run: python sound_harvester.py --list config/sounds.json || true
+      - name: Bring the songs and effects from the private vault, then the listed sounds
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+        run: python sound_harvester.py --pull || true; python sound_harvester.py --list config/sounds.json || true
       - name: Build one edit and send it to Telegram
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
