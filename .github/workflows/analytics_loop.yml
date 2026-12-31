@@ -1,5 +1,6 @@
 name: Analytics loop
 # Every day at 04:00 UTC (05:00 WAT), one hour before the daily batch: how did the posted videos do? Winners gain weight and get three clone slots, flops lose weight, and a digest goes to Telegram.
+# Then it writes the numbers of the Telegram Mini App (tools/dashboard.py): views of all nine accounts, arcs, queues.
 # It posts nothing. While nothing is posted there is nothing to learn, and it says nothing (only when started by hand).
 on:
   schedule:
@@ -40,6 +41,11 @@ jobs:
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+          ZERNIO_API_KEY_NEARR: ${{ secrets.ZERNIO_API_KEY_NEARR }}
+          ZERNIO_TIKTOK_ID_DOOMROAST: ${{ secrets.ZERNIO_TIKTOK_ID_DOOMROAST }}
+          ZERNIO_TIKTOK_ID_LUMACUE: ${{ secrets.ZERNIO_TIKTOK_ID_LUMACUE }}
+          ZERNIO_TIKTOK_ID_NEARR: ${{ secrets.ZERNIO_TIKTOK_ID_NEARR }}
         run: python tools/analytics_loop.py
       - name: Wipe logins and temporary files
         if: always()

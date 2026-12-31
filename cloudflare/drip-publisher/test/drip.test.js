@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker, { due, step, link, tiktokStep, tiktokBody } from "../src/index.js";
+import worker, { due, step, link, tiktokStep, tiktokBody, visitor } from "../src/index.js";
 
 const C = "channel_doomroast", ID = "0123456789abcdef", ACC = { ig_id: "1", token: "SECRETTOKEN" };
 const at = (hhmm, day = "2027-01-10") => Date.parse(`${day}T${hhmm}:00Z`) - 3600e3;      // West Africa Time
@@ -119,3 +119,35 @@ test("the lock holds TikTok too; each account only with its own key; TikTok work
   const n = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_NEARR: Z.id }); n.VAULT.f.set(`tiktok/channel_nearr/1_${ID}.json`, JSON.stringify({ id: ID, channel: "channel_nearr", caption: "" })); n.VAULT.f.set(`clips/${ID}.mp4`, "x"); const c2 = instagram(zern); await worker.scheduled({ scheduledTime: at("12:01") }, n); assert.equal(c2.length, 0);
 });
 test("an offer is declared to TikTok", () => { assert.equal(tiktokBody("i", { caption: "try it #ad" }, "u").platforms[0].platformOptions.commercialContentType, "brand_organic"); assert.equal(tiktokBody("i", { caption: "so sad #adventure" }, "u").platforms[0].platformOptions.commercialContentType, undefined); });
+
+// ---- the Mini App
+import { createHmac } from "node:crypto";
+import { PAGE } from "../src/studio.js";
+const BOT = "123:TESTTOKEN", OWNER = "777";
+function initData(over = {}, token = BOT) {
+  const q = { auth_date: String(Math.floor(Date.now() / 1000) - 5), query_id: "AAE", signature: "third_party", user: JSON.stringify({ id: Number(OWNER), first_name: "Ann & Bo = x" }), ...over };
+  const text = Object.entries(q).map(([k, v]) => `${k}=${v}`).sort().join("\n"), key = createHmac("sha256", "WebAppData").update(token).digest();
+  return new URLSearchParams({ ...q, hash: createHmac("sha256", key).update(text).digest("hex") }).toString();
+}
+const STUDIO = (over = {}) => { const e = ENV({ TELEGRAM_BOT_TOKEN: BOT, TELEGRAM_CHAT_ID: OWNER, PREVIEW_ONLY: "true", PUBLISH: "off", ...over }); e.VAULT.f.set("analytics/dashboard.json", JSON.stringify({ version: 1 })); return e; };
+const data = (e, raw, o = {}) => worker.fetch(new Request("https://x.example/studio/api/data", { headers: raw ? { Authorization: `tma ${raw}` } : {}, ...o }), e);
+
+test("the Mini App's numbers: only for the owner", async () => {
+  const e = STUDIO(), r = await data(e, initData()); assert.equal(r.status, 200); assert.equal(r.headers.get("cache-control"), "no-store"); assert.deepEqual(await r.json(), { version: 1, live: { preview_only: true, publish: false } });
+  assert.equal((await data(e, initData({ user: JSON.stringify({ id: 778 }) }))).status, 403);                       // a real user, but another one
+  const now = Math.floor(Date.now() / 1000), good = initData(), bad = [undefined, "", "x", "hash=", initData({}, "123:OTHER"), good.replace("777", "778"), good + "&user=%7B%22id%22%3A777%7D", good.replace(/hash=[^&]+/, "hash=" + "0".repeat(64)), good.replace(/&?hash=[^&]+/, ""), initData({ auth_date: String(now - 13 * 3600) }), initData({ auth_date: String(now + 3600) }), initData({ auth_date: "" }), initData({ user: "no json" }), good + "&hash=" + "0".repeat(64)];
+  for (const raw of bad) { const x = await data(e, raw); assert.equal(x.status, 401, String(raw).slice(0, 60)); assert.ok(!(await x.text()).includes("version")); }
+  assert.equal((await data(e, good, { method: "POST" })).status, 404);
+  assert.equal((await data(STUDIO({ TELEGRAM_BOT_TOKEN: undefined }), good)).status, 401); assert.equal((await data(STUDIO({ TELEGRAM_CHAT_ID: undefined }), good)).status, 403); assert.equal((await data(STUDIO({ TELEGRAM_CHAT_ID: "" }), initData({ user: "{}" }))).status, 403);
+  const empty = STUDIO(); empty.VAULT.f.clear(); assert.equal((await data(empty, good)).status, 404); assert.equal(await visitor(e, good, Date.now()), "owner");
+});
+test("the page: no data in it, a new nonce each time, nothing else opens", async () => {
+  const e = STUDIO(), get = (p) => worker.fetch(new Request("https://x.example" + p), e), a = await get("/studio"), b = await get("/studio"), html = await a.text(), csp = a.headers.get("content-security-policy");
+  assert.equal(a.status, 200); assert.match(a.headers.get("content-type"), /text\/html/); assert.notEqual(csp, b.headers.get("content-security-policy")); assert.ok(!html.includes("__NONCE__")); assert.ok(html.includes(csp.match(/nonce-(\w+)/)[1])); assert.ok(!html.includes(BOT) && !html.includes(OWNER) && !html.includes("version\""));
+  for (const p of ["/studio/", "/studio/api", "/studio/api/data/x", "/analytics/dashboard.json", "/"]) assert.equal((await get(p)).status, 404, p);
+  assert.ok(!/innerHTML|insertAdjacentHTML|document\.write/.test(PAGE)); new Function(PAGE.split('<script nonce="__NONCE__">')[1].split("</script>")[0]);
+});
+test("the Worker stays quiet in Telegram, but a refused login rings", async () => {
+  const e = ENV({ TELEGRAM_BOT_TOKEN: BOT, TELEGRAM_CHAT_ID: OWNER }); queued(e); let calls = instagram(good); await step(e, C, ACC, at("12:01")); await step(e, C, ACC, at("12:06")); assert.ok(!calls.some((c) => c.url.includes("api.telegram.org")));
+  const f = ENV({ TELEGRAM_BOT_TOKEN: BOT, TELEGRAM_CHAT_ID: OWNER }); queued(f); calls = instagram((u) => u.includes("api.telegram.org") ? {} : { status: 400, body: { error: { code: 190, message: "token expired" } } }); await step(f, C, ACC, at("12:01")); assert.equal(calls.filter((c) => c.url.includes("api.telegram.org")).length, 1);
+});

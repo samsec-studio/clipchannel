@@ -1,7 +1,7 @@
 """Approve from your phone. A clip from the vault goes into the publisher's queue in R2; Cloudflare posts it in the next free slot. Then the older way: A held clip waits, encrypted, in the repository's cloud-drop release; notify.hold() puts it there.
 This reads the taps on its Telegram button (telegram_approvals.yml, every 15 minutes), schedules the tapped clip on YouTube and removes it.
 It also posts on Instagram when that login is set up, and on TikTok through Zernio (tiktok_publisher.py). Nothing is uploaded unless the repository variable UPLOAD is true.
-"/learn doomroast" (or lumacue, nearr) and then a forwarded 10/10 video or a link: tools/reference_learner.py learns its pace, length and framing.
+"/studio" answers with a button that opens the Mini App (the Worker clip-drip, /studio). "/learn doomroast" (or lumacue, nearr) and then a forwarded 10/10 video or a link: tools/reference_learner.py learns its pace, length and framing.
 While PREVIEW_ONLY is on (it is, until the repository variable says "false"; user, 2026-12-31) a tap on Approve only notes that the clip was good: nothing is uploaded, scheduled or queued.
 Reject writes the source, the search and the reason into the list of tools/patterns.py, which the harvesters read; the reason buttons under a rejected clip make it exact.
 Build logs are public: nothing here prints a title, a link or a name."""
@@ -197,6 +197,12 @@ def lesson(m):
     learner.ask(channel, m, file_id=film["file_id"] if film else None, link=None if film else link)
     say("Got it. I will measure it and tell you what I learned." if film else "Got it. Your PC reads the link at its next daily fetch, and I will tell you what I learned."); return True
 
+def studio(m):
+    """The button that opens the Mini App. Its address is a secret of the repository (STUDIO_URL), because the code is public."""
+    url = notify.setting("STUDIO_URL"); say = lambda t, **more: api("sendMessage", chat_id=m["chat"]["id"], text=t, reply_to_message_id=m["message_id"], **more)
+    if not re.fullmatch(r"https://[\w.-]+/studio", url): say("The dashboard has no address yet: add the secret STUDIO_URL on GitHub."); return
+    say("📊 ClipChannel Studio: views, footage and the queue of all nine accounts.", reply_markup={"inline_keyboard": [[{"text": "Open Studio", "web_app": {"url": url}}]]})
+
 def github(waiting):
     """Tells the next job whether there is a video to learn from."""
     f = os.environ.get("GITHUB_OUTPUT")
@@ -226,6 +232,7 @@ def poll():
         api("getUpdates", offset=u["update_id"] + 1, limit=1, **only)                          # marked as read first: never acted on twice
         said = u.get("message") or {}
         if str(said.get("chat", {}).get("id")) == notify.setting("TELEGRAM_CHAT_ID"):
+            if re.fullmatch(r"/studio(?:@\w+)?\s*", said.get("text") or "", re.I): studio(said); print("studio"); continue
             try: lessons = lesson(said) or lessons
             except (r2.R2Error, KeyError, ValueError) as x: api("sendMessage", chat_id=said["chat"]["id"], text="The vault did not answer. Send it again in a few minutes."); print(f"learn: {type(x).__name__}")
             continue

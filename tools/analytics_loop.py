@@ -1,6 +1,7 @@
 """Every morning: how did the posted videos do, and what follows from it (user, 2026-12-31).
    python tools/analytics_loop.py              reads the numbers, moves the weights, orders clones, sends the digest
    python tools/analytics_loop.py --dry-run    the same, but nothing is saved or sent
+   python tools/analytics_loop.py --dashboard  only the numbers of the Telegram Mini App (tools/dashboard.py); the first way writes them too
 What was posted is written down in the private vault: posted/<account>/<clip>.json by the Instagram Worker, published/youtube/<account>/<video>.json by youtube_scheduler.upload, each with what the clip was made of ("features").
 Each video is looked at 24, 48 and 72 hours after it went up, and compared only with this account's other videos on the same platform at the same age (state/performance.json in the vault).
 Winner: in the top quarter of 7 days, or watched for 80% and more, or shared by 2% and more of the people it reached. Its source, song, look and kind of line gain weight, three clone slots open, and it becomes an example in config/golden_examples.json.
@@ -174,8 +175,10 @@ def digest(memory, good, bad, slots, why, now, days=7):
     return "\n".join(T + [f"⚠️ {w}" for w in sorted(why)])
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--dry-run", action="store_true"); a = ap.parse_args(); now = datetime.now(timezone.utc)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--dashboard", action="store_true"); a = ap.parse_args(); now = datetime.now(timezone.utc)
     if not r2.ready(): print("Nothing to learn from yet: the vault is not set up."); return 0
+    import dashboard
+    if a.dashboard: dashboard.build(); return 0
     memory = r2.get_json(MEMORY) or {}; collect(memory, now); n, why = measure(memory, now)
     d = json.loads(json.dumps(weights.load(again=True))); was = json.dumps(d["channels"], sort_keys=True); good, bad = judge(memory, d); L = clone(good, r2.get_json(weights.SLOTS) or [], d["rules"])
     text = digest(memory, good, bad, L, why, now); print(f"{len(memory)} posted videos known, {n} looked at now, {len(good)} winners, {len(bad)} flops, {sum(s['left'] for s in L)} clones ordered" + (f", {len(why)} notes in Telegram" if why else ""))
@@ -189,7 +192,7 @@ def main():
     by_hand = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
     if text: notify.digest(text)
     elif by_hand: notify.message("📈 The analytics loop works. No posted video has numbers yet: they come 24 hours after the first post, and nothing is posted while preview mode is on.")
-    return 0
+    dashboard.build(); return 0
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")

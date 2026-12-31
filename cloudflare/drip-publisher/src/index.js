@@ -1,7 +1,9 @@
 // Posts approved clips, one per slot and account: to Instagram through Meta's official API, to TikTok through Zernio (user, 2026-12-31).
 // The two are separate lanes with their own queue (queue/, tiktok/) and memory, so one that fails never stops the other. The video is deleted when the last of them is done with it.
 // It only takes clips from queue/ and tiktok/, and a clip only gets there after a tap in Telegram (tools/approvals.py).
+// /studio is the Telegram Mini App with the numbers (user, 2026-12-31): the page is empty of data, and /studio/api/data answers only the owner, proved by Telegram's own signature.
 // A clip is never tried twice once Instagram or TikTok may have published it. Logs hold ids and reasons only, never a login or a caption.
+import { PAGE } from "./studio.js";
 const API = "https://graph.facebook.com/v27.0";
 const CHANNELS = ["channel_doomroast", "channel_lumacue", "channel_nearr"];
 const LATE = 60;          // minutes a slot stays open when the publisher was late
@@ -11,6 +13,7 @@ const ZERNIO = "https://api.zernio.com/v2";
 const TIKTOK = { channel_doomroast: ["ZERNIO_API_KEY", "ZERNIO_TIKTOK_ID_DOOMROAST"], channel_lumacue: ["ZERNIO_API_KEY", "ZERNIO_TIKTOK_ID_LUMACUE"], channel_nearr: ["ZERNIO_API_KEY_NEARR", "ZERNIO_TIKTOK_ID_NEARR"] };
 const TIKTOK_LINK = 6 * 3600;   // Zernio collects the video itself and may take its time
 const TIKTOK_SEND = 40;         // minutes the same request is repeated when Zernio does not answer
+const DASHBOARD = "analytics/dashboard.json", STUDIO_LIFE = 12 * 3600;      // made by tools/dashboard.py; seconds after which the Mini App has to be opened again
 const TIKTOK_WAIT = 120;        // minutes TikTok may take to publish
 
 const minutes = (hhmm) => { const [h, m] = hhmm.trim().split(":").map(Number); return h * 60 + m; };
@@ -26,12 +29,41 @@ export function due(now, env, state) {
   return slot ? { day, slot, used } : null;
 }
 
-async function mac(key, text) {
-  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return [...new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(text)))].map((b) => b.toString(16).padStart(2, "0")).join("");
+const bytes = (s) => typeof s === "string" ? new TextEncoder().encode(s) : s;
+async function sign(key, text) {
+  const k = await crypto.subtle.importKey("raw", bytes(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, bytes(text)));
 }
+async function mac(key, text) { return [...await sign(key, text)].map((b) => b.toString(16).padStart(2, "0")).join(""); }
 
 function same(a, b) { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i % (b.length || 1)); return d === 0; }
+
+/** Who opened the Mini App: "owner", "stranger" (a real Telegram user, but not you) or "" (not signed by Telegram for this bot, or too old). core.telegram.org/bots/webapps */
+export async function visitor(env, raw, now) {
+  if (!env.TELEGRAM_BOT_TOKEN || !raw || raw.length > 4096) return "";
+  const L = [...new URLSearchParams(raw)], said = L.filter(([k]) => k === "hash"), rest = L.filter(([k]) => k !== "hash");
+  if (said.length !== 1 || new Set(rest.map(([k]) => k)).size !== rest.length) return "";
+  const text = rest.map(([k, v]) => `${k}=${v}`).sort().join("\n");
+  if (!same(await mac(await sign("WebAppData", env.TELEGRAM_BOT_TOKEN), text), said[0][1])) return "";
+  const q = Object.fromEntries(rest), at = Number(q.auth_date) * 1000;
+  if (!(at > now - STUDIO_LIFE * 1000) || at > now + 300e3) return "";
+  let user; try { user = JSON.parse(q.user); } catch { return ""; }
+  return env.TELEGRAM_CHAT_ID && String(user?.id) === String(env.TELEGRAM_CHAT_ID) ? "owner" : "stranger";      // in a private chat the number of the chat is the number of the person
+}
+
+async function studio(request, env, path, now) {
+  if (request.method !== "GET") return new Response("Not found", { status: 404 });
+  const safe = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" };
+  if (path === "/studio") {
+    const nonce = crypto.randomUUID().replaceAll("-", "");
+    return new Response(PAGE.replaceAll("__NONCE__", nonce), { headers: { ...safe, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org` } });
+  }
+  const say = (status, body) => new Response(JSON.stringify(body), { status, headers: { ...safe, "Content-Type": "application/json; charset=utf-8" } });
+  const who = await visitor(env, (request.headers.get("Authorization") || "").match(/^tma (.+)$/)?.[1], now);
+  if (who !== "owner") return who ? say(403, { error: "not yours" }) : say(401, { error: "open it from the bot" });
+  const got = await env.VAULT.get(DASHBOARD); if (!got) return say(404, { error: "no dashboard yet" });
+  return say(200, { ...(await got.json()), live: { preview_only: env.PREVIEW_ONLY !== "false", publish: env.PUBLISH === "on" } });
+}
 
 /** A link to one clip that stops working after an hour (life: seconds). */
 export async function link(env, id, now, life = LINK_LIFE) {
@@ -45,11 +77,13 @@ async function graph(path, token, form) {
   catch { throw Object.assign(new Error("Instagram did not answer"), { unsure: true }); }
   let body = {};
   try { body = await r.json(); } catch { if (r.ok) throw Object.assign(new Error("Instagram's answer could not be read"), { unsure: true }); }
-  if (!r.ok) throw Object.assign(new Error(`Instagram said ${r.status}: ${String(body?.error?.error_user_msg || body?.error?.message || "no reason given").slice(0, 200)}`), { unsure: r.status >= 500 });
+  if (!r.ok) throw Object.assign(new Error(`Instagram said ${r.status}: ${String(body?.error?.error_user_msg || body?.error?.message || "no reason given").slice(0, 200)}`), { unsure: r.status >= 500, login: r.status === 401 || body?.error?.code === 190 });
   return body;
 }
 
-async function tell(env, text) {
+/** Only a refused login may ring in Telegram (user, 2026-12-31). All other news stands in the log, in posted/ or failed/, and in the Mini App. */
+async function tell(env, text, login = false) {
+  if (!login) return;
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return;
   try { await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text }) }); }
   catch { console.log("Telegram did not answer"); }
@@ -81,7 +115,7 @@ async function zernio(path, key, body, once) {
   if (!r.ok) {
     const code = String(got?.error?.code || "");
     throw Object.assign(new Error(`Zernio said ${r.status} ${code}: ${String(got?.error?.message || "no reason given").replaceAll(key, "***").slice(0, 200)}`),
-      { unsure: r.status >= 500 || r.status === 429 || code === "idempotency_conflict", twice: ["duplicate_content", "idempotency_key_reused"].includes(code), later: [401, 402, 403].includes(r.status) || ["account_restricted", "account_reconnect_required", "account_parked"].includes(code) });
+      { unsure: r.status >= 500 || r.status === 429 || code === "idempotency_conflict", twice: ["duplicate_content", "idempotency_key_reused"].includes(code), login: r.status === 401 || code === "account_reconnect_required", later: [401, 402, 403].includes(r.status) || ["account_restricted", "account_reconnect_required", "account_parked"].includes(code) });
   }
   return got;
 }
@@ -117,7 +151,7 @@ export async function tiktokStep(env, channel, account, now) {
       if (x.unsure) return now - p.since > TIKTOK_SEND * 60e3 ? drop(`${x.message}. It may be on TikTok already: look at the account first.`) : "sending";
       if (x.twice || again) return drop(`${x.message}. It may be on TikTok already: look at the account first.`);
       if (!x.later) return drop(x.message);
-      state.pending = null; await save(); console.log(`${channel}: ${x.message}`); await tell(env, `${channel}: ${x.message}. The clip stays in the queue for the next TikTok slot.`); return "later";      // refused before anything was made, so waiting is safe
+      state.pending = null; await save(); console.log(`${channel}: ${x.message}`); await tell(env, `${channel}: ${x.message}. The clip stays in the queue for the next TikTok slot.`, x.login); return "later";      // refused before anything was made, so waiting is safe
     }
     return (await save()) ? "sent" : "busy";
   };
@@ -192,6 +226,7 @@ export async function step(env, channel, account, now) {
   state.pending = { id: item.id, key: next.key, slot: slot.slot, since: now, stage: "processing", features: item.features || {}, ...(item.comment ? { comment: String(item.comment).slice(0, 300) } : {}) };
   try { state.pending.box = (await graph(`${account.ig_id}/media`, account.token, { media_type: "REELS", video_url: await link(env, item.id, now), caption: item.caption, thumb_offset: String(item.thumb_offset || 0), share_to_feed: "true" })).id; }
   catch (x) {
+    if (x.login) await tell(env, `${channel}: ${x.message}. The Instagram login has to be renewed.`, true);
     if (!x.unsure) return drop(x.message);
     state.pending = null; await save(); await tell(env, `${channel}: ${x.message}. The clip stays in the queue for the next slot.`); return "later";      // nothing is public after this step, so waiting is safe
   }
@@ -212,8 +247,9 @@ export default {
     }));
   },
 
-  // Only Instagram and Zernio use this: one clip, for a few hours at most, with a signed link.
+  // /studio is for the owner. The rest is only for Instagram and Zernio: one clip, for a few hours at most, with a signed link.
   async fetch(request, env) {
+    const path = new URL(request.url).pathname; if (path === "/studio" || path === "/studio/api/data") return studio(request, env, path, Date.now());
     const url = new URL(request.url), m = url.pathname.match(/^\/v\/([0-9a-f]{16})\.mp4$/), e = Number(url.searchParams.get("e")), no = () => new Response("Not found", { status: 404 });
     if (!m || !env.LINK_KEY || !["GET", "HEAD"].includes(request.method) || !(e > Date.now() / 1000) || !same(await mac(env.LINK_KEY, `${m[1]}|${e}`), url.searchParams.get("s") || "")) return no();
     const key = `clips/${m[1]}.mp4`, head = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "private, no-store" };

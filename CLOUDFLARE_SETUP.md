@@ -78,3 +78,9 @@ Open a terminal in the project folder:
 - TikTok goes through Zernio, in the same slots as Instagram, behind the same two locks (`PREVIEW_ONLY` and `PUBLISH`). For new keys: put `ZERNIO_API_KEY` (Doomroast and Lumacue) and `ZERNIO_API_KEY_NEARR` in `.env`, run `.venv\Scripts\python tools\sync_zernio.py`, then `... sync_zernio.py --empty` to take them out of `.env` again. It tests the three accounts and posts nothing.
 - LimeSocial is the old way for TikTok and sleeps. Only the repository variable `TIKTOK_FALLBACK` = `limesocial` wakes it, and then instead of Zernio. On 2026-12-31 the security certificate of its API was still expired.
 - The variable `KEEP` (1 to 5) overrides the number of clips a day.
+
+## The dashboard in Telegram (ClipChannel Studio)
+1. In `cloudflare/drip-publisher`: `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID` (the same two as in `.env`), then `npx wrangler deploy`.
+2. The address is the Worker's own address with `/studio` at the end. Put it into the repository secret `STUDIO_URL`: then the bot answers `/studio` with a button.
+3. For a button that is always there: @BotFather, `/mybots`, your bot, Bot Settings, Menu Button, and paste the address.
+Only the Telegram account of `TELEGRAM_CHAT_ID` sees numbers. Everybody else who finds the address sees an empty page.

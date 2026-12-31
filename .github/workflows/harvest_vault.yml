@@ -85,3 +85,4 @@ jobs:
         with:
           python-version: "3.14"
       - run: python tools/stock.py
+      - run: python tools/dashboard.py --vault || echo "::warning::the Mini App keeps its older numbers"
