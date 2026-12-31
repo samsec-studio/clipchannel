@@ -45,7 +45,7 @@ def main(kind):
         a, b = (.17, .27) if kind in ("stream", "meme") else (.58, .70); white = lambda t: int((frame(out, t)[int(a * 640):int(b * 640), 36:324].min(2) > 238).sum()); u = next(u for u in q["ui"] if u["name"] in ("hook", "title", "header"))["box"]
         ok("the hook is there", white(2.0) > 400, white(2.0)); ok("the hook keeps the margins", u[0] >= .10 and u[2] <= .90 and u[1] >= .15 and u[3] <= .71, " ".join(f"{x:.2f}" for x in u))
         if kind != "spoken": ok("the hook is gone", white(4.6) < .2 * white(2.0), white(4.6))
-    if kind in ("meme", "wide", "drama"): near = lambda t: float(np.abs(frame(out, t).astype(int) - frame(out, 0)).mean()); n = length - 1 / 60; ok("the end flows into the start", near(n - .001) < .6 * near(n - .1), f"{near(n - .001):.1f} against {near(n - .1):.1f}")
+    if kind in ("meme", "wide", "drama"): import onscreen; n = length - 1 / 60; pic = lambda t: frame(out, t).astype(float); before, last = pic(n - .1), pic(n - .001); mix, white = onscreen.BRIDGE[-1]; want = (1 - white) * (mix * pic(0) + (1 - mix) * before) + white * np.array(onscreen.WARM); far = lambda a: float(np.abs(a - want).mean()); ok("the end flows into the start", far(last) < .4 * far(before), f"{far(last):.1f} from the picture it should be, {far(before):.1f} without the bridge")
     if kind in ("spoken", "drama"): ok("no flash before a drama", not q.get("flash")); kind == "drama" or ok("words may stand on it", q.get("spoken") is True)
     else:
         x = q.get("flash") or 0; ok("the payoff comes first", abs(x - FLASH) < .02, x); L = [light(x + k / 60 - .004) for k in (-3, 0, 1, 4)]; ok("two white frames", L[1] > L[0] + 40 and L[1] > L[2] > L[3], " ".join(f"{i:.0f}" for i in L))

@@ -354,8 +354,8 @@ def render(p, plan_name, t0=None, preview=False):
     # sound: the song alone, its build-up under Act 1 (words cannot be slowed to 0.65x without sounding wrong)
     N = int(round(total * mixer.SR)); sound = np.zeros((N, 2), np.float32)
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path(key)), "-vn", "-af", "bass=g=3:f=90", "-ac", "2", "-ar", str(mixer.SR), "-f", "f32le", "-"], check=True, capture_output=True).stdout
-    song = np.frombuffer(raw, np.float32).reshape(-1, 2).copy(); song /= max(1e-4, np.percentile(np.abs(song), 99.5)); song *= .6
-    a = int(round(offset * mixer.SR)); lead = max(0, -a); part = song[max(0, a):max(0, a) + N - lead]; sound[lead:lead + len(part)] = part
+    track_ = np.frombuffer(raw, np.float32).reshape(-1, 2).copy(); track_ /= max(1e-4, np.percentile(np.abs(track_), 99.5)); track_ *= .6
+    a = int(round(offset * mixer.SR)); lead = max(0, -a); part = track_[max(0, a):max(0, a) + N - lead]; sound[lead:lead + len(part)] = part
     d = int(round(act1 * mixer.SR)); gain = np.ones(N, np.float32); gain[:d] = mixer.db(-4); r = int(.02 * mixer.SR); gain[d - r:d] = np.linspace(gain[0], 1, r); s = int(.02 * mixer.SR); gain[:s] *= np.linspace(0, 1, s)
     sound *= gain[:, None]
     import dsp, zlib
