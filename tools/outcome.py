@@ -25,6 +25,7 @@ def note(text):
 
 class Heard:
     def __init__(self, out): self.out, self.parts = out, []
+    def reconfigure(self, **_): pass                                       # a tool that is loaded while somebody listens may ask for UTF-8: this keeps text as it is
     def write(self, s):
         self.parts.append(s)
         if not CI: self.out.write(s)

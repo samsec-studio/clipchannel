@@ -81,7 +81,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     if bad or not p.get("caption", "").strip():
         if not p.get("source_title"): raise SystemExit(f'The header caption is not usable ({"; ".join(bad) or "it is empty"}). Rewrite "caption" in the plan.')
         new = caption_linter.best(p["source_title"], p.get("top_comments", []))[0]; print(f'caption rejected ({"; ".join(bad) or "empty"}), using: {new}'); p = {**p, "caption": new}
-    out = Path(p.get("out", f"output/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True)
+    out = Path(p.get("out", f"output/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True)
     path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; segs = p["segments"]; files = [(path(s.get("source") or p["source"]), s.get("offset", p.get("offset", 0) if not s.get("source") else 0)) for s in segs]
     for f, _ in files:
         if not (ROOT / f"work/{f.stem}.json").exists(): subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
@@ -149,7 +149,7 @@ def trilogy(p, plan_name, transcript, t0=None, preview=False):
     """Three of these clips back to back, each under its own caption. Plan: {"style": "wasted_trilogy", "clips": [three wasted_meme plans], "title": "..."}."""
     t0 = t0 or time.time(); clips = p.get("clips", [])
     if len(clips) != 3: raise SystemExit("A wasted_trilogy needs exactly three clips.")
-    out = Path(p.get("out", f"output/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(exist_ok=True); work = ROOT / "work"
+    out = Path(p.get("out", f"output/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"
     parts = [render({**c, "style": "wasted_meme", "out": str(work / f"{out.stem}_part{i}.mp4"), "cover": False, "ends": (i == 0, i == 2)}, f"{plan_name}_{i}", transcript) for i, c in enumerate(clips)]     # fades only at the very start and end
     Q = [json.loads((work / f"{q.stem}.qa.json").read_text(encoding="utf-8")) for q in parts]
     join(parts, out, 60)

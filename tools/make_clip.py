@@ -276,7 +276,7 @@ def main():
     if box or top_text: mark_x, mark_y = W / 2, .80 * H                     # the top belongs to the hook
     peak_final = None; peak = co if co is not None and co < total else .6 * total; peak_img = None
     clip_title = p.get("title") or cover_maker.title("ranking" if p.get("ranks") else "clip", " ".join(w["w"] for w in words), sum(map(ord, name)))
-    out = path(p.get("out", f"output/{name}.mp4")); out.parent.mkdir(exist_ok=True); vig = look.Vignette() if p.get("vignette", hyped) else None; speech = np.zeros(int(total * fps) + 2, bool); t1 = time.time(); shot = None
+    out = path(p.get("out", f"output/{name}.mp4")); out.parent.mkdir(parents=True, exist_ok=True); vig = look.Vignette() if p.get("vignette", hyped) else None; speech = np.zeros(int(total * fps) + 2, bool); t1 = time.time(); shot = None
     for w in words: speech[int(w["s"] * fps):int(w["e"] * fps) + 3] = True
     logo = sponsor.logo(); pip = None; pip_x, pip_y = int(36 * U), int((.40 if p.get("ranks") else .16) * H)        # a ranking keeps its leaderboard on top
     if split_hook.wanted(p, co):
