@@ -13,7 +13,7 @@ import notify, outcome, r2
 CI = bool(os.environ.get("GITHUB_ACTIONS"))
 CHANNELS = ("channel_doomroast", "channel_lumacue", "channel_nearr")       # the experimental action channel is never in here
 WARM, FULL, WARM_DAYS = 2, 5, 7                                            # clips a day for each account: the first week of posting, then every slot
-KEEP_DAYS = 14                                                             # footage and clips nobody used are removed after this
+KEEP_DAYS, KEEP_ARCS = 14, 90                                              # packages and clips nobody used are removed after this many days; arcs of footage (tools/stock.py) stay longer, they are the buffer
 MANIFEST = ROOT / "assets/audio/audio_manifest.json"
 VIDEO, SOUND = {".mp4", ".mkv", ".mov", ".webm"}, {".mp3", ".ogg", ".wav", ".m4a"}
 
@@ -114,7 +114,7 @@ def pack(plan_file, channel, caption, kind, title="", credit=""):
         with tarfile.open(tar, "w") as z:
             for name, v in (("plan.json", plan), ("meta.json", meta)): b = json.dumps(v, ensure_ascii=False).encode(); q = tarfile.TarInfo(name); q.size = len(b); z.addfile(q, io.BytesIO(b))
             for k, f in files.items(): q = tarfile.TarInfo(k); q.size = f.stat().st_size; z.addfile(q, open(f, "rb"))
-        if r2.used() + tar.stat().st_size > r2.ROOM: print("The vault is almost at its free limit, so nothing was added."); return None
+        if r2.used() + tar.stat().st_size > r2.ROOM: print("The vault is almost at its limit, so nothing was added."); return None
         key = f"raw/{channel}/{vid}.tar"; r2.put(key, tar); quick = plan.get("style") == "kdrama_velocity"
         r2.put_json(note_of(key), {"id": vid, "channel": channel, "kind": plan.get("world") or channel.split("_")[-1] if quick else plan.get("scene") or plan.get("preset") or kind, "vibe": plan.get("vibe"), "energy": (.8 if (plan.get("world") or channel).endswith("lumacue") else .45) if quick else .5, "key": key, "note": note_of(key), "retune": quick}); print(f"in the vault: {tar.stat().st_size / 1e6:.0f} MB"); return key
 
@@ -217,9 +217,10 @@ def today():
 
 def prune(now=None):
     """Old footage, and finished clips that nobody approved. A clip that is still in the queue stays."""
-    old = (now or datetime.now(timezone.utc)) - timedelta(days=KEEP_DAYS); waiting = {k.rsplit("_", 1)[-1][:16] for q in ("queue/", "tiktok/") for k, _, _ in r2.listing(q)}; n = 0
+    import stock
+    now = now or datetime.now(timezone.utc); old, older = (now - timedelta(days=d) for d in (KEEP_DAYS, KEEP_ARCS)); waiting = {k.rsplit("_", 1)[-1][:16] for q in ("queue/", "tiktok/") for k, _, _ in r2.listing(q)}; n = 0
     for k, _, at in r2.listing("raw/") + r2.listing("clips/") + r2.listing("review/"):
-        if at < old and Path(k).stem not in waiting: r2.delete(k); n += 1
+        if at < (older if stock.ARC.fullmatch(k) else old) and Path(k).stem not in waiting: r2.delete(k); n += 1
     raw = {k for k, _, _ in r2.listing("raw/")}
     for k, _, _ in r2.listing("notes/"):
         if k.replace("notes/", "raw/", 1).replace(".json", ".tar") not in raw: r2.delete(k)
@@ -256,7 +257,7 @@ def main(a):
     if a == ["tally"]: return tally(json.loads(os.environ.get("PACKAGES") or "[]"))
     if a == ["status"]:
         for c in CHANNELS: print(f"  {c:<18} {len(waiting(c))} to draw, {len(r2.listing(f'queue/{c}/'))} approved and waiting, {len(r2.listing(f'posted/{c}/'))} posted; {keep(c)} a day")
-        print(f"  {sum(k.endswith('.mp4') for k, _, _ in r2.listing('clips/'))} finished clips kept. {r2.used() / 1e9:.2f} of 10 GB used."); return 0
+        print(f"  {sum(k.endswith('.mp4') for k, _, _ in r2.listing('clips/'))} finished clips kept. {r2.used() / 1e9:.2f} of {r2.ROOM / 1e9:.0f} GB used."); return 0
     if a[:1] == ["pack"] and len(a) == 2:
         import fetch_vault
         return 0 if fetch_vault.send(a[1]) else 1

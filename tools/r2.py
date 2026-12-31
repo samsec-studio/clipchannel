@@ -13,8 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import notify
 NAMES = ("R2_ENDPOINT_URL", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"); BUCKET = "clipchannel-vault"
-FREE = 10_000_000_000                                                      # bytes kept free of charge
-ROOM = 9_000_000_000                                                       # nothing is added above this, so the free amount is never passed
+ROOM = 200_000_000_000                                                     # bytes: nothing is added above this (user, 2026-12-31: pay as you go, about 3 dollars a month when it is full; the first 10 GB are free)
 
 class R2Error(RuntimeError): pass
 
@@ -114,5 +113,5 @@ if __name__ == "__main__":
     try:
         for n in NAMES: print(f"  {n:<22} {'set' if notify.setting(n) else 'MISSING'}")
         put_json("state/check.json", {"ok": True}); good = get_json("state/check.json") == {"ok": True}; delete("state/check.json")
-        print("The vault works." if good else "The vault gave back something else."); print(f"In use: {used() / 1e9:.2f} of {FREE / 1e9:.0f} GB free.")
+        print("The vault works." if good else "The vault gave back something else."); print(f"In use: {used() / 1e9:.2f} of {ROOM / 1e9:.0f} GB.")
     except R2Error as x: sys.exit(f"The vault does not work yet: {x}")

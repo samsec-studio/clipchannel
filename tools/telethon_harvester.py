@@ -4,8 +4,8 @@
    python tools/telethon_harvester.py --login    makes TG_SESSION_STRING once, on this PC (your phone number and the code are asked by Telegram's own library and are not kept here)
 It works only with TG_API_ID and TG_API_HASH (free, my.telegram.org) and TG_SESSION_STRING, in .env or as GitHub secrets, and only for the channels listed in config/vault_sources.json
 ("telegram_channels"). The session string is a full login to that Telegram account: treat it like a password, and better use a second account.
-Every file passes the same gate as YouTube footage (tools/quality_gate.py), at 1080p and never more. For Lumacue and NEARR it is cut into single shots (tools/shot_slicer.py), for Doomroast it stays whole, with its sound.
-Each run takes at most six packs for each account and stops when an account has enough footage (tools/stock.py: 20 unused arcs), the same file never twice (SHA-256 list in the vault), and nothing from a source you rejected
+Every file passes the same gate as YouTube footage (tools/quality_gate.py). On GitHub packs up to 4K are taken too (user, 2026-12-31) and stored at 1080p; this PC takes 1080p only. For Lumacue and NEARR it is cut into single shots (tools/shot_slicer.py), for Doomroast it stays whole, with its sound.
+Each run takes at most ten packs for each account, the emptiest account first, and none when its room in the vault is full (tools/stock.py), the same file never twice (SHA-256 list in the vault), and nothing from a source you rejected
 (tools/patterns.py). One pack gives up to eight separate arcs. On GitHub harvest_vault.yml runs it twice a day; daily_shorts.yml asks again before the drawing, only when that run is long ago.
 It reads; it never writes, joins or forwards anything."""
 import collections, hashlib, json, os, re, subprocess, sys, tempfile, time, unicodedata
@@ -14,13 +14,18 @@ ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(RO
 import notify, quality_gate, routing
 KEYS = ("TG_API_ID", "TG_API_HASH", "TG_SESSION_STRING"); STATE = "state/telegram.json"; HERE = ROOT / STATE      # one memory for this PC and GitHub, in the vault: when it last asked, what it saw, the fingerprints of the files
 GRADED = re.compile(r"(?i)(?<!no )(?<!without )(?:\bwith (?:4k )?cc\b|(?<!no )(?<!without )(?<!with )(?<!4k )\bcc\b)")      # "with cc": a colour grade of the uploader; the same pack mostly stands there without it
-NEWEST, EACH, LARGEST, LEAST, LONGEST = 100, 6, 2.1e9, 20, 20 * 60         # messages looked at in each channel, packs for each account a run (user, 2026-12-31: up to six), bytes, seconds (a shorter clip holds no story; never a film or an episode)
+NEWEST, EACH, LOADS, LARGEST, LEAST, LONGEST = 100, 10, 45, 2.1e9, 20, 20 * 60         # messages looked at in each channel, good packs for each account a run (user, 2026-12-31: up to ten), downloads of a run in all, good or not (a new account), bytes, seconds (a shorter clip holds no story; never a film or an episode)
 REST, BUSY, MINUTES = 9 * 3600, 3 * 3600, 40                               # still gentle on a new account: twice a day at most, two small questions for each channel, a pause after every pack, and nothing more when Telegram asks to wait. MINUTES: no new pack is begun after that long (HARVEST_MINUTES)
 SCENE = 75                                                                 # seconds of one stretch of a film, with its sound: one arc for Doomroast
 PART, BLOCK = 4e8, 524288                                                  # of a larger pack only the first 400 MB are fetched: several minutes of 1080p
 ACCOUNTS = ("channel_lumacue", "channel_nearr", "channel_doomroast"); KINDS = {"channel_lumacue": ("sport", "anime", "kdrama", "movie"), "channel_nearr": ("kdrama", "movie"), "channel_doomroast": ("movie_action",)}
 WHOLE = ("channel_doomroast",)                                             # its scenes keep their own sound, so it gets whole stretches: raw/<channel>/packs/. The others get silent single shots: raw/<channel>/shots/
 
+HDR = re.compile(r"(?i)(?<!no )(?<!non )(?<!non-)(?<!without )\b(?:hdr(?:10\+?)?|dolby ?vision|dovi)\b")      # known from the title: not worth 400 MB, because grey() would refuse it
+
+def most():
+    """The most lines of a pack: 4K on GitHub, 1080 on this PC, which never does heavy work."""
+    r = quality_gate.rules(); return r.get("telegram_max_height", r["max_height"]) if os.environ.get("GITHUB_ACTIONS") else r["max_height"]
 def missing(): return [k for k in KEYS if not notify.setting(k)]
 def config(): return json.loads((ROOT / "config/vault_sources.json").read_text(encoding="utf-8"))
 def channels(): return [q for q in config().get("telegram_channels", []) if isinstance(q, dict) and re.fullmatch(r"@?\w{4,32}", str(q.get("name")))]
@@ -43,7 +48,7 @@ def fits(f):
     r = quality_gate.rules(); low = quality_gate.lines_of({"width": f.width or 0, "height": f.height or 0})      # as everywhere else: a film without its bars (1920x800) counts by its width
     if (f.ext or "").lower() not in (".mp4", ".mov"): return "not a video file"
     if low < r["min_height"]: return "under 1080 lines"
-    if low > r.get("max_height", 1080) * 1.05: return "4K or 1440p"        # 1080p is the most we take (user, 2026-12-31)
+    if low > most() * 1.07: return f"over {most()} lines"
     if (f.width or 0) < (f.height or 0): return "somebody's finished tall edit"
     if not LEAST <= (f.duration or 0) <= LONGEST: return "too short or too long"
     if (f.size or 0) > LARGEST: return "too large"
@@ -71,7 +76,7 @@ def wanted(q, m):
     text = words(m)
     if not text.strip() and not q.get("home"): return "no title"
     if q.get("match") and not re.search(q["match"], text, re.I): return "another subject"
-    return "somebody's own colours are on it" if GRADED.search(text) else ""
+    return "somebody's own colours are on it" if GRADED.search(text) else "an HDR copy" if HDR.search(text) and not re.search(r"(?i)\bsdr\b", text) else ""
 
 def digest(f):
     h = hashlib.sha256()
@@ -112,10 +117,10 @@ def scenes_of(f, channel, key, title, credit, url, source, query):
     """Up to eight stretches of a pack that do not overlap, each with its sound, for fetch_vault.packs(): the loudest ones, clean on their own and strong enough to look at. Returns how many were stored."""
     import r2, scenes, shot_slicer, stock
     if not subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.strip(): print("  telegram: a pack without sound", flush=True); return 0
-    facts, n = quality_gate.stream(f), 0
+    from common import STORED, encoder; facts, n = quality_gate.stream(f), 0; how = ["-vf", STORED, *encoder(1920, 1080, 17), "-c:a", "aac", "-b:a", "192k"] if facts["height"] > 1080 * 1.05 else ["-c", "copy"]      # a 1440p or 4K pack becomes 1080p here, once
     for i, (a, b) in enumerate(sorted(scenes.hot(f, most=shot_slicer.ARCS, window=SCENE)), 1):
         if stock.full(channel): break
-        g = f.with_name(f"{f.stem}_part{i}.mp4"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.2f}", "-i", str(f), "-t", f"{b - a:.2f}", "-map", "0:v:0", "-map", "0:a:0", "-c", "copy", str(g)], capture_output=True)
+        g = f.with_name(f"{f.stem}_part{i}.mp4"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.2f}", "-i", str(f), "-t", f"{b - a:.2f}", "-map", "0:v:0", "-map", "0:a:0", *how, str(g)], capture_output=True)
         if not g.exists() or quality_gate.length(g) < LEAST - 1 or quality_gate.clean([g]): g.unlink(missing_ok=True); continue      # every stretch is looked at for marks on its own
         rate = strength(g)
         if rate is not None and rate >= shot_slicer.GOOD:
@@ -165,7 +170,7 @@ def named(q, m):
     return " ".join([*([q["title"]] if q.get("title") else []), *re.sub(r"https?\s?:\s?//\S+|[@#]\w+", "", words(m)).split()])[:120]
 
 def run(yes=True, each=EACH):
-    """How many packs were stored: at most `each` for every account, and none for an account that has enough."""
+    """How many packs were stored: at most `each` for every account, and none for an account without room."""
     import hud, r2, shot_slicer, stock
     if missing() or not channels(): print("telegram: off, " + ("missing: " + ", ".join(missing()) if missing() else "no channels in the config"), flush=True); return 0
     st = state(); now = time.time(); end = now + 60 * float(os.environ.get("HARVEST_MINUTES") or MINUTES)
@@ -173,16 +178,17 @@ def run(yes=True, each=EACH):
     if yes and now - st["busy"] < BUSY: print("telegram: another machine is reading it right now", flush=True); return 0      # the same login from two places at once would end the login
     ready = r2.ready(); full = {a: ready and stock.full(a) for a in ACCOUNTS}; have = {a: len(stock.arcs(a)) if ready else 0 for a in ACCOUNTS}
     if yes and all(full.values()): print("telegram: every account has enough footage", flush=True); return 0
+    if yes and st.get("lines") != most(): st.update(deep={}, lines=most())      # other sizes are taken than before: the older pages are worth another look
     if yes: st.update(last=now, busy=now); keep(st)
     from telethon.errors import FloodError, RPCError
     c = client(); c.connect(); got = {a: 0 for a in ACCOUNTS}; tries = dict(got); arcs = 0; no_ = collections.Counter(); of = {q["name"].lstrip("@"): q for q in channels()}
     try:
         if not c.is_user_authorized(): print("telegram: the login is no longer valid (python tools/telethon_harvester.py --login)", flush=True); import notify; notify.alert("telegram", "🔑 The Telegram login that collects footage is no longer valid. On your PC: python tools/telethon_harvester.py --login, then update the secret TG_SESSION_STRING."); return 0
-        L, why = look(c, st, yes); print(f"telegram: {len(L)} packs fit" + "".join(f", {n} {w}" for w, n in sorted(why.items(), key=lambda q: -q[1])), flush=True)
+        L, why = look(c, st, yes); print(f"telegram: {len(L)} packs fit ({sum(quality_gate.lines_of({'width': q[1].file.width, 'height': q[1].file.height}) > 1134 for q in L)} of them 1440p or 4K)" + "".join(f", {n} {w}" for w, n in sorted(why.items(), key=lambda q: -q[1])), flush=True)
         if not yes:
             for name, m, key, a, kind in L: print(f"  {a.removeprefix('channel_'):<10}{kind:<13}{m.file.width}x{m.file.height}, {m.file.duration:.0f} s, {m.file.size / 1e6:.0f} MB  {words(m)[:70]!r}")
             return 0
-        while time.time() < end and (pick := turns(L, got, tries, each, have, full)):
+        while time.time() < end and sum(tries.values()) < LOADS and (pick := turns(L, got, tries, each, have, full)):
             name, m, key, a, kind = pick; tries[a] += 1; (ROOT / "temp").mkdir(exist_ok=True); st["seen"].append(key); st["busy"] = time.time()
             with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
                 f = Path(d) / f"{key}{m.file.ext.lower()}"                  # our own file name: the sender's is not used

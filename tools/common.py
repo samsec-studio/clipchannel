@@ -21,6 +21,7 @@ def master():
     """The finished video (user, 2026-12-30): 1440x2560 at 60 fps, H.264 High, CRF 17, at most 18 Mbps. Always libx264: the graphics chip cannot hold a quality and a limit together."""
     return ["-c:v", "libx264", "-preset", "fast", "-profile:v", "high", "-crf", "17", "-maxrate", "18M", "-bufsize", "36M", "-pix_fmt", "yuv420p"]
 SWS = "lanczos+accurate_rnd+full_chroma_int"           # every resize and colour conversion of a finished video
+STORED = f"scale=-2:'min(1080,ih)':flags={SWS}"       # footage for the vault: 1080 lines at most, one clean Lanczos step from the original (user, 2026-12-31: 1440p and 4K packs from Telegram). Smaller footage is never enlarged
 LOOP = .35                                             # seconds cut off the end of a finished video, so that it stops in the middle of a movement and loops (user, 2026-12-31)
 CAS = "cas=0.80"                                       # contrast adaptive sharpening of a finished video
 # THE look of every preset (user, 2026-12-31, from the football shots of the first weekly edit, 10/10): deep blacks and bright tops, more colour where there was little, local contrast; CAS follows it. One place: never a second grade beside it.

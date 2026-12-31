@@ -492,7 +492,7 @@ def pack(p):
             b = json.dumps({"id": vid, "plan": plan_, "track": T[p["music"]]}, ensure_ascii=False).encode(); m = tarfile.TarInfo("plan.json"); m.size = len(b); z.addfile(m, io.BytesIO(b))
             for f in sorted(d.glob("*.mp4")): z.add(f, f"temp/weekly/{vid}/{f.name}")
             z.add(ROOT / p["music"], p["music"])
-        if r2.used() + tar.stat().st_size > r2.ROOM: print("The vault is almost at its free limit, so nothing was added."); return None
+        if r2.used() + tar.stat().st_size > r2.ROOM: print("The vault is almost at its limit, so nothing was added."); return None
         r2.put(key, tar); print(f"in the vault for Saturday: {tar.stat().st_size / 1e6:.0f} MB"); return key
 
 SAFE = re.compile(r"temp/weekly/[0-9a-f]{16}/\d\d\.mp4|assets/audio/(?:harvested/\w+|trending)/[\w.-]+\.mp3")

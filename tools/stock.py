@@ -1,6 +1,6 @@
-"""How much unused footage lies in the vault, and when it is enough (user, 2026-12-31: a buffer of 7 to 14 days, so that the engine never runs dry).
+"""How much unused footage lies in the vault, and when it is enough (user, 2026-12-31: a deep buffer, 60 arcs and more for each account, so that the engine never runs dry).
 Counted are arcs, not files: one arc is the footage of one story, twelve or more single shots of one lead (raw/<channel>/shots/<id>_a1/) or one stretch of a film with its sound (raw/<channel>/packs/<id>_a1.mp4).
-Each account may hold TARGET of them and SHARE bytes; the whole vault stays under its free 10 GB (r2.ROOM). vault.prune removes what is older than 14 days.
+TARGET is the least that should lie there, not a limit: the harvest goes on until an account has SHARE bytes or the vault r2.ROOM (200 GB). vault.prune removes arcs that nobody used in 90 days.
    python tools/stock.py              the numbers
    python tools/stock.py --tidy       first removes the arcs that were used already (harvest_vault.yml does this)
 On GitHub the table is also written into the summary of the run. Numbers only: no titles, no sources."""
@@ -8,8 +8,8 @@ import os, re, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import r2
-TARGET, POSTS = 20, 12                                                     # arcs for each account, and Reddit posts for Doomroast
-SHARE = {"channel_doomroast": 3e9, "channel_lumacue": 2.2e9, "channel_nearr": 1.8e9}      # 7 GB in all; the rest of the free 10 GB is for packages, finished clips and songs
+TARGET, POSTS = 60, 12                                                     # arcs for each account, and Reddit posts for Doomroast
+SHARE = {"channel_doomroast": 62e9, "channel_lumacue": 62e9, "channel_nearr": 62e9}      # 186 GB in all, so that no account takes the place of another; the rest is for packages, finished clips and songs
 USED = {"channel_doomroast": ("library_used_packs_channel_doomroast",), "channel_lumacue": ("library_used_lumacue", "library_used_sport"), "channel_nearr": ("library_used_nearr",)}      # what fetch_vault.remember() writes
 ARC = re.compile(r"raw/(channel_[a-z]+)/(?:packs/([\w-]{4,40})\.(?:mp4|json)|shots/([\w-]{4,40})/[\w.]+)")
 
@@ -25,8 +25,8 @@ def lying(channel):
 
 def arcs(channel): old = spent(channel); return {i: q for i, q in lying(channel).items() if q["whole"] and i not in old}
 def full(channel):
-    """Whether the account needs nothing more: enough arcs, or no room left for it."""
-    return len(arcs(channel)) >= TARGET or sum(q["bytes"] for q in lying(channel).values()) >= SHARE[channel] or r2.used() >= r2.ROOM - 5e8
+    """Whether there is no room left for the account. The number of arcs never stops the harvest (user, 2026-12-31)."""
+    return sum(q["bytes"] for q in lying(channel).values()) >= SHARE[channel] or r2.used() >= r2.ROOM - 5e8
 
 def posts(): return [k for k, _, _ in r2.listing("raw/channel_doomroast/reddit/") if k.endswith(".json")]
 
@@ -42,8 +42,8 @@ def tidy():
 def table():
     import vault
     L = ["| Account | Unused arcs | Ready packages | Reddit posts | Size |", "|---|---|---|---|---|"]
-    for c in USED: A = arcs(c); L.append(f"| {c.removeprefix('channel_')} | {len(A)} of {TARGET} | {len(vault.waiting(c))} | {len(posts()) if c == 'channel_doomroast' else '-'} | {sum(q['bytes'] for q in A.values()) / 1e9:.2f} GB |")
-    return "\n".join([*L, "", f"The whole vault: {r2.used() / 1e9:.2f} of 10 GB"])
+    for c in USED: A = arcs(c); L.append(f"| {c.removeprefix('channel_')} | {len(A)} (goal: {TARGET} or more) | {len(vault.waiting(c))} | {len(posts()) if c == 'channel_doomroast' else '-'} | {sum(q['bytes'] for q in A.values()) / 1e9:.2f} GB |")
+    return "\n".join([*L, "", f"The whole vault: {r2.used() / 1e9:.2f} of {r2.ROOM / 1e9:.0f} GB"])
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")

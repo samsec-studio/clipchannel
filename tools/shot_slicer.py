@@ -45,11 +45,11 @@ def tiles(src):
         return {"src": Path(src), "from": s[0], "to": s[1], "tile": np.frombuffer(r, np.uint8).reshape(168, 300, 3)} if len(r) == 300 * 168 * 3 else None
     with ThreadPoolExecutor(4) as ex: return [q for q in ex.map(one, spread(shots(src))) if q and q["tile"].mean() > 12]
 
-def piece(q, folder, height=1440):
-    """One shot as a file of its own, without sound."""
-    from common import encoder
+def piece(q, folder):
+    """One shot as a file of its own, without sound, at 1080 lines at most: a 1440p or 4K pack is made smaller here, in the same single step that cuts it."""
+    from common import STORED, encoder
     f = Path(folder) / f"{q['src'].stem[:40]}_{int(q['from'] * 100):06d}.mp4"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{q['from']:.3f}", "-i", str(q["src"]), "-t", f"{q['to'] - q['from']:.3f}", "-an", "-vf", f"scale=-2:'min({height},ih)':flags=lanczos", *encoder(1920, 1080, 17), str(f)], check=True, capture_output=True); return f
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{q['from']:.3f}", "-i", str(q["src"]), "-t", f"{q['to'] - q['from']:.3f}", "-an", "-vf", STORED, *encoder(1920, 1080, 17), str(f)], check=True, capture_output=True); return f
 
 def leads(pic, count, kind, channel):
     """[[1, 4, 5], [2, 3]]: which shots of a numbered sheet show the same lead, or None without an answer. Looks are compared with each other; nobody is named."""

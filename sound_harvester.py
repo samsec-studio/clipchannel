@@ -399,7 +399,7 @@ def push():
     import r2
     if not r2.ready(): print("vault: not set up here, so nothing was copied"); return 0
     D = {k: t for k, t in manifest()["tracks"].items() if (ROOT / k).exists()}; there = {k for k, _, _ in r2.listing("audio-library/")}; todo = [(place(k, t), ROOT / k) for k, t in D.items()] + [(f"audio-library/sfx/{f.parent.name}/{f.name}", f) for f in sorted(EFFECTS.glob("*/*.wav"))]; todo = [q for q in todo if q[0] not in there]
-    if r2.used() + sum(f.stat().st_size for _, f in todo) > r2.ROOM: print("vault: almost at its free limit, so no songs were copied"); return 0
+    if r2.used() + sum(f.stat().st_size for _, f in todo) > r2.ROOM: print("vault: almost at its limit, so no songs were copied"); return 0
     def one(q):
         try: r2.put(*q); return 1
         except (r2.R2Error, OSError): return 0

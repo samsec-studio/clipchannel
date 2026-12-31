@@ -1,9 +1,9 @@
 name: Harvest the vault
-# Twice a day (user, 2026-12-31): new scene packs from public Telegram channels and clean Reddit posts for Doomroast go into the private vault, until every account
-# has 20 unused arcs (tools/stock.py), so that the daily batch never runs dry. It draws nothing, posts nothing and never writes to Telegram: it does not even get the bot's key.
+# Twice a day (user, 2026-12-31): new scene packs from public Telegram channels (1080p to 4K, stored at 1080p, up to ten for each account) and clean Reddit posts for
+# Doomroast go into the private vault: 60 unused arcs and more for each account, 200 GB in all at most (tools/stock.py, tools/r2.py), so that the daily batch never runs dry. It draws nothing, posts nothing and never writes to Telegram: it does not even get the bot's key.
 on:
   schedule:
-    - cron: "0 4 * * *"       # 05:00 WAT, an hour before the daily batch
+    - cron: "0 3 * * *"       # 04:00 WAT, two hours before the daily batch
     - cron: "0 16 * * *"      # 17:00 WAT
   workflow_dispatch:
 permissions:
@@ -21,7 +21,7 @@ jobs:
   telegram:
     name: Scene packs
     runs-on: ubuntu-latest
-    timeout-minutes: 170
+    timeout-minutes: 330
     concurrency:                    # never two machines in the same Telegram login
       group: fetch-vault
       cancel-in-progress: false
@@ -35,7 +35,7 @@ jobs:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_SESSION_STRING: ${{ secrets.TG_SESSION_STRING }}
-          HARVEST_MINUTES: ${{ github.event.schedule == '0 4 * * *' && '45' || '120' }}      # the early run makes room for the daily batch
+          HARVEST_MINUTES: ${{ github.event.schedule == '0 3 * * *' && '90' || '240' }}      # the early run makes room for the daily batch
         run: |
           mkdir -p temp logs work state
           python tools/stock.py --tidy --quiet > /dev/null 2>&1 || echo "::warning::used footage could not be cleared"

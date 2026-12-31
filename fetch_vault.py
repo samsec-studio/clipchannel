@@ -1,7 +1,7 @@
 """Fills the vault from this PC, where YouTube answers: finds the moments, downloads only the seconds needed, checks them and stores them for GitHub's daily render.
    python fetch_vault.py                         shows what each account still needs; downloads nothing
    python fetch_vault.py --yes                   fills every account for one day
-   python fetch_vault.py --yes --days 3          for three days (the vault stays under its free 10 GB)
+   python fetch_vault.py --yes --days 3          for three days (the vault stays under 200 GB)
    python fetch_vault.py --yes --only lumacue    one account: doomroast, lumacue or nearr
    python fetch_vault.py --yes --force           again on the same day
    python fetch_vault.py --yes --force --library       GitHub, every day: asks YouTube nothing; Telegram's scene packs and the shots in the vault only
@@ -178,7 +178,7 @@ def packs(channel, n, p):
     """Film scenes with their own sound out of the stretches that telethon_harvester.py stored (raw/<channel>/packs/), the strongest first."""
     import scenes
     used = memory(f"library_used_packs_{channel}"); L = sorted((at, k) for k, _, at in r2.listing(f"raw/{channel}/packs/") if re.fullmatch(rf"raw/{channel}/packs/[\w-]{{4,40}}\.json", k) and Path(k).stem not in used)
-    for k, info in weights.order(sorted([(k, r2.get_json(k) or {}) for _, k in L[:40]], key=lambda q: -(q[1].get("rate") or 0)), lambda q: q[1].get("from"), text=lambda q: q[1].get("title"))[:8]:
+    for k, info in weights.order(sorted([(k, r2.get_json(k) or {}) for _, k in L[:80]], key=lambda q: -(q[1].get("rate") or 0)), lambda q: q[1].get("from"), text=lambda q: q[1].get("title"))[:8]:
         vid = Path(k).stem; f = ROOT / f"temp/slices/pack_{vid}.mp4"; f.parent.mkdir(parents=True, exist_ok=True)
         r2.get(k[:-5] + ".mp4", f); info.get("facts") and quality_gate.note_source(f, info["facts"])
         try: q, why = scenes.plan_file(f, {**info, "id": vid}, p, channel)

@@ -12,7 +12,7 @@ Each account starts with **2 a day** (12:30 and 19:30). One week after its first
 Posting is **off** until you switch it on in Part 5. The daily batch already runs: it only sends clips to Telegram.
 
 ## Before you start
-- **Cost.** R2 is free up to 10 GB, 1 million writes and 10 million reads a month ([prices](https://developers.cloudflare.com/r2/pricing/)). Switching it on goes through a checkout page, which may ask for a card, and use above the free amount is billed. The program stops adding files at 9 GB. Delete nothing by hand: old footage goes after 14 days.
+- **Cost.** R2 is free up to 10 GB, 1 million writes and 10 million reads a month ([prices](https://developers.cloudflare.com/r2/pricing/)). Switching it on goes through a checkout page, which may ask for a card, and use above the free amount is billed. The program stops adding files at 200 GB (`ROOM` in `tools/r2.py`), about 3 dollars a month when it is full. Delete nothing by hand: unused packages and clips go after 14 days, unused footage after 90.
 - **Workers** are free for this ([limits](https://developers.cloudflare.com/workers/platform/limits/)).
 - **GitHub's terms** allow free machines only for work on the repository's own software. A daily video maker may break that, and GitHub can switch it off. If that happens, everything can be drawn on your PC.
 - **Rights.** The films, matches, streams and songs belong to other people. A post can be muted, blocked or struck, and several strikes can close an account.
