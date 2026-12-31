@@ -71,7 +71,9 @@ def zernio(channel, now):
             if not next_: break
             import urllib.parse; more = "&cursor=" + urllib.parse.quote(str(next_), safe="")
         return "ok", out
-    except tiktok.ZernioError as x: return "statistics are not in the Zernio plan" if x.status == 402 else refused(x), []
+    except tiktok.ZernioError as x:
+        said = re.match(r"Zernio said (\d+) (\w*)|Zernio did not answer \((\w+)\)", str(x)); print("dashboard: tiktok: " + " ".join(q for q in said.groups() if q) if said else "dashboard: tiktok: no reason given")      # the number and the short code only
+        return "statistics are not in the Zernio plan" if x.status == 402 else refused(x), []
 
 ASK = {"youtube": youtube, "instagram": instagram, "tiktok": zernio}
 def refused(x):
