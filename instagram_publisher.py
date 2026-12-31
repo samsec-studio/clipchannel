@@ -93,6 +93,7 @@ def post(video, caption, channel, wait=600, cover=None):
 def post_once(video, caption, channel, key, history, cover=None, comment=None):
     """Posts unless `key` is already in the history. history: youtube_scheduler (it keeps the file both use). Returns "posted" or "already"."""
     if any(p["file"] == key and p["channel"] == channel for p in history.history().get("instagram", [])): return "already"
+    import occasion; caption, comment = occasion.settle(caption), occasion.settle(comment)      # New Year lines only while they are true
     got = post(video, caption, channel, cover=cover)
     h = history.history(); h.setdefault("instagram", []).append({"file": key, "channel": channel, "id": got, "posted": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}); history.save(h)
     if comment:                                                            # the clip is public already, so a comment that fails changes nothing

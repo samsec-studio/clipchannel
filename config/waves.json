@@ -1,0 +1,18 @@
+{
+ "_help": "Short lines for a few days of the year (user, 2026-12-31), read by tools/occasion.py and by the Worker clip-drip. Only in the post description and the first comment, never on the picture. 'from' and 'to' are the first and the last day in Nigerian time (UTC+1), both included. Outside them no line is added, and one that waits in a queue is taken out before the clip is posted.",
+ "waves": [
+  {
+   "name": "New Year 2027", "from": "2027-01-01", "to": "2027-01-02",
+   "description": {
+    "channel_doomroast": ["Starting 2027 with 9 hours of screen time already 💀", "New year, same screen time 💀", "2027 just started and the screen time report is already embarrassing."],
+    "channel_lumacue": ["2027 energy: zero mercy, pure focus.", "This is how you walk into 2027.", "2027: say less, do more."],
+    "channel_nearr": ["Entering 2027 with the right person 🤍", "2027, but with you 🤍", "Start 2027 next to somebody who stays 🤍"]
+   },
+   "comment": {
+    "channel_doomroast": ["Be honest, how many hours of screen time is your 2027 on already? 💀", "My 2027 resolution was less scrolling. It lasted ten minutes 💀"],
+    "channel_lumacue": ["Is this your 2027 mindset, or too cold?", "One word for your 2027?"],
+    "channel_nearr": ["Who are you starting 2027 with? 🤍", "Who do you want next to you in 2027? 🤍"]
+   }
+  }
+ ]
+}

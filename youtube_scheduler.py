@@ -114,6 +114,7 @@ def upload(file, title, description="", tags=(), at=None, niche="mixed", comment
     if length(file) > MAX_SECONDS + .05: raise RuntimeError(f"the video is longer than {MAX_SECONDS} seconds, so it was not uploaded")
     when = next_slot(h) if at == "next" else None
     if at and not when: d = datetime.fromisoformat(at); d = d.astimezone(timezone.utc) if d.tzinfo else (lambda q: q - (uk(q) - q))(d.replace(tzinfo=timezone.utc)); when = d.strftime("%Y-%m-%dT%H:%M:%SZ")
+    import occasion; live = datetime.fromisoformat(when.replace("Z", "+00:00")) if when else None; description = occasion.settle(description, live); comment = occasion.settle(comment, live) if isinstance(comment, str) else comment      # New Year lines only while they are true
     clean = lambda s: s.replace("<", "").replace(">", ""); own = comment if isinstance(comment, str) else None; text = promo.comment(niche, len(h["videos"]), own) if own or comment and notify.setting("PROMO_CTA_ENABLED").lower() == "true" else None      # no app offer while training
     body = {"snippet": {"title": shorts_title(title), "description": clean(description)[:4900], "tags": list(tags)[:30], "categoryId": "17" if niche.startswith("football") else "24"}, "status": {"privacyStatus": "private" if when else privacy, "selfDeclaredMadeForKids": False, **({"publishAt": when} if when else {})}}
     body = localized(body, (extra or {}).get("channel"))
@@ -150,7 +151,7 @@ def shown(v): return "a video" if os.environ.get("GITHUB_ACTIONS") else v["youtu
 def comments(channel=None):
     """channel: only its videos. Post waiting comments on videos that are public now. Videos that are still private stay in the queue."""
     if notify.preview_only(): print("PREVIEW_ONLY is on: no comment is posted."); return 0
-    h = history(); wait = [v for v in h["videos"] if v.get("comment_state") == "waiting" and channel in (None, v.get("channel", "channel_nearr"))][-50:]; done = 0
+    import occasion; h = history(); wait = [v for v in h["videos"] if v.get("comment_state") == "waiting" and channel in (None, v.get("channel", "channel_nearr"))][-50:]; done = 0
     if not wait: print("No comments waiting."); return 0
     a = auth(); _, _, r = call(f"{API}/youtube/v3/videos?part=status,snippet&id=" + ",".join(v["youtube_id"] for v in wait), headers=a); live = {x["id"]: x for x in r.get("items", [])}; now = datetime.now(timezone.utc)
     for v in wait:
@@ -159,7 +160,7 @@ def comments(channel=None):
         if x["status"]["privacyStatus"] != "public":
             if v.get("publish_at") and datetime.fromisoformat(v["publish_at"].replace("Z", "+00:00")) < now - timedelta(hours=6): print(f"NOTE: {shown(v)} should be public by now but YouTube still keeps it private. Look at it in YouTube Studio: it may have been blocked, or your account's upload default is private.")
             continue
-        try: call(API + "/youtube/v3/commentThreads?part=snippet", json.dumps({"snippet": {"videoId": v["youtube_id"], "topLevelComment": {"snippet": {"textOriginal": v["comment"]}}}}).encode(), {**a, "Content-Type": "application/json"}, tries=1); v["comment_state"] = "posted"; done += 1; print(f"Comment posted on {shown(v)}. YouTube has no way for programs to pin it: pin it by hand in the app.")
+        try: call(API + "/youtube/v3/commentThreads?part=snippet", json.dumps({"snippet": {"videoId": v["youtube_id"], "topLevelComment": {"snippet": {"textOriginal": occasion.settle(v["comment"], now)}}}}).encode(), {**a, "Content-Type": "application/json"}, tries=1); v["comment_state"] = "posted"; done += 1; print(f"Comment posted on {shown(v)}. YouTube has no way for programs to pin it: pin it by hand in the app.")
         except RuntimeError as e: v["comment_tries"] = v.get("comment_tries", 0) + 1; print(f"Comment on {shown(v)} failed: {e}"); v["comment_state"] = "failed" if v["comment_tries"] >= 3 else "waiting"
     save(h); return done
 

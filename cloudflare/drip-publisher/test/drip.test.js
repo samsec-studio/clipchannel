@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker, { due, step, link, tiktokStep, tiktokBody, visitor } from "../src/index.js";
+import worker, { due, step, link, settle, tiktokStep, tiktokBody, visitor } from "../src/index.js";
 
 const C = "channel_doomroast", ID = "0123456789abcdef", ACC = { ig_id: "1", token: "SECRETTOKEN" };
 const at = (hhmm, day = "2027-01-10") => Date.parse(`${day}T${hhmm}:00Z`) - 3600e3;      // West Africa Time
@@ -163,4 +163,13 @@ test("the page: no data in it, a new nonce each time, nothing else opens", async
 test("the Worker stays quiet in Telegram, but a refused login rings", async () => {
   const e = ENV({ TELEGRAM_BOT_TOKEN: BOT, TELEGRAM_CHAT_ID: OWNER }); queued(e); let calls = instagram(good); await step(e, C, ACC, at("12:01")); await step(e, C, ACC, at("12:06")); assert.ok(!calls.some((c) => c.url.includes("api.telegram.org")));
   const f = ENV({ TELEGRAM_BOT_TOKEN: BOT, TELEGRAM_CHAT_ID: OWNER }); queued(f); calls = instagram((u) => u.includes("api.telegram.org") ? {} : { status: 400, body: { error: { code: 190, message: "token expired" } } }); await step(f, C, ACC, at("12:01")); assert.equal(calls.filter((c) => c.url.includes("api.telegram.org")).length, 1);
+});
+test("a New Year line leaves when its days are over", async () => {
+  const wave = "Starting 2027 with 9 hours of screen time already 💀", ask = "My 2027 resolution was less scrolling. It lasted ten minutes 💀", caption = `He fell.\n\n${wave}\n\nfootage: x`;
+  assert.equal(settle(caption, Date.parse("2027-01-02T22:59:00Z")), caption); assert.equal(settle(caption, Date.parse("2027-01-02T23:01:00Z")), "He fell.\n\nfootage: x"); assert.equal(settle(undefined, 0), "");
+  for (const [day, there] of [["2027-01-02", true], ["2027-01-05", false]]) {
+    let e = ENV(); queued(e); e.VAULT.f.set(`queue/${C}/20270110T000000_${ID}.json`, JSON.stringify({ id: ID, channel: C, caption, comment: `Fair?\n\n${ask}` })); let calls = instagram(good);
+    await step(e, C, ACC, at("12:01", day)); await step(e, C, ACC, at("12:06", day)); assert.equal(calls[0].form.caption.includes(wave), there); assert.equal(calls.at(-1).form.message, there ? `Fair?\n\n${ask}` : "Fair?");
+    e = ENV(); tik(e, ID, { caption }); calls = instagram(zern); await tiktokStep(e, C, Z, at("12:01", day)); assert.equal(JSON.stringify(calls[0].form).includes("2027 with"), there);
+  }
 });

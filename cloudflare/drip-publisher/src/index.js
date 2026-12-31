@@ -8,6 +8,7 @@
 import { PAGE } from "./studio.js";
 import { graph, memory, zernio } from "./lib.js";
 import { engage } from "./engage.js";
+import WAVES from "../../../config/waves.json" with { type: "json" };
 const CHANNELS = ["channel_doomroast", "channel_lumacue", "channel_nearr"];
 const LATE = 60;          // minutes a slot stays open when the publisher was late
 const GIVE_UP = 40;       // minutes Instagram may take to process one video
@@ -114,6 +115,13 @@ async function finish(env, key, others, channel, id) {
   if (!waiting) await env.VAULT.delete([`clips/${id}.mp4`, `clips/${id}.json`]);
 }
 
+/** The text as it may be posted at that moment: a New Year line leaves when its days are over. The same as settle in tools/occasion.py. */
+export function settle(text, now) {
+  const day = new Date(now + 3600e3).toISOString().slice(0, 10), parts = String(text || "").split("\n\n");
+  const old = new Set(WAVES.waves.filter((w) => day < w.from || day > w.to).flatMap((w) => [w.description, w.comment].flatMap((p) => Object.values(p).flat())));
+  return parts.filter((p) => !old.has(p.trim())).join("\n\n");
+}
+
 /** The same request as post_body in tiktok_publisher.py. A clip only comes here after the owner saw it and tapped Approve: that is the preview and the consent TikTok asks for. */
 export function tiktokBody(id, item, url) {
   const text = String(item.caption || "").slice(0, 2200);
@@ -136,9 +144,10 @@ export async function tiktokStep(env, channel, account, now) {
   const send = async () => {
     const p = state.pending, got = await env.VAULT.get(p.key), again = p.tries > 0;
     if (!got) return drop("The clip left the queue while it was being sent: look at the account first.");
+    const item = await got.json(); item.caption = settle(item.caption, p.since);      // since and not now: a repeat has to be the very same request
     p.tries = (p.tries || 0) + 1; if (!(await save())) return "busy";
     try {
-      const post = await zernio("posts", account.key, tiktokBody(account.id, await got.json(), await link(env, p.id, p.since, TIKTOK_LINK)), `clip-${p.id}-${p.since}`);
+      const post = await zernio("posts", account.key, tiktokBody(account.id, item, await link(env, p.id, p.since, TIKTOK_LINK)), `clip-${p.id}-${p.since}`);
       if (!post.id) return drop("Zernio took the clip but gave no number for it: look at the account first.");
       p.post = String(post.id);
     } catch (x) {
@@ -228,8 +237,8 @@ export async function step(env, channel, account, now) {
   if (done || !video || item.channel !== channel) { await env.VAULT.delete(next.key); console.log(`${channel}: ${item.id} left out`); return "left out"; }
   state.day = slot.day; state.used = [...slot.used, slot.slot];
   if (!(await save())) return "busy";                                    // the slot is taken before Instagram is asked, so it can never be used twice
-  state.pending = { id: item.id, key: next.key, slot: slot.slot, since: now, stage: "processing", ...(slot.launch ? { launch: slot.launch } : {}), features: item.features || {}, ...(item.comment ? { comment: String(item.comment).slice(0, 300) } : {}) };
-  try { state.pending.box = (await graph(`${account.ig_id}/media`, account.token, { media_type: "REELS", video_url: await link(env, item.id, now), caption: item.caption, thumb_offset: String(item.thumb_offset || 0), share_to_feed: "true" })).id; }
+  state.pending = { id: item.id, key: next.key, slot: slot.slot, since: now, stage: "processing", ...(slot.launch ? { launch: slot.launch } : {}), features: item.features || {}, ...(item.comment ? { comment: settle(item.comment, now).slice(0, 300) } : {}) };
+  try { state.pending.box = (await graph(`${account.ig_id}/media`, account.token, { media_type: "REELS", video_url: await link(env, item.id, now), caption: settle(item.caption, now), thumb_offset: String(item.thumb_offset || 0), share_to_feed: "true" })).id; }
   catch (x) {
     if (x.login) await tell(env, `${channel}: ${x.message}. The Instagram login has to be renewed.`, true);
     if (!x.unsure) return drop(x.message);

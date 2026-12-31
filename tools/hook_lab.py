@@ -133,8 +133,10 @@ def add(video, meta):
     try: words = write(video, meta)
     except Exception as x: print(f"captions: the plain ones are used ({type(x).__name__})"); words = plain(meta)
     new = {**meta, **{k: v for k, v in words.items() if k != "by"}}; new["series"] = meta.get("series") or series_of(video, meta); new["cta"] = cta(new)
+    import occasion; new["wave"], more = occasion.lines(new.get("channel"), meta.get("id") or meta.get("title"))      # New Year and the like: a line of its own, so that it can be taken out again
+    if more and new.get("comment"): new["comment"] += f"\n\n{more}"
     if new.get("debate") and "description" in meta:                          # YouTube's description and the Instagram caption of a held clip: right under the title
-        title, rest = (meta.get("title") or "").strip(), (meta.get("description") or "").strip(); head = title if title and rest.startswith(title) else ""; new["description"] = "\n\n".join(x for x in (head, new["debate"], new["cta"], rest[len(head):].strip()) if x)
+        title, rest = (meta.get("title") or "").strip(), (meta.get("description") or "").strip(); head = title if title and rest.startswith(title) else ""; new["description"] = "\n\n".join(x for x in (head, new["debate"], new["wave"], new["cta"], rest[len(head):].strip()) if x)
     return new
 
 def caption(meta):
@@ -147,7 +149,7 @@ def card(meta):
     """The words to copy, as one Telegram message."""
     import series
     meta = {**meta, "next": f"{n} (the number is given when it is posted)" if (n := series.coming(meta.get("channel"), meta.get("series"))) else ""}
-    return "\n\n".join(f"{name}\n{meta[k]}" for name, k in (("📺 Series", "next"), ("▶️ YouTube title", "youtube_title"), ("📸 Instagram", "instagram"), ("🎵 TikTok", "tiktok"), ("💬 First comment", "comment"), ("🔥 Line to argue about (stands in the caption)", "debate"), ("📤 Share line (stands in the caption)", "cta")) if meta.get(k))
+    return "\n\n".join(f"{name}\n{meta[k]}" for name, k in (("📺 Series", "next"), ("▶️ YouTube title", "youtube_title"), ("📸 Instagram", "instagram"), ("🎵 TikTok", "tiktok"), ("💬 First comment", "comment"), ("🔥 Line to argue about (stands in the caption)", "debate"), ("🎆 Line of the day (stands in the caption, only on these days)", "wave"), ("📤 Share line (stands in the caption)", "cta")) if meta.get(k))
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")

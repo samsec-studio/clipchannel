@@ -169,7 +169,7 @@ def deliver(video, meta, about=None):
     import weights
     meta = hook_lab.add(video, meta); about = dict(about or {}); words = meta
     if not about.get("hook") and meta.get("instagram"): about.update(hook=meta["instagram"].split("\n")[0][:120], hook_pattern=weights.hook(meta["instagram"]))      # a wide edit has no words on it: its line stands under the video
-    rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *(meta[k] for k in ("debate", "cta") if meta.get(k)), *rest]), video)}   # the song's credit goes with it
+    rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *(meta[k] for k in ("debate", "wave", "cta") if meta.get(k)), *rest]), video)}   # the song's credit goes with it
     with tempfile.TemporaryDirectory() as d:
         cover = cover_maker.lock(video); vid = meta["id"]; r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d))
     r2.put_json(f"clips/{vid}.json", {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series", "search") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
