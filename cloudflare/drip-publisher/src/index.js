@@ -1,11 +1,17 @@
-// Posts approved clips to Instagram, one per slot and account, through Meta's official API.
-// It only takes clips from queue/, and a clip only gets there after a tap in Telegram (tools/approvals.py).
-// A clip is never tried twice once Instagram may have published it. Logs hold ids and reasons only, never a login or a caption.
+// Posts approved clips, one per slot and account: to Instagram through Meta's official API, to TikTok through Zernio (user, 2026-12-31).
+// The two are separate lanes with their own queue (queue/, tiktok/) and memory, so one that fails never stops the other. The video is deleted when the last of them is done with it.
+// It only takes clips from queue/ and tiktok/, and a clip only gets there after a tap in Telegram (tools/approvals.py).
+// A clip is never tried twice once Instagram or TikTok may have published it. Logs hold ids and reasons only, never a login or a caption.
 const API = "https://graph.facebook.com/v27.0";
 const CHANNELS = ["channel_doomroast", "channel_lumacue", "channel_nearr"];
 const LATE = 60;          // minutes a slot stays open when the publisher was late
 const GIVE_UP = 40;       // minutes Instagram may take to process one video
 const LINK_LIFE = 3600;   // seconds a video link works
+const ZERNIO = "https://api.zernio.com/v2";
+const TIKTOK = { channel_doomroast: ["ZERNIO_API_KEY", "ZERNIO_TIKTOK_ID_DOOMROAST"], channel_lumacue: ["ZERNIO_API_KEY", "ZERNIO_TIKTOK_ID_LUMACUE"], channel_nearr: ["ZERNIO_API_KEY_NEARR", "ZERNIO_TIKTOK_ID_NEARR"] };
+const TIKTOK_LINK = 6 * 3600;   // Zernio collects the video itself and may take its time
+const TIKTOK_SEND = 40;         // minutes the same request is repeated when Zernio does not answer
+const TIKTOK_WAIT = 120;        // minutes TikTok may take to publish
 
 const minutes = (hhmm) => { const [h, m] = hhmm.trim().split(":").map(Number); return h * 60 + m; };
 
@@ -27,9 +33,9 @@ async function mac(key, text) {
 
 function same(a, b) { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i % (b.length || 1)); return d === 0; }
 
-/** A link to one clip that stops working after an hour. */
-export async function link(env, id, now) {
-  const e = Math.floor(now / 1000) + LINK_LIFE;
+/** A link to one clip that stops working after an hour (life: seconds). */
+export async function link(env, id, now, life = LINK_LIFE) {
+  const e = Math.floor(now / 1000) + life;
   return `${env.PUBLIC_URL.replace(/\/+$/, "")}/v/${id}.mp4?e=${e}&s=${await mac(env.LINK_KEY, `${id}|${e}`)}`;
 }
 
@@ -49,16 +55,101 @@ async function tell(env, text) {
   catch { console.log("Telegram did not answer"); }
 }
 
-/** One account, one step. Returns what happened, in a word or two. */
-export async function step(env, channel, account, now) {
-  const file = `state/drip_${channel}.json`, old = await env.VAULT.get(file);
-  const state = old ? await old.json() : {}; let tag = old?.etag;
-  // Saved only when nobody else changed it since, so two runs can never post the same clip.
-  const save = async () => {
+/** The memory of one lane. Saved only when nobody else changed it since, so two runs can never post the same clip. */
+async function memory(env, file) {
+  const old = await env.VAULT.get(file), state = old ? await old.json() : {}; let tag = old?.etag;
+  return { state, save: async () => {
     const put = await env.VAULT.put(file, JSON.stringify(state), { onlyIf: tag ? { etagMatches: tag } : new Headers({ "If-None-Match": "*" }) });
     if (put) tag = put.etag;
     return Boolean(put);
+  } };
+}
+
+/** Takes the finished clip out of its queue, and the video out of the vault unless the other lane still needs it. */
+async function finish(env, key, other, channel, id) {
+  await env.VAULT.delete(key);
+  const waiting = (await env.VAULT.list({ prefix: `${other}/${channel}/`, limit: 1000 })).objects.some((o) => o.key.endsWith(`_${id}.json`));
+  if (!waiting) await env.VAULT.delete([`clips/${id}.mp4`, `clips/${id}.json`]);
+}
+
+/** One request to Zernio. An error says whether the post may exist all the same (unsure) or the account is the trouble (later). */
+async function zernio(path, key, body, once) {
+  let r, got = {};
+  try { r = await fetch(`${ZERNIO}/${path}`, { method: body ? "POST" : "GET", headers: { Authorization: `Bearer ${key}`, Accept: "application/json", ...(body ? { "Content-Type": "application/json", "Idempotency-Key": once } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
+  catch { throw Object.assign(new Error("Zernio did not answer"), { unsure: true }); }
+  try { got = await r.json(); } catch { if (r.ok) throw Object.assign(new Error("Zernio's answer could not be read"), { unsure: true }); }
+  if (!r.ok) {
+    const code = String(got?.error?.code || "");
+    throw Object.assign(new Error(`Zernio said ${r.status} ${code}: ${String(got?.error?.message || "no reason given").replaceAll(key, "***").slice(0, 200)}`),
+      { unsure: r.status >= 500 || r.status === 429 || code === "idempotency_conflict", twice: ["duplicate_content", "idempotency_key_reused"].includes(code), later: [401, 402, 403].includes(r.status) || ["account_restricted", "account_reconnect_required", "account_parked"].includes(code) });
+  }
+  return got;
+}
+
+/** The same request as post_body in tiktok_publisher.py. A clip only comes here after the owner saw it and tapped Approve: that is the preview and the consent TikTok asks for. */
+export function tiktokBody(id, item, url) {
+  const text = String(item.caption || "").slice(0, 2200);
+  return { content: text, mediaItems: [{ type: "video", url }], publishNow: true, platforms: [{ platform: "tiktok", accountId: id, platformOptions: {
+    privacyLevel: "PUBLIC_TO_EVERYONE", allowComment: true, allowDuet: true, allowStitch: true, videoCoverTimestampMs: Number(item.thumb_offset) || 1000, contentPreviewConfirmed: true, expressConsentGiven: true,
+    ...(/#ad\b/i.test(text) ? { commercialContentType: "brand_organic" } : {}) } }] };
+}
+
+/** TikTok: one account, one step. account: { key, id }. */
+export async function tiktokStep(env, channel, account, now) {
+  const { state, save } = await memory(env, `state/tiktok_${channel}.json`);
+  const drop = async (why) => {
+    const p = state.pending; state.pending = null;
+    if (!(await save())) return "busy";
+    await env.VAULT.put(`failed/tiktok/${channel}/${p.id}.json`, JSON.stringify({ ...p, why, at: new Date(now).toISOString() })); await env.VAULT.delete(p.key);
+    console.log(`${channel}: ${p.id} failed on TikTok: ${why}`); await tell(env, `${channel}: a clip was not posted on TikTok.\n${why}\nIt will not be tried again by itself.`);
+    return "failed";
   };
+  // Repeated with the same key and the very same body until Zernio answers: Zernio then gives back the first post and makes no second one.
+  const send = async () => {
+    const p = state.pending, got = await env.VAULT.get(p.key), again = p.tries > 0;
+    if (!got) return drop("The clip left the queue while it was being sent: look at the account first.");
+    p.tries = (p.tries || 0) + 1; if (!(await save())) return "busy";
+    try {
+      const post = await zernio("posts", account.key, tiktokBody(account.id, await got.json(), await link(env, p.id, p.since, TIKTOK_LINK)), `clip-${p.id}-${p.since}`);
+      if (!post.id) return drop("Zernio took the clip but gave no number for it: look at the account first.");
+      p.post = String(post.id);
+    } catch (x) {
+      if (x.unsure) return now - p.since > TIKTOK_SEND * 60e3 ? drop(`${x.message}. It may be on TikTok already: look at the account first.`) : "sending";
+      if (x.twice || again) return drop(`${x.message}. It may be on TikTok already: look at the account first.`);
+      if (!x.later) return drop(x.message);
+      state.pending = null; await save(); console.log(`${channel}: ${x.message}`); await tell(env, `${channel}: ${x.message}. The clip stays in the queue for the next TikTok slot.`); return "later";      // refused before anything was made, so waiting is safe
+    }
+    return (await save()) ? "sent" : "busy";
+  };
+
+  if (state.pending) {
+    const p = state.pending;
+    if (!p.post) return send();
+    let post; try { post = await zernio(`posts/${encodeURIComponent(p.post)}`, account.key); } catch (x) { if (!x.unsure && !x.later) return drop(`${x.message}. It may be on TikTok already: look at the account first.`); }
+    const leg = post?.platforms?.find((q) => q.platform === "tiktok");
+    if (leg?.status === "failed" || leg?.status === "cancelled") return drop(`TikTok did not take it: ${String(leg.error?.message || leg.error || leg.status).slice(0, 200)}`);
+    if (leg?.status !== "published") return now - p.since > TIKTOK_WAIT * 60e3 ? drop("TikTok took too long. Zernio may still publish it: look there and at the account first.") : "processing";
+    const at = new Date(now).toISOString();
+    await env.VAULT.put(`published/tiktok/${channel}/${p.id}.json`, JSON.stringify({ id: p.id, post: p.post, video: leg.platformPostId || null, url: leg.platformPostUrl || null, slot: p.slot, features: p.features, posted: at }));
+    state.pending = null; state.first ||= at; await save(); await finish(env, p.key, "queue", channel, p.id);
+    console.log(`${channel}: ${p.id} posted on TikTok`); await tell(env, `${channel}: a clip is live on TikTok (${p.slot} slot).${leg.publicPostUnconfirmed ? "\nTikTok did not confirm that it is public: look at the account." : ""}`);
+    return "posted";
+  }
+
+  const slot = due(now, env, state);
+  if (!slot) return "no slot now";
+  const next = (await env.VAULT.list({ prefix: `tiktok/${channel}/`, limit: 1 })).objects[0];
+  if (!next) return "queue empty";
+  const got = await env.VAULT.get(next.key); if (!got) return "busy";
+  const item = await got.json();
+  if (await env.VAULT.head(`published/tiktok/${channel}/${item.id}.json`) || !(await env.VAULT.head(`clips/${item.id}.mp4`)) || item.channel !== channel) { await env.VAULT.delete(next.key); console.log(`${channel}: ${item.id} left out on TikTok`); return "left out"; }
+  state.day = slot.day; state.used = [...slot.used, slot.slot]; state.pending = { id: item.id, key: next.key, slot: slot.slot, since: now, tries: 0, features: item.features || {} };
+  return (await save()) ? send() : "busy";                                // slot and clip are written down before Zernio is asked
+}
+
+/** Instagram: one account, one step. Returns what happened, in a word or two. */
+export async function step(env, channel, account, now) {
+  const { state, save } = await memory(env, `state/drip_${channel}.json`);
   const drop = async (why) => {
     const p = state.pending; state.pending = null;
     if (!(await save())) return "busy";
@@ -82,7 +173,7 @@ export async function step(env, channel, account, now) {
     const at = new Date(now).toISOString();
     await env.VAULT.put(`posted/${channel}/${p.id}.json`, JSON.stringify({ id: p.id, media, slot: p.slot, features: p.features, posted: at }));
     state.pending = null; state.first ||= at; await save();
-    await env.VAULT.delete([p.key, `clips/${p.id}.mp4`, `clips/${p.id}.json`]);
+    await finish(env, p.key, "tiktok", channel, p.id);
     let note = "";                                                        // the clip is public and written down, so a comment that fails changes nothing and is not tried again
     if (p.comment && media) { try { await graph(`${media}/comments`, account.token, { message: p.comment }); } catch { note = `\nThe first comment did not work (is instagram_manage_comments allowed?). To paste by hand: ${p.comment}`; } }
     console.log(`${channel}: ${p.id} posted`); await tell(env, `${channel}: a clip is live on Instagram (${p.slot} slot).${note}`);
@@ -111,14 +202,17 @@ export default {
   async scheduled(event, env) {
     if (env.PREVIEW_ONLY !== "false") { console.log("preview only: nothing is posted"); return; }      // the big lock (user, 2026-12-31), beside PUBLISH
     if (env.PUBLISH !== "on") { console.log("the publisher is off"); return; }
-    if (!env.PUBLIC_URL || !env.LINK_KEY || !env.IG_ACCOUNTS_JSON) { console.log("not set up: PUBLIC_URL, LINK_KEY or IG_ACCOUNTS_JSON is missing"); return; }
-    let accounts; try { accounts = JSON.parse(env.IG_ACCOUNTS_JSON); } catch { console.log("IG_ACCOUNTS_JSON is not in the right format"); return; }
-    await Promise.all(CHANNELS.filter((c) => accounts[c]?.token && accounts[c]?.ig_id).map(async (c) => {
-      try { console.log(`${c}: ${await step(env, c, accounts[c], event.scheduledTime ?? Date.now())}`); } catch (x) { console.log(`${c}: stopped (${x.name})`); }
+    if (!env.PUBLIC_URL || !env.LINK_KEY) { console.log("not set up: PUBLIC_URL or LINK_KEY is missing"); return; }
+    let accounts = {}; try { accounts = JSON.parse(env.IG_ACCOUNTS_JSON || "{}"); } catch { console.log("IG_ACCOUNTS_JSON is not in the right format"); }
+    const now = event.scheduledTime ?? Date.now();
+    await Promise.all(CHANNELS.map(async (c) => {                          // Instagram first, then TikTok: one after the other, so that the last one sees that the video is free
+      const key = env[TIKTOK[c][0]], id = env[TIKTOK[c][1]];
+      if (accounts[c]?.token && accounts[c]?.ig_id) try { console.log(`${c}: Instagram: ${await step(env, c, accounts[c], now)}`); } catch (x) { console.log(`${c}: Instagram stopped (${x.name})`); }
+      if (key && id) try { console.log(`${c}: TikTok: ${await tiktokStep(env, c, { key, id }, now)}`); } catch (x) { console.log(`${c}: TikTok stopped (${x.name})`); }
     }));
   },
 
-  // Only Instagram uses this: one clip, for one hour, with a signed link.
+  // Only Instagram and Zernio use this: one clip, for a few hours at most, with a signed link.
   async fetch(request, env) {
     const url = new URL(request.url), m = url.pathname.match(/^\/v\/([0-9a-f]{16})\.mp4$/), e = Number(url.searchParams.get("e")), no = () => new Response("Not found", { status: 404 });
     if (!m || !env.LINK_KEY || !["GET", "HEAD"].includes(request.method) || !(e > Date.now() / 1000) || !same(await mac(env.LINK_KEY, `${m[1]}|${e}`), url.searchParams.get("s") || "")) return no();

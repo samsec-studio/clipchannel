@@ -1,6 +1,6 @@
 """Approve from your phone. A clip from the vault goes into the publisher's queue in R2; Cloudflare posts it in the next free slot. Then the older way: A held clip waits, encrypted, in the repository's cloud-drop release; notify.hold() puts it there.
 This reads the taps on its Telegram button (telegram_approvals.yml, every 15 minutes), schedules the tapped clip on YouTube and removes it.
-It also posts on Instagram when that login is set up; TikTok is posted by hand. Nothing is uploaded unless the repository variable UPLOAD is true.
+It also posts on Instagram when that login is set up, and on TikTok through Zernio (tiktok_publisher.py). Nothing is uploaded unless the repository variable UPLOAD is true.
 "/learn doomroast" (or lumacue, nearr) and then a forwarded 10/10 video or a link: tools/reference_learner.py learns its pace, length and framing.
 While PREVIEW_ONLY is on (it is, until the repository variable says "false"; user, 2026-12-31) a tap on Approve only notes that the clip was good: nothing is uploaded, scheduled or queued.
 Reject writes the source, the search and the reason into the list of tools/patterns.py, which the harvesters read; the reason buttons under a rejected clip make it exact.
@@ -45,7 +45,7 @@ def approve(vid, message):
                 tag = series.tag(vid, "channel_nearr", meta.get("series"))
                 if not done: yts.upload(video, series.title(meta.get("youtube_title") or meta["title"], tag), series.under(meta["description"], tag), ["couples", "shorts"], at="next", niche="couples_meme", comment=meta.get("comment"), extra={"file": vid, "channel": "channel_nearr"}, features=meta.get("features")); done = True
                 if drips:                                                   # the vault is set up: Instagram gets it in the next free slot, not all at once
-                    r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d)); queue(vid, "channel_nearr", hook_lab.caption(meta), None, {**(meta.get("features") or {}), "kind": "couples"}, meta.get("comment"), meta.get("series"))
+                    r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d)); queue(vid, "channel_nearr", hook_lab.caption(meta), None, {**(meta.get("features") or {}), "kind": "couples"}, meta.get("comment"), meta.get("series"), meta.get("tiktok"))
                 elif ig: insta.post_once(video, series.under(hook_lab.caption(meta), tag), "channel_nearr", vid, yts, comment=meta.get("comment"))
             except (subprocess.CalledProcessError, RuntimeError, OSError, KeyError, AttributeError, ValueError, tarfile.TarError) as x:
                 why = f": {str(x)[:200]}" if isinstance(x, RuntimeError) else " (it may have expired)"
@@ -54,13 +54,19 @@ def approve(vid, message):
     api("editMessageCaption", chat_id=chat, message_id=message["message_id"], caption=(f"✅ Approved & Queued for Publishing\n{where}\n\n" + message.get("caption", ""))[:1024])
     remove(f"pending_{vid}.enc"); return "queued"
 
-def queue(vid, channel, caption, cover, features=None, comment=None, part=None):
-    """Puts a finished clip (clips/<id>.mp4 in the vault) at the end of its account's queue. Never twice."""
+def queue_tiktok(vid, channel, caption, cover, features, stamp):
+    """The same clip in TikTok's own queue (tiktok/), when that account is set up at Zernio. Never twice."""
+    if not tiktok.ready(channel) or r2.exists(f"published/tiktok/{channel}/{vid}.json") or any(k.endswith(f"_{vid}.json") for k, _, _ in r2.listing(f"tiktok/{channel}/")): return
+    r2.put_json(f"tiktok/{channel}/{stamp:%Y%m%dT%H%M%S}_{vid}.json", {"id": vid, "channel": channel, "caption": caption[:tiktok.MOST_LETTERS], "thumb_offset": int(cover or 0), "features": features or {}, "approved": f"{stamp:%Y-%m-%dT%H:%M:%SZ}"})
+
+def queue(vid, channel, caption, cover, features=None, comment=None, part=None, tik=None):
+    """Puts a finished clip (clips/<id>.mp4 in the vault) at the end of its account's queue, for Instagram and for TikTok. Never twice. tik: the first line written for TikTok."""
     if notify.preview_only(): return "in preview: nothing is queued"
     if r2.exists(f"posted/{channel}/{vid}.json"): return "already posted"
     if any(k.endswith(f"_{vid}.json") for k, _, _ in r2.listing(f"queue/{channel}/")): return "already in the queue"
-    caption = series.under(caption, series.tag(vid, channel, part))             # here and not earlier: only a clip that really goes out gets a number
-    now = datetime.now(timezone.utc); r2.put_json(f"queue/{channel}/{now:%Y%m%dT%H%M%S}_{vid}.json", {"id": vid, "channel": channel, "caption": caption[:2200], "thumb_offset": int(cover or 0), "features": features or {}, **({"comment": comment[:300]} if comment else {}), "approved": f"{now:%Y-%m-%dT%H:%M:%SZ}"}); return "queued"
+    tag = series.tag(vid, channel, part); now = datetime.now(timezone.utc)      # here and not earlier: only a clip that really goes out gets a number
+    queue_tiktok(vid, channel, series.under(tiktok.words(tik, caption), tag), cover, features, now)      # before Instagram's: when the vault fails between the two, the next tap adds what is missing
+    caption = series.under(caption, tag); r2.put_json(f"queue/{channel}/{now:%Y%m%dT%H%M%S}_{vid}.json", {"id": vid, "channel": channel, "caption": caption[:2200], "thumb_offset": int(cover or 0), "features": features or {}, **({"comment": comment[:300]} if comment else {}), "approved": f"{now:%Y-%m-%dT%H:%M:%SZ}"}); return "queued"
 
 def drip(vid, message):
     """A tap under a clip from the vault."""
@@ -69,9 +75,9 @@ def drip(vid, message):
         clip = r2.get_json(f"clips/{vid}.json")
         if not clip: say("This clip is not in the vault any more (clips are kept 14 days)."); return "gone"
         if clip["channel"] not in insta.channels(): say("This clip belongs to no app channel, so it is never posted."); return "not allowed"
-        got = queue(vid, clip["channel"], clip["caption"], clip["thumb_offset"], clip.get("features"), clip.get("comment"), clip.get("series"))
+        got = queue(vid, clip["channel"], clip["caption"], clip["thumb_offset"], clip.get("features"), clip.get("comment"), clip.get("series"), clip.get("tiktok"))
     except (r2.R2Error, KeyError, ValueError) as x: say("The vault did not answer. Tap again in a few minutes."); return f"failed ({type(x).__name__})"
-    if got == "queued": api("editMessageCaption", chat_id=chat, message_id=message["message_id"], caption=("✅ In the Instagram queue: it goes out in the next free slot while the publisher is on.\n\n" + message.get("caption", "").replace("FOR REVIEW, not posted", "approved"))[:1024])
+    if got == "queued": api("editMessageCaption", chat_id=chat, message_id=message["message_id"], caption=(f"✅ In the queue for Instagram{' and TikTok' if tiktok.ready(clip['channel']) else ''}: it goes out in the next free slot while the publisher is on.\n\n" + message.get("caption", "").replace("FOR REVIEW, not posted", "approved"))[:1024])
     else: say(f"This one is {got}.")
     return got
 
@@ -111,10 +117,10 @@ def schedule_one(vid, when, index):
             finally: yts.TOKEN = before
         if (r2.ready() or insta.account(channel)) and not any(p.get("file") == vid for p in yts.history().get("instagram", [])):
             try:
-                if r2.ready(): r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d)); queue(vid, channel, caption, None, {**(meta.get("features") or {}), "kind": niche}, meta.get("comment"), meta.get("series")); done.append("Instagram in the queue")      # one per slot, never all at once
+                if r2.ready(): r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d)); queue(vid, channel, caption, None, {**(meta.get("features") or {}), "kind": niche}, meta.get("comment"), meta.get("series"), meta.get("tiktok")); done.append("Instagram and TikTok in the queue" if tiktok.ready(channel) else "Instagram in the queue")      # one per slot, never all at once
                 else: insta.post_once(video, series.under(caption, tag), channel, vid, yts, comment=meta.get("comment")); done.append("Instagram")
             except (subprocess.CalledProcessError, RuntimeError, OSError, KeyError, ValueError) as x: bad.append(f"Instagram failed ({type(x).__name__})")
-        if tiktok.key_for(channel) and vid not in yts.history().get("tiktok", []):
+        if tiktok.fallback() and tiktok.key_for(channel) and vid not in yts.history().get("tiktok", []):
             st = tiktok.schedule(video, f"{(meta.get('tiktok') or meta.get('title', caption))[:110]} {meta.get('music_tag', '')}".strip()[:150], channel, when)
             if st == "scheduled": h = yts.history(); h.setdefault("tiktok", []).append(vid); yts.save(h); done.append("TikTok")
             else: bad.append(f"TikTok {st}")
@@ -134,9 +140,9 @@ def approve_all(message):
     lines = []
     for i, vid in enumerate(vids):
         lines.append(schedule_one(vid, batch.slot_for(i), i))
-    for vid in vault:                                      # already in the vault with a cover: only the Instagram queue
+    for vid in vault:                                      # already in the vault with a cover: only the queue of Instagram and TikTok
         try:
-            clip = r2.get_json(f"clips/{vid}.json"); got = queue(vid, clip["channel"], clip["caption"], clip["thumb_offset"], clip.get("features"), clip.get("comment"), clip.get("series")) if clip and clip["channel"] in SHORT else "not in the vault any more"
+            clip = r2.get_json(f"clips/{vid}.json"); got = queue(vid, clip["channel"], clip["caption"], clip["thumb_offset"], clip.get("features"), clip.get("comment"), clip.get("series"), clip.get("tiktok")) if clip and clip["channel"] in SHORT else "not in the vault any more"
             lines.append(f"{clip['channel'] if clip else 'vault clip'}: Instagram, {got}")
         except (r2.R2Error, KeyError, ValueError) as x: lines.append(f"vault clip: failed ({type(x).__name__}), it stays in the batch")
     say("✅ Batch scheduled:\n" + "\n".join(f"  • {l}" for l in lines) + "\n(Post anything missing here by hand.)")

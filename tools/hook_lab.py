@@ -104,7 +104,7 @@ def card(meta):
     """The words to copy, as one Telegram message."""
     import series
     meta = {**meta, "next": f"{n} (the number is given when it is posted)" if (n := series.coming(meta.get("channel"), meta.get("series"))) else ""}
-    return "\n\n".join(f"{name}\n{meta[k]}" for name, k in (("📺 Series", "next"), ("▶️ YouTube title", "youtube_title"), ("📸 Instagram", "instagram"), ("🎵 TikTok (to paste by hand)", "tiktok"), ("💬 First comment", "comment"), ("🔥 Line to argue about (stands in the caption)", "debate")) if meta.get(k))
+    return "\n\n".join(f"{name}\n{meta[k]}" for name, k in (("📺 Series", "next"), ("▶️ YouTube title", "youtube_title"), ("📸 Instagram", "instagram"), ("🎵 TikTok", "tiktok"), ("💬 First comment", "comment"), ("🔥 Line to argue about (stands in the caption)", "debate")) if meta.get(k))
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")

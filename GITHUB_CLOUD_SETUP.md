@@ -102,7 +102,7 @@ The **Trend Sniper** runs hourly but does nothing until you add the repository v
 GitHub's terms do not allow using Actions for work that is not about the repository's software, and a video farm can get an account suspended. YouTube and Reddit also often refuse GitHub's computers.
 
 ## Approve from your phone (couples clips)
-Each couples clip made in the cloud arrives in Telegram with an **Approve** button. Ask the creator first, then tap it. Within about 15 minutes (GitHub is often later) the clip is scheduled on the @nearr.couples YouTube channel and, if Part 4 is done, posted on its Instagram. TikTok is posted by hand.
+Each couples clip made in the cloud arrives in Telegram with an **Approve** button. Ask the creator first, then tap it. Within about 15 minutes (GitHub is often later) the clip is scheduled on the @nearr.couples YouTube channel and, if Part 4 is done, posted on its Instagram and TikTok.
 
 Needed: the secrets `ARTIFACT_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `YT_CLIENT_SECRETS`, `YT_TOKEN_NEARR`, and the repository **variable** `UPLOAD` = `true`. Without `UPLOAD`, a tap only tells you it is switched off.
 
@@ -121,4 +121,4 @@ A Reel is public the moment it is posted. Each tournament run posts its best cli
 1. Run **Daily Shorts** by hand with **Upload** ticked, videos per channel **1**. YouTube gets it as scheduled (see YouTube Studio); the Instagram Reel is public at once.
 2. For Instagram every day, follow `CLOUDFLARE_SETUP.md`: 2 posts a day an account in the first week, then 5, each after your tap. The variable `UPLOAD` = `true` lets a tapped couples clip go to YouTube too.
 
-On your tap: everything on Instagram (for Reddit clips ask the creator first). By hand: everything on TikTok, whose rules do not accept a tool for posting to your own accounts ([guidelines](https://developers.tiktok.com/docs/en/content-sharing-guidelines)) and keep unaudited apps' posts private.
+On your tap: everything on Instagram and on TikTok (for Reddit clips ask the creator first). TikTok goes through Zernio: CLOUDFLARE_SETUP.md, "Good to know".

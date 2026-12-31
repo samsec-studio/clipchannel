@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import worker, { due, step, link } from "../src/index.js";
+import worker, { due, step, link, tiktokStep, tiktokBody } from "../src/index.js";
 
 const C = "channel_doomroast", ID = "0123456789abcdef", ACC = { ig_id: "1", token: "SECRETTOKEN" };
 const at = (hhmm, day = "2027-01-10") => Date.parse(`${day}T${hhmm}:00Z`) - 3600e3;      // West Africa Time
@@ -74,3 +74,48 @@ test("the question goes under the clip once; when that fails the clip stays post
   e = ENV(); queued(e); ask(e); calls = instagram((url) => url.endsWith("/comments") ? { status: 403, body: { error: { message: "no permission" } } } : good(url)); await step(e, C, ACC, at("12:01")); assert.equal(await step(e, C, ACC, at("12:06")), "posted");
   assert.ok(e.VAULT.f.has(`posted/${C}/${ID}.json`)); assert.equal(state(e).pending, null); assert.equal(await step(e, C, ACC, at("12:11")), "no slot now");
 });
+
+// ---- TikTok through Zernio
+const Z = { key: "ZKEY", id: "a".repeat(24) };
+const tik = (env, id = ID, more = {}) => { env.VAULT.f.set(`tiktok/${C}/20270110T000000_${id}.json`, JSON.stringify({ id, channel: C, caption: "why is it smoking?", thumb_offset: 8400, features: { preset: "x" }, ...more })); env.VAULT.f.set(`clips/${id}.mp4`, "0123456789"); };
+const leg = (status, more = {}) => ({ id: "P1", status, platforms: [{ platform: "tiktok", status, platformPostUrl: null, platformPostId: null, error: null, ...more }] });
+const zern = (url, n) => url.endsWith("/posts") ? { status: 202, body: leg("pending") } : { status: 200, body: leg("published", { platformPostId: "V1" }) };
+const tstate = (env) => JSON.parse(env.VAULT.f.get(`state/tiktok_${C}.json`));
+
+test("TikTok: sent, then posted, written down, video gone", async () => {
+  const e = ENV(); tik(e); const calls = instagram(zern); assert.equal(await tiktokStep(e, C, Z, at("12:01")), "sent");
+  const b = JSON.parse(calls[0].form), o = b.platforms[0].platformOptions; assert.equal(calls[0].url, "https://api.zernio.com/v2/posts"); assert.equal(calls[0].head.Authorization, "Bearer ZKEY"); assert.ok(calls[0].head["Idempotency-Key"]);
+  assert.equal(b.publishNow, true); assert.equal(b.platforms[0].accountId, Z.id); assert.equal(o.videoCoverTimestampMs, 8400); assert.equal(o.commercialContentType, undefined); assert.match(b.mediaItems[0].url, /^https:\/\/x\.example\/v\/0123456789abcdef\.mp4\?e=\d+&s=/);
+  assert.equal(await tiktokStep(e, C, Z, at("12:06")), "posted"); const w = JSON.parse(e.VAULT.f.get(`published/tiktok/${C}/${ID}.json`)); assert.equal(w.post, "P1"); assert.equal(w.features.preset, "x");
+  assert.ok(!e.VAULT.f.has(`clips/${ID}.mp4`)); assert.ok(![...e.VAULT.f.keys()].some((k) => k.startsWith("tiktok/"))); assert.equal(await tiktokStep(e, C, Z, at("12:11")), "no slot now"); assert.equal(calls.filter((c) => c.url.endsWith("/posts")).length, 1);
+});
+test("TikTok: no answer: the very same request again, never a new one", async () => {
+  const e = ENV(); tik(e); let n = 0; const calls = instagram((u, k) => u.endsWith("/posts") && ++n < 3 ? new Error("cut") : zern(u, k));
+  assert.equal(await tiktokStep(e, C, Z, at("12:01")), "sending"); assert.equal(await tiktokStep(e, C, Z, at("12:06")), "sending"); assert.equal(await tiktokStep(e, C, Z, at("12:11")), "sent");
+  const s = calls.filter((c) => c.url.endsWith("/posts")); assert.equal(s.length, 3); assert.equal(new Set(s.map((c) => c.form)).size, 1); assert.equal(new Set(s.map((c) => c.head["Idempotency-Key"])).size, 1); assert.equal(await tiktokStep(e, C, Z, at("12:16")), "posted");
+});
+test("TikTok: never an answer: given up, not sent in the next slot", async () => {
+  const e = ENV(); tik(e); const calls = instagram(() => ({ status: 503, body: {} })); await tiktokStep(e, C, Z, at("12:01")); assert.equal(await tiktokStep(e, C, Z, at("12:45")), "failed");
+  const n = calls.length; assert.equal(await tiktokStep(e, C, Z, at("18:01")), "queue empty"); assert.equal(calls.length, n); assert.match(e.VAULT.f.get(`failed/tiktok/${C}/${ID}.json`), /may be on TikTok already/); assert.ok(e.VAULT.f.has(`clips/${ID}.mp4`));
+});
+test("TikTok: trouble with the account keeps the clip, a refused clip goes out of the queue", async () => {
+  let e = ENV(); tik(e); instagram(() => ({ status: 402, body: { error: { code: "insufficient_balance", message: "x ZKEY" } } })); assert.equal(await tiktokStep(e, C, Z, at("12:01")), "later"); assert.ok(e.VAULT.f.has(`tiktok/${C}/20270110T000000_${ID}.json`)); instagram(zern); assert.equal(await tiktokStep(e, C, Z, at("12:06")), "no slot now"); assert.equal(await tiktokStep(e, C, Z, at("18:01")), "sent");
+  e = ENV(); tik(e); instagram(() => ({ status: 400, body: { error: { code: "invalid_field_value", message: "bad ZKEY" } } })); assert.equal(await tiktokStep(e, C, Z, at("12:01")), "failed"); assert.ok(![...e.VAULT.f.values()].some((v) => String(v).includes("ZKEY")));
+  e = ENV(); tik(e); instagram(() => ({ status: 409, body: { error: { code: "duplicate_content" } } })); assert.equal(await tiktokStep(e, C, Z, at("12:01")), "failed"); assert.match(e.VAULT.f.get(`failed/tiktok/${C}/${ID}.json`), /already/);
+});
+test("TikTok: slow, refused by TikTok, two runs at once", async () => {
+  let e = ENV(); tik(e); instagram((u) => u.endsWith("/posts") ? { status: 202, body: leg("pending") } : { status: 200, body: leg("uploading") }); await tiktokStep(e, C, Z, at("12:01")); assert.equal(await tiktokStep(e, C, Z, at("12:06")), "processing"); assert.equal(await tiktokStep(e, C, Z, at("14:05")), "failed");
+  e = ENV(); tik(e); instagram((u) => u.endsWith("/posts") ? { status: 202, body: leg("pending") } : { status: 200, body: leg("failed", { error: { message: "too many posts" } }) }); await tiktokStep(e, C, Z, at("12:01")); assert.equal(await tiktokStep(e, C, Z, at("12:06")), "failed"); assert.match(e.VAULT.f.get(`failed/tiktok/${C}/${ID}.json`), /too many posts/);
+  e = ENV(); tik(e); const calls = instagram(zern), got = await Promise.all([tiktokStep(e, C, Z, at("12:01")), tiktokStep(e, C, Z, at("12:01"))]); assert.deepEqual(got.sort(), ["busy", "sent"]); assert.equal(calls.length, 1); assert.equal(tstate(e).pending.post, "P1");
+});
+test("both lanes: the video stays until the second is done, in either order", async () => {
+  const both = (u, n) => u.includes("zernio") ? zern(u, n) : good(u);
+  let e = ENV(); queued(e); tik(e); instagram(both); await step(e, C, ACC, at("12:01")); await step(e, C, ACC, at("12:06")); assert.ok(e.VAULT.f.has(`clips/${ID}.mp4`)); await tiktokStep(e, C, Z, at("12:07")); await tiktokStep(e, C, Z, at("12:12")); assert.ok(!e.VAULT.f.has(`clips/${ID}.mp4`));
+  e = ENV(); queued(e); tik(e); instagram(both); await tiktokStep(e, C, Z, at("12:01")); await tiktokStep(e, C, Z, at("12:06")); assert.ok(e.VAULT.f.has(`clips/${ID}.mp4`)); await step(e, C, ACC, at("12:07")); await step(e, C, ACC, at("12:12")); assert.ok(!e.VAULT.f.has(`clips/${ID}.mp4`));
+});
+test("the lock holds TikTok too; each account only with its own key; TikTok works without Instagram", async () => {
+  const e = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }); tik(e); const calls = instagram(zern), go = () => worker.scheduled({ scheduledTime: at("12:01") }, e);
+  for (const v of ["true", "", undefined, "False"]) { e.PREVIEW_ONLY = v; await go(); } e.PREVIEW_ONLY = "false"; e.PUBLISH = "off"; await go(); assert.equal(calls.length, 0); e.PUBLISH = "on"; await go(); assert.equal(calls.length, 1);
+  const n = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_NEARR: Z.id }); n.VAULT.f.set(`tiktok/channel_nearr/1_${ID}.json`, JSON.stringify({ id: ID, channel: "channel_nearr", caption: "" })); n.VAULT.f.set(`clips/${ID}.mp4`, "x"); const c2 = instagram(zern); await worker.scheduled({ scheduledTime: at("12:01") }, n); assert.equal(c2.length, 0);
+});
+test("an offer is declared to TikTok", () => { assert.equal(tiktokBody("i", { caption: "try it #ad" }, "u").platforms[0].platformOptions.commercialContentType, "brand_organic"); assert.equal(tiktokBody("i", { caption: "so sad #adventure" }, "u").platforms[0].platformOptions.commercialContentType, undefined); });

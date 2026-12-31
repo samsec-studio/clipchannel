@@ -52,7 +52,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           UPLOAD: ${{ vars.UPLOAD == 'true' && vars.PREVIEW_ONLY == 'false' }}
-          # the R2 vault (Instagram queue, files for LimeSocial) and TikTok via LimeSocial: all optional, a missing key is skipped
+          # the R2 vault (the queues of Instagram and TikTok) and TikTok through Zernio: all optional, a missing key is skipped
+          ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+          ZERNIO_API_KEY_NEARR: ${{ secrets.ZERNIO_API_KEY_NEARR }}
+          ZERNIO_TIKTOK_ID_DOOMROAST: ${{ secrets.ZERNIO_TIKTOK_ID_DOOMROAST }}
+          ZERNIO_TIKTOK_ID_LUMACUE: ${{ secrets.ZERNIO_TIKTOK_ID_LUMACUE }}
+          ZERNIO_TIKTOK_ID_NEARR: ${{ secrets.ZERNIO_TIKTOK_ID_NEARR }}
+          TIKTOK_FALLBACK: ${{ vars.TIKTOK_FALLBACK }}      # "limesocial" wakes the old way instead of Zernio
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}

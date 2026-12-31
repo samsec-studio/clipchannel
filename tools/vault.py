@@ -217,7 +217,7 @@ def today():
 
 def prune(now=None):
     """Old footage, and finished clips that nobody approved. A clip that is still in the queue stays."""
-    old = (now or datetime.now(timezone.utc)) - timedelta(days=KEEP_DAYS); waiting = {k.rsplit("_", 1)[-1][:16] for k, _, _ in r2.listing("queue/")}; n = 0
+    old = (now or datetime.now(timezone.utc)) - timedelta(days=KEEP_DAYS); waiting = {k.rsplit("_", 1)[-1][:16] for q in ("queue/", "tiktok/") for k, _, _ in r2.listing(q)}; n = 0
     for k, _, at in r2.listing("raw/") + r2.listing("clips/") + r2.listing("review/"):
         if at < old and Path(k).stem not in waiting: r2.delete(k); n += 1
     raw = {k for k, _, _ in r2.listing("raw/")}
