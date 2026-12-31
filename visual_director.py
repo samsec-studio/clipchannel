@@ -431,7 +431,9 @@ def look(got, kind, key, start, end, niche=False, home=None):
     """One answer of the model, checked and cleaned, or None when it has no score."""
     try: score = int(float(got["visual_score"]))
     except (KeyError, TypeError, ValueError, OverflowError): return None
-    why = "not what this account is about" if niche and not routing.on_niche(got) else "the action or punchline is cut off" if got.get("complete") is not True else "not a strong enough moment" if got.get("payoff") is not True else "no clear protagonist from start to end" if got.get("protagonist") is not True else next((w for k, w in (("hook", "no hook in the first two seconds"), ("buildup", "no build-up before the peak"), ("ends_on_peak", "it trails off after the peak")) if got.get(STORY_KEYS[k]) is not True), "")
+    try: fits = f"{min(10.0, max(0.0, float(got.get('niche_score')))):g}"
+    except (TypeError, ValueError): fits = "?"
+    why = f"not what this account is about ({fits} of 10, needs {routing.LEAST:g})" if niche and not routing.on_niche(got) else "the action or punchline is cut off" if got.get("complete") is not True else "not a strong enough moment" if got.get("payoff") is not True else "no clear protagonist from start to end" if got.get("protagonist") is not True else next((w for k, w in (("hook", "no hook in the first two seconds"), ("buildup", "no build-up before the peak"), ("ends_on_peak", "it trails off after the peak")) if got.get(STORY_KEYS[k]) is not True), "")
     if why: score = 0
     def at(v, other):
         t = seconds(v); return other if t is None else round(min(end, max(start, t)), 2)

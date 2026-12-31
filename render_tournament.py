@@ -168,7 +168,7 @@ def reddit(keep, lane="chaos"):
             if not who["passed"]: tried.append(who["why"]); print("passed over: " + tried[-1]); continue
         except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x:
             if isinstance(x, SystemExit) and "Requested format is not available" in str(x): used.append(post["id"])      # it will never be bigger: not one of tomorrow's places again
-            tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be made ({type(x).__name__})")); print("passed over: " + tried[-1]); continue
+            tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else outcome.crash(x))); print("passed over: " + tried[-1]); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
         import golden, vault; done = json.loads(plan.read_text(encoding="utf-8")); g = golden.score(video, done)      # against the owner's 10/10 benchmark (user, 2026-12-31)

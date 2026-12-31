@@ -19,6 +19,13 @@ def reason(text):
         m = re.search(pattern, str(text), re.I)
         if m: return words + (f": {m[1]}" if m.groups() and m[1] else "")
 
+def crash(x):
+    """Where a program of ours stopped, without a word of what it was working on: "could not be made (ValueError, look.py line 40)". x: the CalledProcessError, with stderr when it was captured."""
+    said = getattr(x, "stderr", None) or ""; said = said.decode("utf-8", "replace") if isinstance(said, bytes) else str(said)
+    if m := re.search(r"^Not rendered: ([a-z ,']{5,90})", said, re.M): return "not drawn: " + m[1].strip()
+    at = [(re.split(r"[\\/]", f)[-1], n) for f, n in re.findall(r'File "([^"\n]+\.py)", line (\d+)', said) if not re.search(r"(?i)[\\/](site-packages|lib|python3?[\d.]*)[\\/]", f)]; kind = re.findall(r"^(?:\w+\.)*([A-Z]\w*(?:Error|Exception|Exit|Expired|Interrupt))\b", said, re.M)
+    return f"could not be made ({kind[-1] if kind else type(x).__name__}" + (f", {at[-1][0]} line {at[-1][1]}" if at else f", code {x.returncode}" if getattr(x, "returncode", None) is not None else "") + ")"
+
 def note(text):
     """On GitHub: shown on the run's own page, where anyone can read it. Only for reasons made of our own words."""
     if CI: print(f"::notice::{text}", flush=True)
