@@ -18,6 +18,10 @@ def footage(name, seconds, talks):
 def frame(video, t):
     b = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.4f}", "-i", str(video), "-frames:v", "1", "-vf", "scale=360:640", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True, check=True).stdout; return np.frombuffer(b, np.uint8).reshape(640, 360, 3)
 
+def last_pictures(video, length):
+    """Every picture of the last half second, as they really lie in the file."""
+    b = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{length - .5:.4f}", "-i", str(video), "-vf", "scale=360:640", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True, check=True).stdout; return np.frombuffer(b, np.uint8).reshape(-1, 640, 360, 3).astype(float)
+
 def main(kind):
     bad = []; name = f"draw_test_{kind}"; out = ROOT / f"output/check/{name}.mp4"; plan = ROOT / f"plans/{name}.json"; plan.parent.mkdir(exist_ok=True)
     def ok(what, good, seen=""): print(("ok    " if good else "FAIL  ") + what + (f" ({seen})" if seen != "" else ""), flush=True); good or bad.append(what)
@@ -45,7 +49,7 @@ def main(kind):
         a, b = (.17, .27) if kind in ("stream", "meme") else (.58, .70); white = lambda t: int((frame(out, t)[int(a * 640):int(b * 640), 36:324].min(2) > 238).sum()); u = next(u for u in q["ui"] if u["name"] in ("hook", "title", "header"))["box"]
         ok("the hook is there", white(2.0) > 400, white(2.0)); ok("the hook keeps the margins", u[0] >= .10 and u[2] <= .90 and u[1] >= .15 and u[3] <= .71, " ".join(f"{x:.2f}" for x in u))
         if kind != "spoken": ok("the hook is gone", white(4.6) < .2 * white(2.0), white(4.6))
-    if kind in ("meme", "wide", "drama"): import onscreen; n = length - 1 / 60; pic = lambda t: frame(out, t).astype(float); before, last = pic(n - .1), pic(n - .001); mix, white = onscreen.BRIDGE[-1]; want = (1 - white) * (mix * pic(0) + (1 - mix) * before) + white * np.array(onscreen.WARM); far = lambda a: float(np.abs(a - want).mean()); ok("the end flows into the start", far(last) < .4 * far(before), f"{far(last):.1f} from the picture it should be, {far(before):.1f} without the bridge")
+    if kind in ("meme", "wide", "drama"): tail = last_pictures(out, length); before, last = tail[-7], tail[-1]; mix, white = onscreen.BRIDGE[-1]; want = (1 - white) * (mix * frame(out, 0).astype(float) + (1 - mix) * before) + white * np.array(onscreen.WARM); far = lambda a: float(np.abs(a - want).mean()); ok("the end flows into the start", far(last) < .4 * far(before), f"{far(last):.1f} from the picture it should be, {far(before):.1f} without the bridge; the last seven: " + " ".join(f"{far(x):.0f}" for x in tail[-7:]))
     if kind in ("spoken", "drama"): ok("no flash before a drama", not q.get("flash")); kind == "drama" or ok("words may stand on it", q.get("spoken") is True)
     else:
         x = q.get("flash") or 0; ok("the payoff comes first", abs(x - FLASH) < .02, x); L = [light(x + k / 60 - .004) for k in (-3, 0, 1, 4)]; ok("two white frames", L[1] > L[0] + 40 and L[1] > L[2] > L[3], " ".join(f"{i:.0f}" for i in L))
