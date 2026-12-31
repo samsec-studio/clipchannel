@@ -1,6 +1,7 @@
 """Only sharp, popular and clean footage gets into the vault (user, 2026-12-31). Three questions, the numbers are in config/vault_sources.json ("quality"):
 source(info)  before a download: at least 1080 lines, and a stream of 2500 kbit/s or more (4500 for 4K)
 proof(info)   before a download, only for streams, skits and general searches (never for scene packs, twixtors and clips for edits, nor for Lumacue and NEARR): people replay a part of it (YouTube's heatmap, without the opening, which is replayed whatever is in it), or many watch it every day
+              Reddit only (user, 2026-12-31): 720 lines are enough, both sides 720 or more, because its own player often has nothing bigger. Everything else about it stays as strict: bit rate, sharpness, writing on the picture, niche. YouTube and Telegram keep 1080
 local(file)   after a download: the same two numbers, measured on the very stream that was fetched, before our own encoder touches it (stream, note_source)
 clean(files)  before an upload: all of that, no small picture inside a frame, a Laplacian score of 120 or more, and no added logo, name, sticker or subtitle:
               a vision model reads every sampled frame, and what it finds is looked at again in full size, so that one real mark is enough to refuse the clip
@@ -10,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import cv2, numpy as np
 ROOT = Path(__file__).resolve().parent.parent
-RULES = {"min_height": 1080, "max_height": 1080, "min_kbps": 2500, "min_kbps_4k": 4500, "reddit_kbps": 3000, "heat_peak": .75, "views_a_day": 1000, "min_laplacian": 120, "reddit_score": 1000, "reddit_ratio": .88}
+RULES = {"min_height": 1080, "max_height": 1080, "min_kbps": 2500, "min_kbps_4k": 4500, "reddit_kbps": 3000, "reddit_lines": 720, "heat_peak": .75, "views_a_day": 1000, "min_laplacian": 120, "reddit_score": 1000, "reddit_ratio": .88}
 SKIP = .06                                                                 # the opening of a video, as in auto_director.hot_window
 
 def rules(): f = ROOT / "config/vault_sources.json"; return {**RULES, **(json.loads(f.read_text(encoding="utf-8")).get("quality", {}) if f.exists() else {})}
@@ -48,6 +49,12 @@ def frame(f, t):
     r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, t):.3f}", "-i", str(f), "-frames:v", "1", "-vf", "scale=1920:1080:force_original_aspect_ratio=decrease:flags=area,pad=1920:1080:-1:-1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
     return np.frombuffer(r, np.uint8).reshape(1080, 1920, 3) if len(r) == 1920 * 1080 * 3 else None
 
+def native(f, t, w, h):
+    """The same moment at its true size, for footage under 1080 lines: enlarging it first would make every honest 720p picture look like an enlarged one. The rest of the 1920x1080 is filled with its mirror image, which adds no edge."""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0, t):.3f}", "-i", str(f), "-frames:v", "1", "-vf", f"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+    if len(r) != w * h * 3: return None
+    x, y = 1920 - w, 1080 - h; return cv2.copyMakeBorder(np.frombuffer(r, np.uint8).reshape(h, w, 3), y // 2, y - y // 2, x // 2, x - x // 2, cv2.BORDER_REFLECT_101)
+
 def detail(img):
     """How much of the fine detail of a true 1080p picture is there: the finest band of the picture against the next one, on its most detailed parts. Dark and calm film shots gave 0.33 and more,
     copies enlarged from 480 lines 0.25 to 0.32, so the soft ones among them get past it (source() is the first net). A plain Laplacian number would call every soft-lit film blurry."""
@@ -83,10 +90,15 @@ def stream(f):
 
 def lines_of(d): w, h = d["width"], d["height"]; return min(w, h) if h > w else max(h, w * 9 // 16)      # upright footage counts by its width (608x1080 has 608); a film without its bars by what it was
 
-def poor(d, least=None):
-    """Why a measured stream is too small or too thin, or "". least: another limit for the bit rate (Reddit)."""
+def least_lines(url):
+    """The lines a source must have: 1080, and only for a post on Reddit 720."""
+    from common import site
+    return rules()["reddit_lines" if site(url) in ("reddit.com", "redd.it") else "min_height"]
+
+def poor(d, least=None, lines=None):
+    """Why a measured stream is too small or too thin, or "". least and lines: other limits for the bit rate and the size (Reddit)."""
     r = rules(); n = lines_of(d); need = r["min_kbps_4k"] if n >= 2000 else least or r["min_kbps"]
-    if n < r["min_height"]: return f"only {d['width']}x{d['height']}, needs {r['min_height']} lines"
+    if (min(d["width"], d["height"]) if lines else n) < (lines or r["min_height"]): return f"only {d['width']}x{d['height']}, needs {lines or r['min_height']} lines"
     return "" if d["kbps"] >= need else f"its real stream has only {d['kbps']} kbit/s, needs {need}"
 
 def side(f): f = Path(f); return f.with_name(f.stem.replace("_nobars", "") + ".source.json")
@@ -97,11 +109,11 @@ def source_of(f):
     except (OSError, ValueError): return None
 
 OURS = re.compile(r"[\w-]{11}_\d+_\d+(?:_4k)?(?:_nobars)?_hd|lib_.+")            # files we encoded ourselves: their own bit rate says nothing about the footage
-def local(f, least=None):
+def local(f, least=None, lines=None):
     """Why this file is too small or too poor, or "". For parts we encoded the measured stream counts, never the file: a thin 1080p stream becomes a fat file in our own encoder."""
     d = source_of(f)
     if not d and OURS.fullmatch(Path(f).stem): return "nobody measured the stream it came from"
-    try: return poor(d or stream(f), least)
+    try: return poor(d or stream(f), least, lines)
     except (subprocess.CalledProcessError, ValueError, KeyError, IndexError): return "the file cannot be read"
 
 def facts(files):
@@ -130,9 +142,9 @@ def window(f):
     e = subprocess.run(["ffmpeg", "-hide_banner", "-t", "20", "-i", str(f), "-vf", "fps=1,cropdetect=limit=24:round=2:reset=0", "-an", "-f", "null", "-"], capture_output=True, text=True, errors="replace").stderr; q = re.findall(r"crop=(\d+):(\d+):", e); full = re.search(r"Video:.*?(\d{3,4})x(\d{3,4})", e)
     return (int(q[-1][0]) / int(full[1]), int(q[-1][1]) / int(full[2])) if q and full else (1.0, 1.0)
 
-def clean(files, marks=True, spans=None, check_file=False, least=None):
-    """Why this footage may not go into the vault, or "". marks=False: the creator's own upload, whose graphics are the creator's. spans: {file: (from, to)} when only a part of a file is used. check_file: these are the downloads themselves, so their size and bit rate count too."""
-    files = [Path(f) for f in files]; r = rules(); pics = []; weak = next((w for w in (local(f, least) for f in files) if w), "") if check_file else ""
+def clean(files, marks=True, spans=None, check_file=False, least=None, lines=None):
+    """Why this footage may not go into the vault, or "". marks=False: the creator's own upload, whose graphics are the creator's. spans: {file: (from, to)} when only a part of a file is used. check_file: these are the downloads themselves, so their size and bit rate count too. least, lines: as in poor."""
+    files = [Path(f) for f in files]; r = rules(); pics = []; true = []; weak = next((w for w in (local(f, least, lines) for f in files) if w), "") if check_file else ""
     if weak: return weak
     spans = {Path(k): v for k, v in (spans or {}).items()}
     for f in files:
@@ -140,11 +152,14 @@ def clean(files, marks=True, spans=None, check_file=False, least=None):
         if b - a > 6:                                                      # one short dark shot looks like a black frame
             w, h = window(f)
             if w < .9 or h < .70: return "a small picture inside a frame"
-        n = max(1, min(12, round(16 / len(files)))); pics += [p for p in (frame(f, a + (b - a) * (i + .5) / n) for i in range(n)) if p is not None and p.mean() > 10]
+        n = max(1, min(12, round(16 / len(files)))); at = [a + (b - a) * (i + .5) / n for i in range(n)]; got = [p for p in (frame(f, t) for t in at) if p is not None and p.mean() > 10]; pics += got
+        d = stream(f) if lines else {"width": 1920, "height": 1080}; small = d["height"] < 1080 and d["width"] <= 1920 and d["width"] >= 960 and d["height"] >= 540
+        true += [p for p in (native(f, t, d["width"], d["height"]) for t in at) if p is not None and p.mean() > 10] if small else got      # what the sharpness is measured on
+    if not true: return "nothing to see in it"
     if not pics: return "nothing to see in it"
-    sharp = float(np.percentile([laplacian(p) for p in pics[:16]], 70))
+    sharp = float(np.percentile([laplacian(p) for p in true[:16]], 70))
     if sharp < r["min_laplacian"]: return f"a soft or enlarged picture (Laplacian score {sharp:.0f}, needs {r['min_laplacian']:.0f})"
-    fall, finest = np.percentile([edges(p) for p in pics[:16]], 70, 0)
+    fall, finest = np.percentile([edges(p) for p in true[:16]], 70, 0)
     if fall < FALL or finest < FINEST: return f"an enlarged picture: its finest edges are missing ({fall:.2f}, {finest:.2f})"
     if marks:
         import auto_director as brain

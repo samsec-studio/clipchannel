@@ -169,7 +169,7 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PACKAGE: ${{ matrix.package.key }}
         run: python tools/vault.py render "$PACKAGE"
-      - name: Say so on Telegram when this job breaks
+      - name: Write it into the log when this job breaks
         if: ${{ always() && job.status != 'success' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -179,8 +179,47 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state
-  tally:                            # which account got nothing? The owner is told; nothing simpler is ever drawn instead
-    name: Tell the owner about empty accounts
+  keys:                             # is every login still good? Only a refused one rings on Telegram (user, 2026-12-31)
+    name: Logins
+    if: ${{ github.event_name != 'schedule' || vars.DAILY_BATCH != 'off' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Put the logins in place
+        env:
+          YT_CLIENT_SECRETS: ${{ secrets.YT_CLIENT_SECRETS }}
+          YT_TOKEN_DOOMROAST: ${{ secrets.YT_TOKEN_DOOMROAST }}
+          YT_TOKEN_LUMACUE: ${{ secrets.YT_TOKEN_LUMACUE }}
+          YT_TOKEN_NEARR: ${{ secrets.YT_TOKEN_NEARR }}
+          IG_ACCOUNTS_JSON: ${{ secrets.IG_ACCOUNTS_JSON }}
+        run: python tools/ci_secrets.py
+      - name: Ask each login one small question
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ZERNIO_API_KEY: ${{ secrets.ZERNIO_API_KEY }}
+          ZERNIO_API_KEY_NEARR: ${{ secrets.ZERNIO_API_KEY_NEARR }}
+          ZERNIO_TIKTOK_ID_DOOMROAST: ${{ secrets.ZERNIO_TIKTOK_ID_DOOMROAST }}
+          ZERNIO_TIKTOK_ID_LUMACUE: ${{ secrets.ZERNIO_TIKTOK_ID_LUMACUE }}
+          ZERNIO_TIKTOK_ID_NEARR: ${{ secrets.ZERNIO_TIKTOK_ID_NEARR }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python tools/key_check.py
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp output state
+  tally:                            # which account got nothing? It goes into the log; nothing simpler is ever drawn instead
+    name: Accounts without clips
     needs: [harvest, vault, draw]
     if: ${{ !cancelled() && needs.vault.result == 'success' }}
     runs-on: ubuntu-latest
@@ -335,7 +374,7 @@ jobs:
         with:
           path: state/history.json
           key: history-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Say so on Telegram when this job breaks
+      - name: Write it into the log when this job breaks
         if: ${{ always() && job.status != 'success' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -401,7 +440,7 @@ jobs:
             state/kdrama_used_${{ matrix.channel }}.json
             state/football_aura_used.json
           key: ${{ matrix.style }}-${{ matrix.channel }}-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Say so on Telegram when this job breaks
+      - name: Write it into the log when this job breaks
         if: ${{ always() && job.status != 'success' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -467,7 +506,7 @@ jobs:
         with:
           path: state/${{ matrix.lane }}_used.json
           key: ${{ matrix.lane }}-${{ github.run_id }}-${{ github.run_attempt }}
-      - name: Say so on Telegram when this job breaks
+      - name: Write it into the log when this job breaks
         if: ${{ always() && job.status != 'success' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

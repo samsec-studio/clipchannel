@@ -1,5 +1,7 @@
-"""Sends to your own Telegram chat when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set (.env here, or GitHub secrets). Neither is ever printed."""
-import hmac, io, json, os, shutil, subprocess, tarfile, tempfile, urllib.request, uuid
+"""Sends to your own Telegram chat when TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are set (.env here, or GitHub secrets). Neither is ever printed.
+Only two things may ring there (user, 2026-12-31): a finished preview that passed every check (video, document) and a login that was refused (alert).
+Everything else, such as an account without clips, a refused draft or a job that broke, goes to message(): that writes it into the log and sends nothing."""
+import hmac, io, json, os, re, shutil, subprocess, tarfile, tempfile, time, urllib.request, uuid
 from pathlib import Path
 
 def setting(name):
@@ -26,8 +28,28 @@ def _post(method, data, kind):
         with urllib.request.urlopen(urllib.request.Request(url, io.BytesIO(data), {"Content-Type": kind, "Content-Length": str(len(data))}), timeout=300) as r: return bool(json.loads(r.read()).get("ok"))
     except Exception as x: print(f"Telegram: could not send ({type(x).__name__})"); return False      # the address holds the token, so the error text is not shown
 
+def _text(text, silent=True):
+    return ready() and _post("sendMessage", json.dumps({"chat_id": setting("TELEGRAM_CHAT_ID"), "text": text[:4000], "disable_web_page_preview": True, "disable_notification": silent}).encode(), "application/json")
+
 def message(text):
-    return ready() and _post("sendMessage", json.dumps({"chat_id": setting("TELEGRAM_CHAT_ID"), "text": text[:4000], "disable_web_page_preview": True}).encode(), "application/json")
+    """Routine news: only into the log, never to Telegram. The build log of GitHub is public, so there it is only the first line, without links and names."""
+    first = re.sub(r"https?://\S+|\bu/\S+", "...", str(text).strip().split("\n")[0])[:200]
+    print("log: " + (first if os.environ.get("GITHUB_ACTIONS") else str(text)), flush=True); return False
+
+def digest(text):
+    """A summary with real numbers of posted videos: it lies in the chat, without a sound."""
+    return _text(text)
+
+def alert(what, text, hours=20):
+    """A login or key was refused (401, 403, expired): the one trouble that rings. what: a short name for it; the same one is told once in 20 hours."""
+    print("login trouble: " + what, flush=True); now = time.time()
+    try:
+        import r2
+        told = (r2.get_json("state/alerts.json") if r2.ready() else None) or {}
+        if now - told.get(what, 0) < hours * 3600: return False
+        if r2.ready(): r2.put_json("state/alerts.json", {**{k: t for k, t in told.items() if now - t < 7 * 86400}, what: now})
+    except (RuntimeError, OSError, ValueError, ImportError): pass      # the vault itself may be what is broken
+    return _text(text, silent=False)
 
 def fit(f, limit=47_000_000):
     """A copy under the bot limit that keeps the full picture size: only the bit rate comes down."""
@@ -74,14 +96,14 @@ def video(path, caption="", approve=None, skip=None):
     if not ready() or not cleared(path): return False
     f = Path(path)
     if f.stat().st_size > 49_000_000: f = fit(f)
-    if f.stat().st_size > 49_000_000: return message(f"{caption}\n(the video is over Telegram's 50 MB limit for bots)")
+    if f.stat().st_size > 49_000_000: return _text(f"{caption}\n(the video is over Telegram's 50 MB limit for bots)")
     row = [{"text": "✅ Approve", "callback_data": approve if ":" in approve else f"approve:{approve}"}] if approve else []
     if skip: row.append({"text": "❌ Reject", "callback_data": f"reject:{skip}"})
     b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1440"), ("height", "2560"),
         *([("reply_markup", json.dumps({"inline_keyboard": [row]}, ensure_ascii=False))] if row else [])))
     body += f'--{b}\r\nContent-Disposition: form-data; name="video"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
     sent = _post("sendVideo", body, f"multipart/form-data; boundary={b}"); words = CARDS.pop(skip, None)
-    if sent and words: message(words)
+    if sent and words: _text(words)                         # belongs to the video above it, so it makes no second sound
     return sent
 
 def document(path, caption="", rate=None):
@@ -97,6 +119,6 @@ def document(path, caption="", rate=None):
 def summary(text, batch_id):
     """One card for the whole day's batch, with a single "Approve & Schedule All" button (callback approve_all:<batch_id>)."""
     if not ready() or preview_only(): return False
-    body = {"chat_id": setting("TELEGRAM_CHAT_ID"), "text": text[:4000], "disable_web_page_preview": True,
+    body = {"chat_id": setting("TELEGRAM_CHAT_ID"), "text": text[:4000], "disable_web_page_preview": True, "disable_notification": True,
             "reply_markup": {"inline_keyboard": [[{"text": "✅ Approve & Schedule All", "callback_data": f"approve_all:{batch_id}"}]]}}
     return _post("sendMessage", json.dumps(body, ensure_ascii=False).encode(), "application/json")

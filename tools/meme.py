@@ -100,13 +100,14 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         if ahead is not None and ahead + FLASH <= segs[k]["end"]: segs = [{**segs[k], "start": ahead, "end": ahead + FLASH, "ahead": True}, *segs]; files = [files[k], *files]; total += FLASH
         else: ahead = None
     if not 6 <= total <= 20: print(f"note: {total:.1f}s; this layout works best between 8 and 18 seconds")
+    import quality_gate; low = quality_gate.least_lines(p.get("source_url") or "")      # 1080, a Reddit post 720 (user, 2026-12-31)
     at = 0; chains = []; inputs = []; audio = []; heights = []; fps = 60; words = []
     part = series.of(branding.channel_of(p), p["caption"], p.get("source_title"), vibe=p.get("vibe") or ""); png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
     sizes = [json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0] for f, _ in files]
     lines, box = header(p["caption"], png, min(middle - int(min(VH, W * q["height"] / q["width"])) // 2 for q in sizes), "  ·  ".join(x for x in (branding.handle(p), signatures.badge(branding.channel_of(p), part)) if x))     # the highest video edge
     for i, (s, (f, off)) in enumerate(zip(segs, files)):
         q = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0]; sw, sh = q["width"], q["height"]; heights.append(sh)
-        if sh < 1080: raise SystemExit(f"{f.name} is {sw}x{sh}. This style needs a 1080p source or better (bestvideo[height>=1080]).")
+        if (sh if low == 1080 else min(sw, sh)) < low: raise SystemExit(f"{f.name} is {sw}x{sh}. This style needs a {low}p source or better.")
         a = s["start"] - off; n = int(round((s["end"] - s["start"]) * fps)); d = n / fps
         words += [] if s.get("ahead") else [{"w": p.get("fix", {}).get(w["w"], w["w"]), "piece": i, "p": w.get("p"), "lim": at + d, "s": at + max(0, w["s"] - a), "e": min(at + d, at + w["e"] - a)} for w in W_[f] if a <= (w["s"] + w["e"]) / 2 < a + d]
         j = len(chains); inputs += ["-ss", f"{a:.3f}", "-t", f"{d + .2:.3f}", "-i", str(f)]
@@ -149,7 +150,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         if punch is not None and not s.get("ahead") and s["start"] <= punch < s["end"]: peak = before + punch - s["start"]
         before += s["end"] - s["start"]
     clip_title = p.get("title") or cover_maker.title("clip", " ".join(w["w"] for w in words), sum(map(ord, plan_name)))
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), **({"flash": FLASH, "cuts": [FLASH]} if ahead is not None else {}), "ui": [{"name": "header", "from": 0, "to": total, "box": box}], "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "preset": "wasted_meme", "music": track.relative_to(ROOT).as_posix() if track.is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), **({"flash": FLASH, "cuts": [FLASH]} if ahead is not None else {}), "ui": [{"name": "header", "from": 0, "to": total, "box": box}], "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "source_least": low, "preset": "wasted_meme", "music": track.relative_to(ROOT).as_posix() if track.is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}), encoding="utf-8")
     if p.get("cover", True):                                              # the cover is the peak frame as it is: it already carries the caption
         cover = out.with_name(out.stem + "_cover.jpg"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, min(peak, total - .1)):.3f}", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(cover)], check=True); print(f"title: {clip_title}\ncover: {cover}")
     print(f"{total:.1f}s, caption {lines} lines on black, sound {loud:.1f} LUFS, {', '.join(log) or 'no sound effects'}, subtitles {'on' if ass else 'off'}\nDONE {out} in {time.time() - t0:.0f}s", flush=True)

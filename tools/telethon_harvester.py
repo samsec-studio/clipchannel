@@ -134,7 +134,7 @@ def run(yes=True, each=EACH):
     from telethon.errors import FloodError, RPCError
     c = client(); c.connect(); got = {a: 0 for a in ACCOUNTS}; tries = dict(got)
     try:
-        if not c.is_user_authorized(): print("telegram: the login is no longer valid (python tools/telethon_harvester.py --login)", flush=True); return 0
+        if not c.is_user_authorized(): print("telegram: the login is no longer valid (python tools/telethon_harvester.py --login)", flush=True); import notify; notify.alert("telegram", "🔑 The Telegram login that collects footage is no longer valid. On your PC: python tools/telethon_harvester.py --login, then update the secret TG_SESSION_STRING."); return 0
         L, why = look(c, st, yes); print(f"telegram: {len(L)} packs fit" + "".join(f", {n} {w}" for w, n in sorted(why.items(), key=lambda q: -q[1])), flush=True)
         if not yes:
             for name, m, key, a, kind in L: print(f"  {a.removeprefix('channel_'):<10}{kind:<13}{m.file.width}x{m.file.height}, {m.file.duration:.0f} s, {m.file.size / 1e6:.0f} MB  {words(m)[:70]!r}")

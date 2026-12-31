@@ -187,7 +187,8 @@ def main():
         if new != book: GOLDEN.write_text(json.dumps(new, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     r2.put_json(weights.SLOTS, L); r2.put_json(MEMORY, memory)                # last: a run that stopped before this judges the same videos again
     by_hand = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
-    if notify.ready() and (text or by_hand): notify.message(text or "📈 The analytics loop works. No posted video has numbers yet: they come 24 hours after the first post, and nothing is posted while preview mode is on.")
+    if text: notify.digest(text)
+    elif by_hand: notify.message("📈 The analytics loop works. No posted video has numbers yet: they come 24 hours after the first post, and nothing is posted while preview mode is on.")
     return 0
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ KNOWN = [(r"not a bot|confirm you.{0,3}re not", 'YouTube refused this machine ("
          (r"IP address is unable to access|blocked by network", "Reddit blocked this machine"),
          (r"Pullpush gave no answer(?: \((.*?)\))?", "the Reddit archive (Pullpush) did not answer"),
          (r"\b429\b|Too Many Requests", "the site said: too many requests"),
-         (r"Requested format is not available", "no 1080p version of the video"),
+         (r"Requested format is not available", "no version of the video is big enough (1080p, Reddit 720p)"),
          (r"No streams read from", "YouTube gave no list of streams"),
          (r"no English captions yet", "the newest streams have no captions yet")]
 
