@@ -6,8 +6,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 import cv2, numpy as np
-import look
-SAFE = (.08, .92, .15, .82); STILL, STILL_MAX = .35, 2.2
+import look, onscreen
+SAFE = (onscreen.SIDE, 1 - onscreen.SIDE, onscreen.TOP, onscreen.BOTTOM); STILL, STILL_MAX = .35, 2.2
 SHARP_FAIL, SHARP_WARN, FINE_FAIL, FINE_WARN = 3, 5, 1.08, 1.15          # measured here: real 1080p footage 5-19 and 1.17-1.39, enlarged 480p 1.0-1.05
 sh = lambda c, **k: subprocess.run(c, capture_output=True, **k)
 
@@ -61,11 +61,12 @@ def check(f, quiet=False):
     add("longest still picture", f"{hold:.1f}s" + (f" at {at:.1f}s" if hold > 1 else ""), hold <= STILL_MAX, f"{STILL_MAX}s or less"); add("black picture", f"{black:.1f}s", black <= .5, "0.5s or less")
     if boxes is not None and boxes:
         X0, Y0, X1, Y1 = min(o[1] for o in boxes), min(o[2] for o in boxes), max(o[3] for o in boxes), max(o[4] for o in boxes); out = [o for o in boxes if o[1] < SAFE[0] - .002 or o[3] > SAFE[1] + .002 or o[2] < SAFE[2] or o[4] > SAFE[3]]
-        add("captions in the safe area", f"x {100 * X0:.0f}-{100 * X1:.0f}%, y {100 * Y0:.0f}-{100 * Y1:.0f}%" + (f", {len(out)} moments outside, first {out[0][0]:.1f}s" if out else ""), not out, "x 8-92%, y 15-82%")
+        add("captions in the safe area", f"x {100 * X0:.0f}-{100 * X1:.0f}%, y {100 * Y0:.0f}-{100 * Y1:.0f}%" + (f", {len(out)} moments outside, first {out[0][0]:.1f}s" if out else ""), not out, "x 12-88%, y 16-70%")
         hit = [(o[0], u["name"]) for o in boxes for u in q.get("ui", []) if u["from"] <= o[0] < u["to"] and o[1] < u["box"][2] and o[3] > u["box"][0] and o[2] < u["box"][3] and o[4] > u["box"][1]]; add("captions over other graphics", f"{len(hit)} moments" + (f", first {hit[0][0]:.1f}s ({hit[0][1]})" if hit else ""), not hit, "0")
     if q:
         import sponsor
-        used = [u["name"] for u in q.get("ui", []) if sponsor.overlaps(u["box"])] + (["captions"] if any(sponsor.overlaps(o[1:5]) for o in boxes or []) else [])
+        used = [u["name"] for u in q.get("ui", []) if u["to"] - u["from"] > 5 and sponsor.overlaps(u["box"])] + (["captions"] if any(sponsor.overlaps(o[1:5]) for o in boxes or []) else [])
+        # the hook at y 22% is gone after four seconds and does not count
         add("sponsor slot clear", ", ".join(used) or "empty", not used, "x 75-95%, y 18-35% empty", True)
     if q.get("off_beat") is not None: add("cuts on real kicks and snares", f"{q['off_beat']:.3f}s off at most", q["off_beat"] <= .05, "within 0.05s", True)
     if q.get("preset") in ("streamer_hype", "football_aura") or q.get("subtitles"): add("kinetic captions", f"{len(boxes or [])} frames with words", bool(boxes), "present")

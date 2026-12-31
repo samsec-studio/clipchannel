@@ -9,6 +9,7 @@ RGB = {"red": (255, 42, 42), "yellow": (245, 200, 0), "gold": (255, 196, 40), "g
        "purple": (165, 60, 255), "pink": (255, 70, 170), "orange": (255, 125, 0), "white": (255, 255, 255)}
 def rgb(c): return RGB[c] if c in RGB else tuple(int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
 from common import EMOJI, FONT as BLACK
+import onscreen
 EMO = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF\uFE0F\u200D]+")
 
 def lut():
@@ -30,18 +31,18 @@ def reframe(f, cx, z=1.0, dx=0.0, dy=0.0, ss=1, size=None):
     out = cv2.warpAffine(f, np.float32([[k, 0, W / 2 - (x + cw / 2) * k + dx], [0, k, H * .42 - .42 * h * k + dy]]) * ss, (W * ss, H * ss), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
     return cv2.resize(out, (W, H), interpolation=cv2.INTER_AREA) if ss > 1 else out      # drawn ss times larger, then averaged down
 
-def banner(text, top=.13, size=60, width=940, one=False):
-    """A hook in bold white capitals, two lines at most (one: a single line, made smaller until it fits), for the upper margin. Returns (picture, centre y, box as shares of the screen)."""
+def banner(text, at=onscreen.HOOK_Y, size=60, width=1080 * (1 - 2 * onscreen.SIDE), one=False):
+    """A hook in bold white letters, a normal sentence and never all in capitals, two lines at most (one: a single line, made smaller until it fits), its middle at `at`. Returns (picture, centre y, box as shares of the screen)."""
     from PIL import Image, ImageDraw, ImageFilter
     size, width, gap = int(size * U), width * U, int(6 * U)
-    icons = [c for c in "".join(EMO.findall(text)) if c not in "\ufe0f\u200d"][:2]; words = EMO.sub("", text).upper().split()
+    icons = [c for c in "".join(EMO.findall(text)) if c not in "\ufe0f\u200d"][:2]; words = EMO.sub("", onscreen.quiet(text)).split()
     while True:
         f = _font(size); ew = (size + gap) * len(icons) + (14 * U if icons else 0)
         lines = [words]
         if f.getlength(" ".join(words)) + ew > width and len(words) > 1 and not one:
             cut = min(range(1, len(words)), key=lambda i: max(f.getlength(" ".join(words[:i])), f.getlength(" ".join(words[i:])) + ew)); lines = [words[:cut], words[cut:]]
         wide = [f.getlength(" ".join(q)) + (ew if i == len(lines) - 1 else 0) for i, q in enumerate(lines)]
-        if max(wide) <= width or size <= (30 if one else 44) * U: break
+        if max(wide) <= width or size <= (30 if one else 36) * U: break
         size -= 2
     lh = int(size * 1.22); pad = int(30 * U); im = Image.new("RGBA", (int(max(wide)) + 2 * pad, lh * len(lines) + 2 * pad))
     def draw(on, colour, lift):
@@ -50,7 +51,7 @@ def banner(text, top=.13, size=60, width=940, one=False):
     draw(ImageDraw.Draw(im), (255, 255, 255, 255), 0)
     x = (im.width - wide[-1]) / 2 + f.getlength(" ".join(lines[-1])) + 14 * U
     for c in icons: e = emoji_image(c, size); im.alpha_composite(e, (int(x), int(pad + lh * (len(lines) - .5) - e.height / 2))); x += size + gap
-    y0 = top * H - pad; cy = y0 + im.height / 2
+    tall = lh * len(lines) / H; top = min(max(at - tall / 2, onscreen.TOP), onscreen.BOTTOM - tall); y0 = top * H - pad; cy = y0 + im.height / 2
     return cv2.cvtColor(np.array(im), cv2.COLOR_RGBA2BGRA), cy, [(W - max(wide)) / 2 / W, top, (W + max(wide)) / 2 / W, (top * H + lh * len(lines)) / H]
 
 def drift(t):
@@ -131,7 +132,7 @@ class Sticker:
             x, y, size = s.pos
         paste(img, scaled(s.im, size * grow * max(.3, k) / s.im.shape[1]), x, y)
 
-def text_image(lines, size, fill="white", glow="red", width=1000):
+def text_image(lines, size, fill="white", glow="red", width=820):
     from PIL import Image, ImageDraw, ImageFont, ImageFilter
     size, width, edge = int(size * U), width * U, int(60 * U)
     while size > 30 * U and max(ImageFont.truetype(str(BLACK), size).getlength(q) for q in lines) > width: size -= 4
@@ -143,7 +144,7 @@ class Badge:
     """Call to action for the last seconds: dark glass pill with a slow, small pulse."""
     def __init__(s, text, at, end, y=1190):
         from PIL import Image, ImageDraw, ImageFont
-        s.at, s.end, s.y = at, end, y * U; t = text.strip(); m = EMO.match(t); z = None if m else re.search(EMO.pattern + "$", t); icon = (m or z)[0].replace("\u200d", "")[:2] if m or z else ""; text = EMO.sub("", t).strip().upper(); size = 50     # the emoji may lead or end the line
+        s.at, s.end, s.y = at, end, y * U; t = text.strip(); m = EMO.match(t); z = None if m else re.search(EMO.pattern + "$", t); icon = (m or z)[0].replace("\u200d", "")[:2] if m or z else ""; text = onscreen.quiet(EMO.sub("", t)); size = 50     # the emoji may lead or end the line
         while size > 26 and ImageFont.truetype(str(BLACK), size).getlength(text) > (720 if icon else 800): size -= 2
         f = ImageFont.truetype(str(BLACK), size); tw = int(f.getlength(text)); iw = 84 if icon else 0; w, h = tw + iw + 100, 118; k = 3; z2 = (int(w * U), int(h * U)); big = Image.new("L", (w * k, h * k)); ImageDraw.Draw(big).rounded_rectangle((0, 0, w * k - 1, h * k - 1), h * k // 2, fill=255); s.shape = np.array(big.resize(z2, Image.LANCZOS)).astype(np.float32) / 255
         rim = Image.new("RGBA", (w * k, h * k)); ImageDraw.Draw(rim).rounded_rectangle((4, 4, w * k - 5, h * k - 5), h * k // 2, outline=(255, 255, 255, 120), width=7); im = rim.resize(z2, Image.LANCZOS); f = ImageFont.truetype(str(BLACK), int(size * U))
@@ -158,7 +159,7 @@ class BehindText:
     """Big title drawn between the person and the background."""
     def __init__(s, text, at, dur, glow="red"):
         import mp_vision as v
-        s.v, s.seg, s.at, s.end = v, v.segmenter(), at, at + dur; s.im = text_image(text.upper().replace("\\N", "\n").split("\n"), 250, glow=glow); s.y = s.old = None
+        s.v, s.seg, s.at, s.end = v, v.segmenter(), at, at + dur; s.im = text_image(onscreen.quiet(text.replace("\\N", " ¦ ")).replace(" ¦ ", "\n").split("\n"), 250, glow=glow); s.y = s.old = None
     def mask(s, img):
         q = cv2.resize(img, (270, 480), interpolation=cv2.INTER_AREA); m = s.seg.segment(s.v.image(np.ascontiguousarray(q[:, :, ::-1]))).confidence_masks[-1].numpy_view().reshape(480, 270).astype(np.float32)
         if s.old is not None: m = .65 * m + .35 * s.old
@@ -209,19 +210,19 @@ def emoji_image(ch, size):
     e = Image.new("RGBA", (180, 180)); ImageDraw.Draw(e).text((90, 90), ch, font=ImageFont.truetype(str(EMOJI), 109), embedded_color=True, anchor="mm"); e = e.crop(e.getbbox()); f = size / max(e.size); return e.resize((int(e.width * f), int(e.height * f)), Image.LANCZOS)
 
 class Header:
-    """Title card that stays at the top for the whole video."""
-    def __init__(s, text, y=.06):
-        k = 2; m = EMO.search(text); icon = m[0].replace("\u200d", "").replace("\ufe0f", "")[:1] if m else ""; text = EMO.sub("", text).strip().upper(); size = 62; ew = 84 if icon else 0
-        while size > 30 and _font(size).getlength(text) + ew > 880: size -= 2
+    """Title card of a ranking: the hook of its first seconds. The leaderboard comes when it is gone."""
+    def __init__(s, text, y=onscreen.HOOK_Y):
+        k = 2; m = EMO.search(text); icon = m[0].replace("\u200d", "").replace("\ufe0f", "")[:1] if m else ""; text = onscreen.quiet(EMO.sub("", text)); size = 62; ew = 84 if icon else 0
+        while size > 30 and _font(size).getlength(text) + ew > 730: size -= 2
         tw = int(_font(size).getlength(text)); w, h, pad = tw + ew + 84, int(size * 1.72), 26; im, mask = _pill(w, h, k, pad, "hot", 5); cy = im.height // 2; _shadow_text(im, ((pad + 42) * k, cy), text, _font(size * k), (255, 255, 255, 255), "lm", k, 4)
         if icon: e = emoji_image(icon, 62 * k); im.alpha_composite(e, ((pad + 42 + tw + 20) * k, cy - e.height // 2))
         s.g = Glass(im, mask, k, tint=(15, 15, 20), strength=.40, frost=.35); s.x, s.y = (W - s.g.im.shape[1]) / 2, y * H
     def draw(s, img, t):
-        f = 1 + .25 * np.exp(-t * 9) * np.cos(t * 20) if t < .5 else 1; w = s.g.im.shape[1]; s.g.draw(img, s.x - w * (f - 1) / 2, s.y, f)
+        a = onscreen.alpha(t); f = onscreen.size(t); w = s.g.im.shape[1]; a > .004 and s.g.draw(img, s.x - w * (f - 1) / 2, s.y, f, a)
 
 class RankList:
     """Leaderboard on the left: a metal badge, a gap, then a glass pill with the title. Places not shown yet stay ???, the current one is bigger and glows."""
-    X, TOP, END, GAP = .04 * W, .14 * H, .38 * H, 14 * U
+    X, TOP, END, GAP = onscreen.SIDE * W, onscreen.TOP * H, .40 * H, 14 * U
     def __init__(s, items):
         """items: [(clip time, rank, label)]"""
         s.items = sorted(items); n = max(q[1] for q in items); s.row = (s.END - s.TOP) / n; s.d = int(min(68, s.row / U * .74)); s.h = s.d * U; s.badge = {(r, now): s.metal(r, now) for _, r, _ in items for now in (0, 1)}; s.pill = {(r, k): s.title(l, k) for _, r, l in items for k in ("hidden", "seen", "now")}
@@ -247,7 +248,7 @@ class RankList:
 
 class Still:
     """Everything that does not move, worked out once: picture * keep + blurred picture * mist + paint."""
-    def __init__(s, h=int(780 * U)): s.h = h; s.keep = np.ones((h, W, 1), np.float32); s.mist = np.zeros((h, W, 1), np.float32); s.paint = np.zeros((h, W, 3), np.float32)
+    def __init__(s, h=int(860 * U)): s.h = h; s.keep = np.ones((h, W, 1), np.float32); s.mist = np.zeros((h, W, 1), np.float32); s.paint = np.zeros((h, W, 3), np.float32)
     def add(s, g, x, y, f, alpha):
         e, m = (g.im, g.m) if abs(f - 1) < .004 else (scaled(g.im, f), cv2.resize(g.m, (max(2, int(g.m.shape[1] * f)), max(2, int(g.m.shape[0] * f))))); h, w = min(m.shape[0], e.shape[0]), min(m.shape[1], e.shape[1]); x, y = int(round(x)), int(round(y - h / 2)); a, c = max(0, y), max(0, x); b, d = min(s.h, y + h), min(W, x + w)
         if a >= b or c >= d: return
@@ -259,7 +260,9 @@ class Hud:
     """Header and leaderboard together. Moving moments are drawn live, still ones come from memory."""
     def __init__(s, header, board): s.header, s.board, s.kept = header, board, {}
     def draw(s, img, t):
-        parts = [q for q in (s.board, s.header) if q]; now = max((q[0] for q in s.board.items if q[0] <= t + 1e-6), default=0) if s.board else 0
+        if s.header and t < onscreen.GONE: return s.header.draw(img, t)      # first the hook, then the places: never both
+        if not s.board: return
+        parts = [s.board]; now = max((q[0] for q in s.board.items if q[0] <= t + 1e-6), default=0)
         if t < .55 or t - now < .56:
             for q in parts: q.draw(img, t)
             return

@@ -1,21 +1,22 @@
 """Which look and which footage each account may have (user, 2026-12-31). One lock for every way a video can be made: make_clip.py, vault.py, landscape.py and the Reddit job all ask here.
   Lumacue  football, UFC, F1            -> cinema_landscape_90: the full wide picture turned 90 degrees, no black bars, no captions, cuts on the beat ("football_aura" is drawn this way now)
-  Lumacue  K-drama and anime            -> the NO MERCY layout: full 9:16 picture, a short title in capitals at y 64%, the name at y 84%, nothing else on the screen
+  Lumacue  K-drama and anime            -> the NO MERCY layout: full 9:16 picture, one line at y 64% for the first four seconds, the name at y 82%, nothing else on the screen
   NEARR    everything                   -> the NO MERCY layout
   Doomroast                             -> its own looks (wasted_meme, streamer_hype, action_cinema)
 Black bars, the meme layout and top banners are banned on Lumacue and NEARR, and word-by-word captions too, except in a NEARR scene in which people really speak English ("spoken", set by tools/scenes.py; user, 2026-12-31). There is no switch."""
 import re
 from pathlib import Path
-import branding, hook_lab
+import branding, hook_lab, onscreen
 
 CLEAN = ("channel_lumacue", "channel_nearr"); WIDE = "cinema_landscape_90"; LAYOUT = "no_mercy"
 MEMES = ("wasted_meme", "wasted_trilogy"); SPORT = ("sport", "football")
 WORDY = ("hook_banner", "header", "banner", "hook", "labels", "stickers", "hook_cold_open", "text_behind_subject", "debate_tag", "cta_text", "music_cutout", "page", "force_subtitles", "subtitle_twin")      # what else could put words or a band on the picture
 LINES = {      # the words on a video of the two calm accounts (user, 2026-12-31)
-    "channel_lumacue": 'exactly "NO MERCY:" for violence, revenge or a fight, or exactly "COLDEST:" for a stare, an entrance, a refusal or silent power; nothing else',
-    "channel_nearr": hook_lab.rule("channel_nearr", "one sentence, all lowercase, no emoji, at most 60 characters")}
-SAYS = {"heartbreak_emotional": "he only understood it after she was gone.", "romantic_euphoria": "neither of them said it, both of them knew."}      # when the model wrote none that keeps the rules
-TITLES = {"dark_high_tension": "NO WAY OUT:", "cold_badass_aura": "NO MERCY:", "heartbreak_emotional": "TOO LATE:", "romantic_euphoria": "ONLY YOU:", "chaotic_hype": "NO MERCY:"}      # when the vision model wrote none that fits
+    "channel_lumacue": 'one tag and one short sentence, 5 to 8 words in all. The tag is exactly "NO MERCY:" for violence, revenge or a fight, "COLDEST:" for a stare, an entrance, a refusal or silent power, or "ZERO FEAR:" for somebody who does not back down; the sentence after it is a normal sentence and never in capitals, calm and final, true to what is seen, no emoji ("NO MERCY: He warned them twice." is the manner, never to be copied)',
+    "channel_nearr": hook_lab.rule("channel_nearr", "one sentence, all lowercase or a normal sentence, never in capitals, no emoji, at most 60 characters")}
+SAYS = {"heartbreak_emotional": "he only understood it after she was gone.", "romantic_euphoria": "neither of them ever said it out loud."}      # when the model wrote none that keeps the rules
+AFTER = {"NO MERCY:": "Nobody walks away from this.", "COLDEST:": "Not one word was needed.", "ZERO FEAR:": "Nobody else would stay standing."}
+TITLES = {"dark_high_tension": "Nobody gets out of this one.", "cold_badass_aura": "Nobody said a word after that.", "heartbreak_emotional": "It was already too late.", "romantic_euphoria": "neither of them ever said it out loud.", "chaotic_hype": "Nobody was ready for this one."}      # when the vision model wrote none that fits
 
 NICHE = {      # what an account is about, in the words the vision model gets
     "channel_nearr": "ONLY romantic couples: K-drama, C-drama or Hollywood romance with tension or feeling between two lovers, or a genuine emotional reunion of a real couple. Not in it: applause or a show on a stage, a speech, one person alone, friends, parents or pets, a crowd, sport, comedy without a couple",
@@ -41,11 +42,12 @@ def off_niche(title, channel):
     m = re.search(OFF.get(channel, r"(?!)"), str(title or ""), re.I); return f"not this account's kind of clip ({m[0].lower()})" if m else ""
 
 def title(line, vibe=None, channel=None):
-    """The words at y 64%. Lumacue: NO MERCY: or COLDEST:. NEARR: one lowercase sentence of 5 to 9 words. Anything else: capitals, no emoji, at most four words and 24 characters."""
-    if channel == "channel_lumacue": return "COLDEST:" if re.search(r"\bcold", str(line or ""), re.I) or vibe == "cold_badass_aura" and not re.search(r"mercy", str(line or ""), re.I) else "NO MERCY:"
-    if channel == "channel_nearr": return hook_lab.good_line(" ".join(re.sub(r"[^\w' .,?!-]", "", str(line or "").replace("’", "'")).lower().split()), 60) or SAYS.get(vibe, "some goodbyes never needed a single word.")
-    t = " ".join(re.sub(r"[^\w' .:!?$-]", "", str(line or "")).split()).upper().rstrip(" .:!-")
-    return (t + (":" if t[-1:] != "?" else "")) if 3 <= len(t) <= 24 and len(t.split()) <= 4 else TITLES.get(vibe, "TOO LATE:")
+    """The words at y 64%, 5 to 8 of them and never a whole line in capitals. Lumacue: a tag and a sentence (NO MERCY: He warned them twice.). NEARR: one sentence."""
+    t = " ".join(re.sub(r"[^\w' .,:?!-]", "", str(line or "").replace("’", "'")).split())
+    if channel == "channel_lumacue":
+        tag, said = onscreen.split(t); tag = tag or ("COLDEST:" if re.search(r"\bcold", t, re.I) or vibe == "cold_badass_aura" and not re.search(r"mercy", t, re.I) else "NO MERCY:")
+        return hook_lab.good_line(f"{tag} {said}", 60) or f"{tag} {AFTER[tag]}"
+    return hook_lab.good_line(t, 60) or (SAYS.get(vibe, "some goodbyes never needed a single word.") if channel == "channel_nearr" else TITLES.get(vibe, "It was already too late."))
 
 def sporty(plan): return plan.get("preset") == "football_aura" or plan.get("scene") in SPORT or plan.get("niche") in ("football_aura", "sport")
 

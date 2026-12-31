@@ -8,12 +8,13 @@ import json, os, shutil, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import cv2, numpy as np
+import onscreen
 
 GOOD, TILE_W, MOST, COLUMNS = 90, 216, 40, 10             # GOOD: from here on nothing is changed
 LONG = 50                                                 # seconds: on GitHub a longer video is not drawn twice (a second of video takes about a minute there)
 CI = bool(os.environ.get("GITHUB_ACTIONS"))
-KNOWS = {"kdrama_velocity": "a fast two-act drama edit: a slow build-up with a small title, then hard cuts on the drop of the song. No speech is normal, and so are its dark colours, its small watermark, a white bloom of one picture and a sudden end in the middle of a movement, because the video plays in a loop. Its hard cuts land on the beat, often while somebody moves: that is the style and no fault",
-         "scene": "one whole scene that fills the screen, with a short title in capitals in the lower third for its first seconds and a small name below it; nothing else is written on it, and a song plays under the voices", "talk": "a moment from a live stream with captions"}
+KNOWS = {"kdrama_velocity": "a fast two-act drama edit: a slow build-up with one line in the lower third for its first four seconds (a sentence, or a tag such as NO MERCY: and a sentence), then hard cuts on the drop of the song. No speech is normal, and so are its dark colours, its small watermark, a white bloom of one picture and a sudden end in the middle of a movement, because the video plays in a loop. Its hard cuts land on the beat, often while somebody moves: that is the style and no fault",
+         "scene": "one whole scene that fills the screen, with one line in the lower third for its first four seconds and a see-through name below it; nothing else is written on it, and a song plays under the voices", "talk": "a moment from a live stream with captions"}
 FLASHED = "Its first {:.2f} seconds are a flash of its own climax, cut to the real beginning by two white frames: that is on purpose, and so is that the same picture comes back later. "
 SPOKEN = "When its title is gone, big captions of what is said stand in the same place: they are wanted. "
 
@@ -99,11 +100,15 @@ def audit(video, plan):
     return v
 
 # ---------------------------------------------------------------- the notes become a new plan
+def moved(y):
+    """The other place for a line that lies on a face: as low as it may go, or back."""
+    return onscreen.LOWEST if (y or onscreen.LOW_Y) < onscreen.LOWEST else onscreen.LOW_Y
+
 def drama(plan, eye, q):
     """Title height, swapped shots and a better last shot for a velocity edit."""
     import kdrama
     new = json.loads(json.dumps(plan)); n = len(new["shots"]); first = eye["shots"] - n; more = list(new.get("spares", []))      # the shots after the drop are the last n of the video
-    if eye["text_on_face"]: y = new.get("title_y", kdrama.TITLE_Y); new["title_y"] = kdrama.TITLE_Y if eye["text_move"] == "up" or y >= .75 else min(.77, round(y + .06, 3))
+    if eye["text_on_face"]: new["title_y"] = moved(new.get("title_y"))
     if first == len(new["setup"]):                                         # none of them was split, so the numbers fit
         out = [i for i in range(first) if i + 1 in eye["bad_shots"]][:max(0, first - kdrama.OPEN_SHOTS)]
         new["setup"] = [s for i, s in enumerate(new["setup"]) if i not in out]
@@ -135,10 +140,10 @@ def adjust(plan, eye, q):
     """A changed plan for what the critic saw, or the same one when there is nothing to change."""
     if not eye: return plan
     if kind_of(plan) == "kdrama_velocity": return drama(plan, eye, q)
-    new = trimmed(plan, eye) if kind_of(plan) == "scene" else dict(plan)
-    if eye["text_on_face"] and new.get("layout") == "no_mercy": y = new.get("title_y", .64); new["title_y"] = .64 if eye["text_move"] == "up" or y >= .75 else min(.77, round(y + .06, 3))
-    elif eye["text_on_face"] and new.get("hook_banner"): new["hook_y"] = .085 if new.get("hook_y", .13) > .1 else .13
-    elif eye["text_on_face"] and new.get("caption_y", 1190) < 1490: new["caption_y"] = 1490
+    new = dict(trimmed(plan, eye) if kind_of(plan) == "scene" else plan); low = int(onscreen.LOWEST * 1920)
+    if eye["text_on_face"] and new.get("layout") == "no_mercy": new["title_y"] = moved(new.get("title_y"))
+    elif eye["text_on_face"] and new.get("hook_banner"): new["hook_at"] = onscreen.TOP if new.get("hook_at", onscreen.HOOK_Y) > onscreen.TOP else onscreen.HOOK_Y
+    elif eye["text_on_face"] and new.get("caption_y", 0) < low: new["caption_y"] = low
     return new
 
 # ---------------------------------------------------------------- look, correct, draw once more

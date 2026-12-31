@@ -87,12 +87,12 @@ Cuts, punches, shakes and flashes move to the nearest beat when one is within 0.
  "punch": 7168.3, "sfx": [{"t": 7168.55, "sound": "vine_boom"}], "out": "output/meme.mp4"}
 ```
 8-18 seconds, 1080p source or better. A white bar only as tall as the caption, a hairline, then the clip with a 110% crop on the speaker and one 1.08x punch at `"punch"`.
-Caption: 5-9 words, all lowercase, at most one emoji and only at the end, no filler (`caption_linter.py`).
+Caption: 5-8 words, lowercase or a normal sentence, never in capitals, at most one emoji and only at the end, no filler (`caption_linter.py`).
 Quiet before the action (up to 0.4 s) and the tail of the shot before are trimmed, and the clip ends 0.3 s after the punch; `"auto_trim": false` keeps your times.
 Word captions come by themselves where English is really spoken; `"force_subtitles"` true or false decides it by hand. `"flash_first": false` leaves out the 0.75 s of the punch at the start. `"keep_whole": true` shows another person's post uncropped, so their mark stays.
 
 ## Extra keys
 - `"reaction_pip": true` — a small card with the coming reaction for the first 1.4 s (only when the climax is after 4 s).
-- `"debate_tag": "ARGUE IN COMMENTS 👇"` — a pill in the last 2 seconds.
+- `"debate_tag": "Argue in the comments 👇"` — a pill in the last 2 seconds.
 - `"style": "wasted_trilogy", "clips": [three wasted_meme plans]` — three captioned clips back to back.
 - `python global_twin.py plans/x.json --lang es|pt` — a translated copy (it first lists the texts for you to fill in).

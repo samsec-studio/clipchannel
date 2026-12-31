@@ -1,5 +1,5 @@
 {
- "_help": "Deadpan group-chat captions for the white header: 8-11 words, all lowercase, one emoji at the end. {act} = an action such as 'jump the fence'. Add your own; every one is checked by caption_linter.py.",
+ "_help": "Deadpan group-chat captions for the white header: 5-8 words, all lowercase, one emoji at the end. {act} = an action such as 'jump the fence'. Add your own; every one is checked by caption_linter.py.",
  "banned": [
   "hilarious",
   "unexpected",
@@ -30,8 +30,8 @@
   "relatable_pov": {
    "words": "school|work|boss|mom|dad|friend|teacher|exam|date|crush|money|interview|sleep|bathroom|food",
    "templates": [
-    "me acting like nobody saw when everybody clearly saw 💀",
-    "the group project watching me say i got this 😭",
+    "me acting like nobody saw any of it 💀",
+    "the group hearing me say i got this 😭",
     "me pretending that was the plan all along 🧍",
     "the exact second i knew i messed up 💀",
     "my last brain cell leaving without me 💀",
@@ -42,8 +42,8 @@
   "bro_observation": {
    "words": "guy|man|bro|dude|he|kid|boy",
    "templates": [
-    "bro is going to remember this one at 3am 💀",
-    "bro did that with the face of a professional 😭",
+    "bro will never forget this one at 3am 💀",
+    "bro did that with a straight face 😭",
     "bro really thought nobody was recording 💀",
     "bro had one job and chose violence 💀",
     "bro left his dignity on that floor 😭",
@@ -74,8 +74,8 @@
   "streamer_chaos": {
    "words": "stream|chat|speed|kai|fanum|live|irl|donation|clip",
    "templates": [
-    "the cameraman gave up asking why a while ago 🧍",
-    "nobody behind him knows how they ended up here 😭",
+    "the cameraman stopped asking why hours ago 🧍",
+    "nobody behind him knows how they got here 😭",
     "bro forgot the camera was on 💀",
     "the chat will never let this go 😭",
     "my man lost the plot live 💀",
@@ -86,11 +86,11 @@
   "couples": {
    "words": "partner|girlfriend|boyfriend|wife|husband|couple|couples|relationship|marriage",
    "templates": [
-    "love is great but someone is sleeping outside tonight 😭",
-    "the exact moment they knew this was the one 😭",
-    "me saying it was romantic and they strongly disagree 🧍",
+    "someone is definitely sleeping outside tonight 😭",
+    "the exact second they both just knew 😭",
+    "nobody else thought this was romantic 🧍",
     "the exact second she knew he meant it 😭",
-    "me saying i am fine when i am not 😭",
+    "me saying i am fine for no reason 😭",
     "bro is sleeping outside tonight 💀",
     "he forgot everybody else was in the room 😭",
     "my standards after seeing this 😭"

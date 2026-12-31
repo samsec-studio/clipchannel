@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [stream, meme, wide, spoken]
+        kind: [stream, meme, wide, spoken, drama]
     steps:
       - uses: actions/checkout@v4
         with:

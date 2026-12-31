@@ -5,7 +5,7 @@ import argparse, json, os, re, subprocess, sys, time
 from pathlib import Path
 import cv2, numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
-import caps, look, mixer, speech as talk, story_gate, style
+import caps, look, mixer, onscreen, speech as talk, story_gate, style
 import hud as overlays
 import branding, cover_maker, promo, routing, series, signatures
 import beat_physics, hook_optimizer, notify, split_hook, sponsor
@@ -16,7 +16,6 @@ from look import U, W, H
 
 ROOT = Path(__file__).resolve().parent.parent; SR = mixer.SR
 DENOISE, SHARP = "hqdn3d=1.2:1.2:5:5", CAS          # light denoise, then sharpen; on the footage only, never on text
-TITLE_FIRST = 2.5                                      # seconds of the short title before the word captions of a spoken NEARR scene
 CUT_SOUND = {"zoom": "whoosh", "whip": "whoosh_fast", "flash": "impact", "glitch": "glitch", "vblur": "whoosh_fast", "white": "impact"}
 EMO = look.EMO
 def run(c, **k): return subprocess.run(c, check=True, capture_output=True, **k).stdout
@@ -57,7 +56,7 @@ def ranking(r):
     segs = sorted(slices.expand(r)["segments"], key=lambda s: -s["rank"]); p = {"style": "hype", "music": "auto", "flashes": "auto", **{k: v for k, v in r.items() if k not in ("segments", "hook_title")}, "segments": [], "ranks": []}; n = 0
     for i, s in enumerate(segs):
         new = not i or segs[i - 1]["rank"] != s["rank"]
-        if new: p["ranks"].append((i, s["rank"], s["rank_label"].upper())); n += 1
+        if new: p["ranks"].append((i, s["rank"], onscreen.quiet(s["rank_label"]))); n += 1
         q = {**s, "start": s["start_time"], "end": s["end_time"]}
         if new: q["transition"] = s.get("rank_transition", T[(n - 2) % len(T)])
         p["segments"].append(q)
@@ -251,8 +250,8 @@ def main():
     box = R.get("frame"); y0 = int(box[0] * H) // 2 * 2 if box else 0; y1 = int(box[1] * H) // 2 * 2 if box else H   # a cinema frame on black
     view = (W, y1 - y0); aspect = view[0] / view[1]
     stickers = [look.Sticker(q, x) for x, q in events("stickers")]; labels = events("labels"); freeze = next((q for q in P if q["kind"] == "freeze"), None)
-    if freeze: labels.insert(0, (freeze["at"], {"text": cold.get("text", "WAIT FOR IT").upper(), "dur": freeze["n"] / fps, "color": "red", "size": 150, "y": .6}))
-    ranks = [(next(q["at"] for q in P if q["seg"] == i), r, l) for i, r, l in p.get("ranks", [])]; board = look.RankList(ranks) if ranks else None; words_on_top = p.get("hook_banner") or (p.get("header") if box else None); top_text = look.banner(words_on_top, top=float(p.get("hook_y", .23 if box else .13)), size=p.get("hook_px", 60 if box else 56), one=bool(box)) if words_on_top else None; header = look.Header(p["header"]) if p.get("header") and not box else None; hud = look.Hud(header, board) if board or header else None; banner = p.get("banner")
+    if freeze: labels.insert(0, (freeze["at"], {"text": onscreen.quiet(cold.get("text", "Wait for it")), "dur": freeze["n"] / fps, "color": "red", "size": 150, "y": .6}))
+    ranks = [(next(q["at"] for q in P if q["seg"] == i), r, l) for i, r, l in p.get("ranks", [])]; board = look.RankList(ranks) if ranks else None; words_on_top = p.get("hook_banner") or (p.get("header") if box else None); top_text = look.banner(words_on_top, at=float(p.get("hook_at", onscreen.HOOK_Y)), size=p.get("hook_px", 60)) if words_on_top else None; hook_end = onscreen.gone(min(total, max(1.5, co)) if co is not None else total); header = look.Header(p["header"]) if p.get("header") and not box else None; hud = look.Hud(header, board) if board or header else None; banner = p.get("banner")
     if banner and EMO.search(banner): stickers.append(look.Sticker({"emoji": EMO.search(banner)[0].replace("\u200d", "")[:2], "dur": 2.2, "x": .5, "y": .172, "size": 100}, 0)); banner = EMO.sub("", banner).strip()
 
     badge = None; kind = p.get("niche") or p.get("preset") or ("top5" if p.get("ranks") else None)
@@ -288,19 +287,15 @@ def main():
     behind = [look.BehindText(p["hook"], freeze["at"] + freeze["n"] / fps if freeze else 0, 2.6)] if p.get("text_behind_subject") and p.get("hook") else []; h0 = freeze["at"] + freeze["n"] / fps if freeze else 0
     if talky and not words: sys.exit(f"{p['preset']} needs spoken words for its captions, and none were found in the chosen moments. Pick moments with talking.")
     said_ = words if talky or p.get("captions", True) else []
-    if clean and said_: said_ = [w for w in said_ if w["s"] >= TITLE_FIRST]      # NEARR with real speech: the title for 2.5 s, then the words in the same place, never both
-    caps.write(work / f"{name}.ass", said_, total, colors, hype, labels, None if behind else p.get("hook"), (h0, min(total, h0 + 2.6)), p.get("page"), hyped, p.get("caption_y", caps.CAPTION_Y), banner)
+    if clean and said_: said_ = [w for w in said_ if w["s"] >= hook_end]      # NEARR with real speech: the line first, then the words in the same place, never both
+    caps.write(work / f"{name}.ass", said_, total, hype, labels, None if behind else p.get("hook"), (h0, min(total, h0 + onscreen.GONE)), p.get("page"), hyped, p.get("caption_y", caps.CAPTION_Y), banner, onscreen.accent(branding.channel_of(p)))
     print(f"{total:.1f}s, {len(P)} pieces, sound {loud:.1f} LUFS" + (f", {music[0].name} at {music[1]['bpm']} BPM, {snaps} cuts and events moved onto beats, climax {co and round(co, 2)}" if music else "") + (f", music silent {cutout[0]:.2f}-{cutout[1]:.2f}" if cutout else ""), flush=True)
 
     # ---- picture
-    part = series.of(branding.channel_of(p), p.get("title"), p.get("hook_banner"), p.get("source_title"), vibe=p.get("vibe") or "") if not p.get("page") else ""; mark = None if p.get("page") else branding.mark({**raw, **p, "series": part}); mark_y = branding.load()["y"] * H; mark_x = branding.place(mark, W)
-    card = typed = None; card_end = 0.0
-    if clean:                                                              # the short title at y 64% until the drop, the typed name at y 84%
-        import kdrama
-        mark = None; card_end = min(total, TITLE_FIRST if said_ else max(2.5, min(8.0, co if co is not None else 6.0))); s0 = p["segments"][0]; f0_, o0 = src_of(s0); chin = kdrama.track(f0_, max(0.0, s0["start"] - o0), min(card_end, s0["end"] - s0["start"]))[2]
-        card = kdrama.title_layer(p["title"], float(p.get("title_y") or np.clip((chin or 0) + .05, kdrama.TITLE_Y, .77))); word = branding.channels()[branding.channel_of(p)]["wordmark"].upper(); typed = kdrama.marks(word)
-    if box or top_text: mark_x, mark_y = W / 2, .80 * H                     # the top belongs to the hook
-    peak_final = None; peak = co if co is not None and co < total else .6 * total; peak_img = None
+    part = series.of(branding.channel_of(p), p.get("title"), p.get("hook_banner"), p.get("source_title"), vibe=p.get("vibe") or "") if not p.get("page") else ""; mark = None if p.get("page") else branding.mark({**raw, **p, "series": part}); mark_x, mark_y = W / 2, (onscreen.UNDER_Y if box else onscreen.HANDLE_Y) * H
+    card = None
+    if clean: import kdrama; card = kdrama.title_layer(routing.title(p["title"], p.get("vibe"), branding.channel_of(p)), float(p.get("title_y") or onscreen.LOW_Y))      # the line at y 64%, gone before the climax
+    peak = co if co is not None and co < total else .6 * total; peak_img = None
     clip_title = p.get("title") or cover_maker.title("ranking" if p.get("ranks") else "clip", " ".join(w["w"] for w in words), sum(map(ord, name)))
     out = path(p.get("out", f"output/{name}.mp4")); out.parent.mkdir(parents=True, exist_ok=True); vig = look.Vignette() if p.get("vignette", hyped) else None; speech = np.zeros(int(total * fps) + 2, bool); t1 = time.time(); shot = None
     for w in words: speech[int(w["s"] * fps):int(w["e"] * fps) + 3] = True
@@ -311,6 +306,7 @@ def main():
     blur_at = {q["at"]: q["trans"] == "vblur" for q in P if q["trans"] in ("whip", "vblur")}                 # whip cuts and rank switches get a short motion blur
     blur_at.update({x: False for x, _, _ in ranks if x > 0 and x not in blur_at})
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.5f}", "-i", "-", "-i", f"{name}.wav", "-vf", f"ass={name}.ass:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), *tags(clip_title, branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, cwd=work)
+    film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()), loop)
     import speaker
     grade = p.get("tune", {}).get("grade"); table = f"lut3d={style.lut(grade)}" if grade else POP      # one look for every preset; "tune" is only for tests
     for k, q in enumerate(P):
@@ -357,10 +353,7 @@ def main():
             img = look.flash(img, t, flashes, fps)
             for x in exposures:                                             # short white burst, like an over-exposed frame
                 if 0 <= t - x < .12: k = .75 * (1 - (t - x) / .12); img = cv2.addWeighted(img, 1 - k, np.full_like(img, 255), k, 0)
-            if clean:
-                img = img.copy(); n_ = min(len(word), int(max(0, t - .3) / .11)); m_ = typed[n_, n_ < len(word) or int(t * 2) % 2 == 0]
-                if m_: kdrama.over(img, m_)
-                if t < card_end: kdrama.over(img, card, min(1.0, t / .4))
+            if clean: img = img.copy(); onscreen.draw(img, card[0], card[1] + card[0].shape[1] / 2, card[2] + card[0].shape[0] / 2, t, hook_end)
             if box: img = img.copy(); img[:y0] = 0; img[y1:] = 0           # effects stay inside the frame; the margins stay pure black
             if top_text or mark is not None or logo or pip is not None or hud or badge and t >= badge.at or debate and t >= debate.at or any(s.at <= t < s.end for s in stickers): img = img.copy()
             if hud: hud.draw(img, t)
@@ -370,16 +363,15 @@ def main():
             if pip is not None: split_hook.draw(img, pip, t, pip_x, pip_y)
             if logo: look.paste(img, logo[0], logo[1], logo[2])
             if mark is not None: look.paste(img, mark, mark_x, mark_y)
-            if top_text: look.paste(img, top_text[0], W / 2, top_text[1])
-            if top_text and peak_final is None and t >= peak: peak_final = img.copy()
-            enc.stdin.write(np.ascontiguousarray(img).tobytes())
-    enc.stdin.close()
+            if top_text: onscreen.draw(img, top_text[0], W / 2, top_text[1], t, hook_end)
+            film.add(img)
+    film.close(); enc.stdin.close()
     if enc.wait(): sys.exit("ffmpeg failed")
     ui = []                                                                # where the other graphics are, so the checker can see whether captions touch them
-    if top_text: ui.append({"name": "hook", "from": 0, "to": total, "box": top_text[2]})
-    if card: ui.append({"name": "title", "from": 0, "to": round(card_end, 2), "box": [card[1] / W, card[2] / H, (card[1] + card[0].shape[1]) / W, (card[2] + card[0].shape[0]) / H]})
-    if header: ui.append({"name": "header", "from": 0, "to": total, "box": [(header.x + 26 * U) / W, (header.y - 55 * U) / H, (header.x + header.g.im.shape[1] - 26 * U) / W, (header.y + 55 * U) / H]})
-    if board: ui.append({"name": "leaderboard", "from": 0, "to": total, "box": [0, board.TOP / H, (board.X + board.h + board.GAP + max(g.im.shape[1] for g in board.pill.values()) - 48 * U) / W, board.END / H]})
+    if top_text: ui.append({"name": "hook", "from": 0, "to": hook_end, "box": top_text[2]})
+    if card: ui.append({"name": "title", "from": 0, "to": hook_end, "box": [card[1] / W, card[2] / H, (card[1] + card[0].shape[1]) / W, (card[2] + card[0].shape[0]) / H]})
+    if header: ui.append({"name": "header", "from": 0, "to": onscreen.gone(total), "box": [(header.x + 26 * U) / W, (header.y - 55 * U) / H, (header.x + header.g.im.shape[1] - 26 * U) / W, (header.y + 55 * U) / H]})
+    if board: ui.append({"name": "leaderboard", "from": onscreen.GONE if header else 0, "to": total, "box": [0, board.TOP / H, (board.X + board.h + board.GAP + max(g.im.shape[1] for g in board.pill.values()) - 48 * U) / W, board.END / H]})
     if badge: ui.append({"name": "badge", "from": badge.at, "to": total, "box": [.5 - badge.im.shape[1] / W / 2, (badge.y - 60 * U) / H, .5 + badge.im.shape[1] / W / 2, (badge.y + 60 * U) / H]})
     if mark is not None: ui.append({"name": "watermark", "from": 0, "to": total, "box": [(mark_x - mark.shape[1] / 2) / W, (mark_y - 24 * U) / H, (mark_x + mark.shape[1] / 2) / W, (mark_y + 24 * U) / H]})
     if debate: ui.append({"name": "debate line", "from": debate.at, "to": total, "box": [.5 - debate.im.shape[1] / W / 2, (debate.y - 60 * U) / H, .5 + debate.im.shape[1] / W / 2, (debate.y + 60 * U) / H]})
@@ -389,8 +381,7 @@ def main():
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
     (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "layout": p.get("layout"), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
-    if peak_final is not None: cover = out.with_name(out.stem + "_cover.jpg"); cover.write_bytes(cv2.imencode(".jpg", peak_final, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes())    # it already carries its words
-    else: cover = cover_maker.make(out, clip_title, clean=peak_img)
+    cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")
     if not a.no_qa and not a.seconds:
         import qa_check; qa_check.check(out)

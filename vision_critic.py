@@ -6,8 +6,8 @@ import json, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import cv2, numpy as np
-import look, qa_check
-W, H, STEP, LOW_Y = 1080, 1920, .5, 1490
+import look, onscreen, qa_check
+W, H, STEP, LOW_Y = 1080, 1920, .5, int(onscreen.LOWEST * 1920)
 TIGHT, MOST_TIGHT = .46, .35                              # a face this tall (share of the picture) is a tight close-up; a film or drama edit may have them in this share of its time (user, 2026-12-30)
 SKIP = ("watermark", "reaction preview", "sponsor")        # see-through, or meant to show a face
 
@@ -76,7 +76,7 @@ def reframe(plan, report):
     """A changed plan that may fix what failed, or None when there is nothing to move."""
     if report["passed"] or plan.get("style") in ("wasted_meme", "wasted_trilogy"): return None
     new = dict(plan)
-    if "captions" in report["covered"] and plan.get("caption_y", 1190) < LOW_Y: new["caption_y"] = LOW_Y
+    if "captions" in report["covered"] and plan.get("caption_y", 0) < LOW_Y: new["caption_y"] = LOW_Y
     if "leaderboard" in report["covered"] and plan.get("face_bias", .12) < .22: new["face_bias"] = .22
     return new if new != plan else None
 

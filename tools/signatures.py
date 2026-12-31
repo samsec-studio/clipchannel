@@ -32,7 +32,7 @@ def badge(channel, sid):
 
 def drift():
     """What the renderers use and the file does not say, or the other way round."""
-    import branding, caps, common, kdrama
+    import branding, caps, common, kdrama, onscreen
     S = load(); C = branding.channels(); out = []; same = lambda what, a, b: a == b or out.append(f"{what}: the file says {a!r}, the engine uses {b!r}")
     same("colour", S["colour"]["filter"], common.POP); same("sharpening", S["colour"]["sharpen"], common.CAS)
     for c, q in S.items():
@@ -40,6 +40,8 @@ def drift():
         same(f"{c} colour", q["colour"], "POP"); same(f"{c} handle", q["handle"], C[c]["handle"]); same(f"{c} wordmark", q["wordmark"], C[c]["wordmark"]); same(f"{c} font", q["letters"]["font"], common.FONT_NAME)
         if "caption_y" in q["letters"]: same(f"{c} captions", q["letters"]["caption_y"], caps.CAPTION_Y)
         if "title_y" in q["letters"]: same(f"{c} title", q["letters"]["title_y"], kdrama.TITLE_Y)
+        if "accent" in q["letters"]: same(f"{c} spoken word", q["letters"]["accent"], onscreen.ACCENT.get(c))
+        if "handle_y" in q["letters"]: same(f"{c} name", q["letters"]["handle_y"], onscreen.HANDLE_Y)
         if q["sound"]["name"] not in MADE or q["sound"]["at"] not in ("intro", "drop"): out.append(f"{c}: its sound is unknown")
     return out
 

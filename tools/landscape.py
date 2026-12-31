@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import cv2, numpy as np
 import zlib
-import beat_map, branding, dsp, mixer, outcome, quality_gate, routing, signatures, vibe_matcher
+import beat_map, branding, dsp, mixer, onscreen, outcome, quality_gate, routing, signatures, vibe_matcher
 import visual_director
 from visual_director import board, far_goal, numbers, who_is
 from common import CAS, FLASH, FONT, POP, SWS, master, tags, ytdlp
@@ -363,10 +363,10 @@ def render(p):
     t0 = time.time(); out = ROOT / p["out"]; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True); path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; C = np.array(p["cuts"]); edges = np.round((C - C[0]) * FPS).astype(int); edges[-1] -= 3; total = edges[-1] / FPS; song = path(p["music"])
     n0 = sum(p.get("beats") or ()); first = p["shots"][n0] if p.get("flash_first") and total > 8 and 0 < n0 < len(p["shots"]) else None; ahead = min(round(FLASH * FPS), int((first["hold"] - .02) * FPS)) if first else 0; ahead = ahead if ahead >= FPS // 2 else 0; early = ahead / FPS      # football_aura (user, 2026-12-31): the picture of the drop for 0.75 s, two white frames, then the lead-up
     silent = work / f"{out.stem}_v.mp4"; mark, mx, my = watermark(); mh, mw = mark.shape[:2]; deed = range(*(p.get("beats") or (0, 0)))      # the shots of the goal, the knockout, the overtake: a speed ramp into them and a slow push-in
-    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", f"{POP},{CAS},transpose=1", "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE)
+    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", f"{POP},{CAS},transpose=1", "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE); film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()))      # its last three pictures flow into the first one
     def shot(k): q = p["shots"][k]; return list(smooth(path(q["source"]), q["t"], int(edges[k + 1] - edges[k]), q["hold"], k in deed))
     for j, img in enumerate(smooth(path(first["source"]), first["t"], ahead, first["hold"]) if ahead else ()):
-        img = img.copy(); box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + 255 * mark).astype(np.uint8); enc.stdin.write(img.tobytes())
+        img = img.copy(); box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + 255 * mark).astype(np.uint8); film.add(img)
     beat = [k for k in range(1, len(C) - 1) if beat_map.off_beat(song, [C[k]]) <= .05]      # the shots that start on a kick or snare
     with cf.ThreadPoolExecutor(2) as pool:                                   # the next shot is prepared while this one is written
         coming = [pool.submit(shot, 0), pool.submit(shot, 1)]; i = 0
@@ -378,9 +378,9 @@ def render(p):
                 if ahead and k == 0 and j < 2: w_ = .92 if j == 0 else .5; img = cv2.addWeighted(img, 1 - w_, np.full_like(img, 255), w_, 0)
                 if k in deed: img = nearer(img, 1 + MICRO * (j + 1) / len(F))
                 img = img.copy(); box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + 255 * mark).astype(np.uint8)
-                enc.stdin.write(img.tobytes()); i += 1
+                film.add(img); i += 1
             if not CI: print(f"  shot {k + 1} of {len(p['shots'])}, {time.time() - t0:.0f}s", flush=True)
-    enc.stdin.close()
+    film.close(); enc.stdin.close()
     if enc.wait(): raise RuntimeError("ffmpeg failed")
     total += early; base = float(C[0]) - early                             # the song simply starts that much sooner, so every cut stays on its hit
     x = mixer.read(song, max(0.0, base), total); x = np.concatenate([np.zeros((int(max(0.0, -base) * mixer.SR), 2), np.float32), x]); x = np.pad(x, ((0, max(0, int(total * mixer.SR) - len(x))), (0, 0)))[:int(total * mixer.SR)]; drop = float(p.get("drop", C[len(C) // 2])) - base; level = mixer.lufs(x); bed = p.get("bed"); crowd = 0.0

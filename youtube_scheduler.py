@@ -99,6 +99,14 @@ def next_slot(h, now=None):
             if t >= now + timedelta(minutes=30) and z not in taken: return z
     raise RuntimeError("No free posting time in the next 30 days.")
 
+def localized(body, channel):
+    """The request with a Spanish and a Portuguese title and description for Lumacue and NEARR (tools/localize.py), or as it was."""
+    import localize
+    try: L = localize.words(body["snippet"]["title"], body["snippet"]["description"], channel)
+    except Exception as x: print(f"no translations this time ({type(x).__name__})"); L = {}      # no upload is lost because of them
+    return {**body, "snippet": {**body["snippet"], "defaultLanguage": "en"}, "localizations": L} if L else body
+def plain_body(body): return {"snippet": {k: v for k, v in body["snippet"].items() if k != "defaultLanguage"}, "status": body["status"]}
+
 def upload(file, title, description="", tags=(), at=None, niche="mixed", comment=None, extra=None, privacy="private", features=None):
     """at: None = private, 'next' = next free time, or a UK time. comment: True = from promo_comments.json, or your own text. Returns the history entry."""
     notify.stop_in_preview()
@@ -108,7 +116,13 @@ def upload(file, title, description="", tags=(), at=None, niche="mixed", comment
     if at and not when: d = datetime.fromisoformat(at); d = d.astimezone(timezone.utc) if d.tzinfo else (lambda q: q - (uk(q) - q))(d.replace(tzinfo=timezone.utc)); when = d.strftime("%Y-%m-%dT%H:%M:%SZ")
     clean = lambda s: s.replace("<", "").replace(">", ""); own = comment if isinstance(comment, str) else None; text = promo.comment(niche, len(h["videos"]), own) if own or comment and notify.setting("PROMO_CTA_ENABLED").lower() == "true" else None      # no app offer while training
     body = {"snippet": {"title": shorts_title(title), "description": clean(description)[:4900], "tags": list(tags)[:30], "categoryId": "17" if niche.startswith("football") else "24"}, "status": {"privacyStatus": "private" if when else privacy, "selfDeclaredMadeForKids": False, **({"publishAt": when} if when else {})}}
-    _, hd, _ = call(API + "/upload/youtube/v3/videos?uploadType=resumable&part=snippet,status", json.dumps(body).encode(), {**auth(), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/mp4"}); link = {k.lower(): v for k, v in hd.items()}["location"]; step = 8 * 1024 * 1024; pos = 0; r = {}; stuck = 0
+    body = localized(body, (extra or {}).get("channel"))
+    def start(b): return call(API + f"/upload/youtube/v3/videos?uploadType=resumable&part={','.join(b)}", json.dumps(b).encode(), {**auth(), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/mp4"})[1]
+    try: hd = start(body)
+    except RuntimeError as x:
+        if "localizations" not in body or "said 400" not in str(x): raise
+        print("YouTube did not take the translations: it goes up in English alone"); hd = start(plain_body(body))
+    link = {k.lower(): v for k, v in hd.items()}["location"]; step = 8 * 1024 * 1024; pos = 0; r = {}; stuck = 0
     with open(file, "rb") as f:
         while not r.get("id"):
             f.seek(pos); b = f.read(step)

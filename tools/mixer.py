@@ -164,10 +164,16 @@ def effects(cues, total):
         x = x[:max(0, N - i)]; f = min(len(x), int(.001 * SR)); x[:f] *= np.linspace(0, 1, f)[:, None]; out[i:i + len(x)] += x
     return out
 
+def bridge(x, long=.25):
+    """The last quarter of a second swells into the opening: the first 0.25 s run backwards under it, so that the replay starts out of the end (user, 2026-12-31)."""
+    n = int(long * SR)
+    if len(x) < 8 * n: return x
+    x = x.copy(); r = np.linspace(0, 1, n, dtype=np.float32)[:, None] ** 2; x[-n:] = x[-n:] * (1 - .4 * r) + .45 * r * x[:n][::-1]; return x
+
 def finish(x, wav, head=True, tail=True, limit=.75, loop=False):
     """Loop fade, static gain plus a peak limiter, repeated until the whole clip measures -14 LUFS. head/tail: off where this is only a part of a longer video."""
     import branding, sponsor
-    if loop: n = min(len(x) // 4, int(.008 * SR)); r = np.linspace(0, 1, n, dtype=np.float32)[:, None]; x = x.copy(); x[:n] *= r; x[-n:] *= r[::-1]      # only so short that the jump back to the start does not click
+    if loop: x = bridge(x); n = min(len(x) // 4, int(.008 * SR)); r = np.linspace(0, 1, n, dtype=np.float32)[:, None]; x = x.astype(np.float32); x[:n] *= r; x[-n:] *= r[::-1]      # only so short that the jump back to the start does not click
     else: x = branding.fade(x, SR, head, tail)
     if tail: x = sponsor.audio(x, SR)
     g = db(np.clip(-14 - lufs(x), -20, 20))

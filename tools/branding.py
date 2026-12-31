@@ -1,9 +1,9 @@
-"""Page watermark and the loop fade: config/branding.json. The handle of each channel: config/channels.json."""
+"""The account name on the picture and the loop fade: config/branding.json. Where it stands: onscreen.py (HANDLE_Y, UNDER_Y). The handle of each channel: config/channels.json."""
 import json, re
 import numpy as np
 from common import FONT, ROOT
 
-DEFAULT = {"enabled": True, "default_channel": "channel_doomroast", "opacity": .26, "x": .76, "y": .14, "loop_fade_s": .35}
+DEFAULT = {"enabled": True, "default_channel": "channel_doomroast", "opacity": .40, "loop_fade_s": .35}
 def load():
     f = ROOT / "config/branding.json"; return {**DEFAULT, **(json.loads(f.read_text(encoding="utf-8")) if f.exists() else {})}
 
@@ -49,10 +49,6 @@ def mark(plan, size=40):
     import signatures; below = signatures.badge(channel_of(plan), plan.get("series")) if plan.get("series") else ""      # Doomroast: the name of the series, small, under the handle (user, 2026-12-31)
     f = ImageFont.truetype(str(FONT), size); small = ImageFont.truetype(str(FONT), int(size * .62)); w, h = int(max(f.getlength(name), small.getlength(below))) + int(24 * U), int(size * (2.5 if below else 1.6)); y = size * .8; s = Image.new("RGBA", (w, h)); [ImageDraw.Draw(s).text((w / 2, a + 2 * U), t, font=b, fill=(0, 0, 0, 255), anchor="mm") for t, b, a in ((name, f, y), (below, small, y + size * .95)) if t]; im = s.filter(ImageFilter.GaussianBlur(3 * U))
     [ImageDraw.Draw(im).text((w / 2, q), t, font=b, fill=(255, 255, 255, 255), anchor="mm") for t, b, q in ((name, f, y), (below, small, y + size * .95)) if t]; a = np.array(im); a[:, :, 3] = (a[:, :, 3] * float(c["opacity"])).astype(np.uint8); return a[:, :, [2, 1, 0, 3]].copy()
-
-def place(picture, width):
-    """Centre of the watermark across the screen, kept off the right edge for a long handle."""
-    return min(load()["x"] * width, .95 * width - (picture.shape[1] / 2 if picture is not None else 0))
 
 def fade(x, rate, head=True, tail=True):
     """Sound faded in and out over loop_fade_s, so the loop point has no click."""

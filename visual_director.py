@@ -36,18 +36,18 @@ PAYOFF = {     # what a moment must be to count at all; "false" scores 0, howeve
     "sport": "true only for a clear aura moment of a fighter, driver or athlete: a knockout, an overtake, a walk-out or stare with presence, a win or a big emotion close to the camera; false for a crowd, a studio or an interview"}
 SCALE = (" Use the whole scale: 90 to 100 is a clip a stranger would rewatch or send to a friend, clear, complete and with a strong payoff; 75 to 89 is good but ordinary; 50 to 74 is weak; under 50 nothing happens.")
 MEMES = ("wasted_meme", "jaw_meme")                                       # these write a whole caption, in three drafts
-TITLE = "2 to 4 words, at most 22 characters, a bold line about what is visibly happening, in the style of {}"
+LINE = hook_lab.rule("channel_lumacue") + "; at most 60 characters"
 KINDS = {      # what counts, the name of the line to write, how to write it
     "kdrama": ("The video is a drama scene for a fast edit. High scores: a confrontation, a fight, a stunt, a plot twist, tears, an embrace or a kiss, visible shock.",
-               "title", '2 to 4 words, at most 22 characters, a bold line about what is visibly happening, in the style of "DEFINE REVENGE:" or "LOWER YOUR VOICE."'),
+               "title", LINE),
     "kdrama_action": ("The video is a drama scene for a fast action edit. High scores: a fight, a stunt, a confrontation, a standoff, a cold stare, an entrance with presence. Romance and crying score under 50.",
-                      "title", '2 to 4 words, at most 22 characters, a bold line about what is visibly happening, in the style of "DEFINE REVENGE:" or "LOWER YOUR VOICE."'),
+                      "title", LINE),
     "football": ("The video is football footage for an aura edit. High scores: a skill, a goal, a celebration, a stare or a walk-out with presence, a star player close to the camera. If it is not football, score under 30.",
-                 "title", TITLE.format('"THE GOAT:" or "TOO EASY:"')),
+                 "title", LINE),
     "wasted_meme": ("The video is a meme clip. High scores: a visible gag, fail, surprise or big reaction.",
                     "caption", hook_lab.rule("channel_doomroast")),
     "couples_meme": ("The video is a real moment between two lovers, for a warm, emotional edit with music. High scores: longing, visible affection, a reunion, a surprise that lands, tears, somebody protecting the other. If it does not show a couple, score under 50.",
-                     "title", TITLE.format('"SHE KNEW:" or "ONLY YOU:"')),
+                     "title", LINE),
     "stream": ("The video is a finished short clip from a livestream, a streamer or football. High scores: it builds to a shock, a fail, a skill, a goal, a big reaction or a punchline.", None, ""),
     "action": ("The video is a movie fight or stunt. High scores: hits, falls, chases, weapons drawn, visible impact.",
                "caption", hook_lab.rule("channel_doomroast")),
@@ -56,17 +56,17 @@ KINDS = {      # what counts, the name of the line to write, how to write it
     "skit": ("The video is a comedy sketch or a creator losing it. High scores: it builds to a visible gag, rage, a roast that lands or an absurd turn.",
              "hook", hook_lab.rule("channel_doomroast") + "; at most 48 characters, without giving the punchline away"),
     "romance": ("The video is a love scene from a film or drama. High scores: longing, jealousy, a confession, a kiss, tears, somebody protecting somebody. Judge what is FELT from faces and touch: many viewers will not know the language.",
-                "title", TITLE.format('"SHE KNEW:" or "DEFINE LOVE:"')),
+                "title", LINE),
     "cinema": ("The video is a powerful film scene. High scores: presence, a stare, a walk with weight, a speech or silence that lands, a comeback, awe.",
-               "hook", "3 to 6 words in capitals, one emoji at the end, at most 40 characters, cold and simple, natural spoken English like 'NOBODY SAID A WORD 🥶' (never copy it), about what is visibly happening"),
+               "hook", hook_lab.rule("channel_lumacue") + "; at most 48 characters"),
     "jaw_meme": ("The video is a real moment that makes people stop: a heroic save, a reflex, a rare skill. High scores: a clear build-up, danger or difficulty you can see, and the moment itself in full. If somebody is badly hurt, score 0.",
                  "caption", hook_lab.rule("channel_doomroast") + "; impressed, not mocking"),
     "reunion_meme": ("The video is a real emotional reunion of a couple. High scores: running to each other, a surprise that lands, a partner protecting the other, tears and embraces you can see. If the two are not a couple, score under 50.",
-                     "title", TITLE.format('"SHE WAITED:" or "FINALLY HOME:"')),
+                     "title", LINE),
     "anime": ("The video is an anime fight. High scores: fast exchanges, power-ups, impact frames, a finishing move, a cold entrance.",
-              "title", TITLE.format('"NO MERCY:" or "HE WOKE UP:"')),
+              "title", LINE),
     "sport": ("The video is real footage of combat sport, motor racing or another sport for an aura edit. High scores: a knockout, an overtake, a walk-out or stare with presence, a win. If it is not real sport, score under 30.",
-              "title", TITLE.format('"TOO EASY:" or "ONE PUNCH:"'))}
+              "title", LINE)}
 FILMED = ("kdrama", "kdrama_action", "movie_action", "romance", "cinema")      # real films and dramas, which fill a phone screen from top to bottom
 FRAMING = ("Framing decides (the picture is cropped to a tall phone screen at its full height, never zoomed): strongly prefer medium, waist-up, knee-up and full-body shots, in which the clothes, the posture, the hands and the room behind the person are clearly seen. "
            "A tight face close-up, where the face from chin to forehead fills more than about two fifths of the picture height or the head is cut off, is the wrong choice. ")      # user, 2026-12-30
@@ -157,7 +157,7 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(),
     want, key, how = KINDS[kind]
     if key in ("title", "hook") and (channel or HOME.get(kind)) in routing.LINES: how = routing.LINES[channel or HOME.get(kind)]      # Lumacue: a cold prefix; NEARR: one sentence that hurts
     account = channel or HOME.get(kind); niche = routing.NICHE.get(account)      # what this account is about (user, 2026-12-31)
-    line_wanted = f"and {key} ({how}" + ("; give three different drafts in a list, best first, and count the words of each: 6 to 9" if kind in MEMES else "") + "). " if key else ""
+    line_wanted = f"and {key} ({how}" + ("; give three different drafts in a list, best first, and count the words of each: 5 to 8" if kind in MEMES else "") + "). " if key else ""
     basis = "counts what you see together with the words said" if kind in ("stream", "wasted_meme", "skit") else "counts only what you can SEE: physical action, comedy or clear emotion. People merely standing or sitting and talking score under 50"
     answers = ask("The picture is a grid of frames from one video, in time order, left to right and top to bottom. Each frame has its time in its top-left corner. " + want +
                     f" visual_score is 0 to 100 and {basis}.{SCALE} "
@@ -435,12 +435,12 @@ def look(got, kind, key, start, end, niche=False, home=None):
     climax = at(got.get("climax_sec"), round((start + end) / 2, 2)); heroes = got.get("hero_closeups")
     drafts = got.get(key, "") if key else ""; drafts = drafts if isinstance(drafts, list) else [drafts]
     drafts = [" ".join(re.sub(r"[*_`#\"]", "", str(d)).split()) for d in drafts]      # it sometimes adds markdown
-    line = next((d for d in drafts if d and not caption_linter.problems(d) and not brain.blocked(d)), drafts[0] if drafts else "") if kind in MEMES else (drafts[0] if drafts else "")
+    line = hook_lab.tensest([d for d in drafts if d and not caption_linter.problems(d) and not brain.blocked(d)] or drafts) or "" if kind in MEMES else (drafts[0] if drafts else "")
     if key in ("title", "hook") and (home or HOME.get(kind)) in routing.LINES: line = routing.title(line, None, home or HOME.get(kind)) if line else None
-    elif key == "title": line = line if 6 <= len(line) <= 24 and 2 <= len(line.split()) <= 4 and not brain.blocked(line) else None
+    elif key == "title": line = hook_lab.good_line(line, 60)
     elif not key: line = None
-    elif key == "hook": line = line if hook_lab.good_line(line, 52) else None
-    elif kind == "action": line = line if hook_lab.good_line(line, 60) else None
+    elif key == "hook": line = hook_lab.good_line(line, 52)
+    elif kind == "action": line = hook_lab.good_line(line, 60)
     else: line = line if line and not caption_linter.problems(line) and not brain.blocked(line) else None
     return {"score": score, "passed": score >= MIN_SCORE, "why": why, "what": str(got.get("what", ""))[:200], "setup_start": at(got.get("setup_start"), start), "climax_sec": climax, "end_sec": at(got.get("end_sec"), end),
          "hero_closeups": [t for t in (at(q, None) for q in (heroes if isinstance(heroes, list) else [])) if t is not None][:8], "burned_text": got.get("burned_text") is True, "zoomed": got.get("source_zoomed") is True, "line": line}

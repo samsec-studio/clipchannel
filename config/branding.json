@@ -1,9 +1,7 @@
 {
- "_help": "The handles are in config/channels.json. enabled false = no watermark. x, y is the centre of the handle, 0,0 = top left. loop_fade_s is the sound fade at both ends.",
+ "_help": "The handles are in config/channels.json. enabled false = no watermark. Its place is in tools/onscreen.py: centred at y 82%, or y 74% right under a wide picture. loop_fade_s is the sound fade at both ends.",
  "enabled": true,
  "default_channel": "channel_doomroast",
- "opacity": 0.26,
- "y": 0.14,
- "loop_fade_s": 0.35,
- "x": 0.76
+ "opacity": 0.4,
+ "loop_fade_s": 0.35
 }
