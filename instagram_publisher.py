@@ -34,6 +34,10 @@ def account(channel): return accounts().get(channel)
 def connect():
     print("You need, from developers.facebook.com (GITHUB_CLOUD_SETUP.md, Part 4):\n  the app's ID, its secret, and a user token from the Graph API Explorer.\nWhat you paste is not shown on screen.")
     app = input("App ID: ").strip(); secret = getpass.getpass("App secret: ").strip(); short = getpass.getpass("Token from the Graph API Explorer: ").strip()
+    build(app, secret, short)
+
+def build(app, secret, short):
+    """Trades a user token for the lasting Page logins of our accounts and writes them to credentials/instagram.json. An account that is not found keeps its old entry. Returns the accounts that were found."""
     long = send(f"{API}/oauth/access_token?" + urllib.parse.urlencode({"grant_type": "fb_exchange_token", "client_id": app, "client_secret": secret, "fb_exchange_token": short}))["access_token"]
     pages = graph("me/accounts?fields=name,access_token,instagram_business_account%7Bid,username%7D&limit=100", long).get("data", [])
     wanted = {c["handle"].lstrip("@").lower(): name for name, c in channels().items()}; got = {}
@@ -44,7 +48,8 @@ def connect():
         FILE.parent.mkdir(exist_ok=True); FILE.write_text(json.dumps({**accounts(), **got}, indent=1), encoding="utf-8")
         if os.name != "nt": os.chmod(FILE, 0o600)
     for user, name in wanted.items(): print(f"  @{user}: " + ("connected" if name in got else "NOT found (is it linked to a Page, and was that Page ticked when you made the token?)"))
-    if got: print("Saved credentials/instagram.json. Keep it secret. For GitHub, paste the whole file into the secret IG_ACCOUNTS_JSON.")
+    if got: print("Saved credentials/instagram.json. Keep it secret. To bring it to GitHub and Cloudflare: python tools/sync_instagram.py")
+    return got
 
 def check():
     if not accounts(): sys.exit("No Instagram login yet: run 'python instagram_publisher.py connect'.")

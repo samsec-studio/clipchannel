@@ -112,7 +112,7 @@ Posting uses Meta's official API. Uploading a file straight from the machine nee
 2. At https://developers.facebook.com make an app of type **Business** and add **Facebook Login for Business**. For your own accounts Standard Access is enough: no App Review.
 3. In **Tools > Graph API Explorer** pick your app, add the permissions `instagram_basic`, `instagram_content_publish`, `instagram_manage_comments` (for the first comment), `pages_show_list`, `pages_read_engagement`, `instagram_manage_insights` for the weekly brain (and `business_management` if the Pages sit in a business portfolio), press **Generate Access Token** and tick all three Pages.
 4. Run `.venv\Scripts\python instagram_publisher.py connect` and paste the app ID, app secret and that token. It saves `credentials/instagram.json`; the Page logins in it do not run out unless you change your password or remove the app.
-5. Paste the whole file into the GitHub secret `IG_ACCOUNTS_JSON`.
+5. Bring it to GitHub and to the Cloudflare Worker: `.venv\Scripts\python tools\sync_instagram.py`. Instead of step 4 you can also put `META_APP_ID`, `META_APP_SECRET` and `META_ACCESS_TOKEN` into `.env`: the script then does step 4 itself. `--check` only tests, nothing is sent anywhere.
 6. Post one test (`instagram_publisher.py post output\...mp4 --channel doomroast`) and check from another account that people can see it: Meta's pages do not say whether an app still in development mode posts publicly.
 
 A Reel is public the moment it is posted. Each tournament run posts its best clip only.

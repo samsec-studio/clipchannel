@@ -47,7 +47,7 @@ Open a terminal in the project folder:
 - [ ] Put that address in `wrangler.toml` after `PUBLIC_URL = `, between the quotes
 - [ ] Add the secrets. Each command asks for the value; it is not shown:
   - `npx wrangler secret put LINK_KEY` (any long random text)
-  - `npx wrangler secret put IG_ACCOUNTS_JSON` (everything inside `credentials\instagram.json`)
+  - `IG_ACCOUNTS_JSON`: run `.venv\Scripts\python tools\sync_instagram.py` in the project folder; it sends `credentials\instagram.json` to GitHub and here
   - `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID` (so it can tell you what it posted)
 - [ ] `npx wrangler deploy` again
 
