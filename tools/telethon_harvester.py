@@ -7,11 +7,12 @@ It works only with TG_API_ID and TG_API_HASH (free, my.telegram.org) and TG_SESS
 Every file passes the same gate as YouTube footage (tools/quality_gate.py). On GitHub packs up to 4K are taken too (user, 2026-12-31) and stored at 1080p; this PC takes 1080p only. For Lumacue and NEARR it is cut into single shots (tools/shot_slicer.py), for Doomroast it stays whole, with its sound.
 Each run takes at most ten packs for each account, the emptiest account first, and none when its room in the vault is full (tools/stock.py), the same file never twice (SHA-256 list in the vault), and nothing from a source you rejected
 (tools/patterns.py). One pack gives up to eight separate arcs. On GitHub harvest_vault.yml runs it twice a day; daily_shorts.yml asks again before the drawing, only when that run is long ago.
+A post without a video of its own may link to one on Mega or Google Drive: tools/tg_links.py (on GitHub).
 It reads; it never writes, joins or forwards anything."""
-import collections, hashlib, json, os, re, subprocess, sys, tempfile, time, unicodedata
+import collections, hashlib, json, os, re, subprocess, sys, tempfile, time, types, unicodedata
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-import notify, quality_gate, routing
+import notify, quality_gate, routing, tg_links
 KEYS = ("TG_API_ID", "TG_API_HASH", "TG_SESSION_STRING"); STATE = "state/telegram.json"; HERE = ROOT / STATE      # one memory for this PC and GitHub, in the vault: when it last asked, what it saw, the fingerprints of the files
 GRADED = re.compile(r"(?i)(?<!no )(?<!without )(?:\bwith (?:4k )?cc\b|(?<!no )(?<!without )(?<!with )(?<!4k )\bcc\b)")      # "with cc": a colour grade of the uploader; the same pack mostly stands there without it
 NEWEST, EACH, LOADS, LARGEST, LEAST, LONGEST = 100, 10, 45, 4.2e9, 20, 45 * 60         # messages looked at in each channel, good packs for each account a run (user, 2026-12-31: up to ten), downloads of a run in all, good or not (a new account), bytes, seconds (a shorter clip holds no story; over PLAIN seconds only what calls itself a scene pack: never a film or an episode)
@@ -45,7 +46,7 @@ def state():
 
 def keep(st):
     import r2
-    st["seen"] = st["seen"][-4000:]; st["files"] = dict(list(st["files"].items())[-2000:])
+    st["seen"] = st["seen"][-4000:]; st.update({"links": dict(list(st["links"].items())[-6000:])} if "links" in st else {}); st["files"] = dict(list(st["files"].items())[-2000:])
     if r2.ready(): r2.put_json(STATE, st)
     else: HERE.parent.mkdir(exist_ok=True); HERE.write_text(json.dumps(st), encoding="utf-8")
 
@@ -203,15 +204,16 @@ def scenes_of(F, channel, key, title, credit, url, source, query):
     return n
 
 def files_in(c, name, st):
-    """The messages of a channel that carry a file: the newest hundred, and a hundred older ones, further back each time the last ones held nothing new. Returns (messages, the oldest number of the older ones)."""
+    """The messages of a channel that carry a file or a link to one: the newest hundred, and a hundred older ones, further back each time the last ones held nothing new. Returns (messages, the oldest number of the older ones)."""
     L = list(c.iter_messages(name, limit=NEWEST)); far = min(st["deep"].get(name.lower()) or 10 ** 9, min((m.id for m in L), default=0))
-    if len(L) < NEWEST or far <= 1: return [m for m in L if m.file], None
-    time.sleep(2); old = list(c.iter_messages(name, limit=NEWEST, offset_id=far)); return [m for m in L + old if m.file], (min((m.id for m in old), default=1), {m.id for m in old})
+    some = lambda m: m.file or tg_links.find(m)[0]
+    if len(L) < NEWEST or far <= 1: return [m for m in L if some(m)], None
+    time.sleep(2); old = list(c.iter_messages(name, limit=NEWEST, offset_id=far)); return [m for m in L + old if some(m)], (min((m.id for m in old), default=1), {m.id for m in old})
 
 def look(c, st, yes=True):
     """[(channel, message, key, account, kind)] of what is worth a download, newest first, and how many files were left out for what reason. Two small questions for each channel."""
     import patterns; from telethon.errors import FloodError, RPCError
-    out, open_, why = [], [], {}; done = set(st["seen"])
+    out, open_, why = [], [], {}; done = set(st["seen"]); have = tg_links.tools()
     for q in channels():
         name = q["name"].lstrip("@")
         try: L, older = files_in(c, name, st)
@@ -219,6 +221,13 @@ def look(c, st, yes=True):
         except (RPCError, ValueError) as x: print(f"telegram: a channel could not be read ({type(x).__name__})", flush=True); continue
         time.sleep(3 if yes else 1); new = set()
         for m in L:
+            if not m.file or fits(m.file) == "not a video file":            # no video of its own: perhaps a link to one
+                for link, title in tg_links.find(m)[0]:
+                    k = tg_links.mark(link); p = types.SimpleNamespace(id=m.id, message=title, file=None, link=link)
+                    no = "links to a service this machine has no program for" if link[0] not in have else "linked files seen before" if st.get("links", {}).get(k, 0) >= tg_links.TRIES or any(q[2] == k for q in out + open_) else wanted(q, p)
+                    if no: why[no] = why.get(no, 0) + 1; continue
+                    place = home(title) or (tuple(q["home"]) if q.get("home") else None); new.add(m.id); (out if place else open_).append((name, p, k, *(place or ())))
+                if not m.file: continue
             key = f"tg_{name.lower()}_{m.id}"[-36:]; print_ = f"{m.file.size}_{round(m.file.duration or 0)}"
             no = "seen before" if key in done else fits(m.file) or wanted(q, m) or ("the same file again" if print_ in st["files"] else "")
             if no: why[no] = why.get(no, 0) + 1; continue
@@ -232,6 +241,16 @@ def look(c, st, yes=True):
     for a in ACCOUNTS: turn = collections.Counter(); rank = {id(q): (turn.update([q[0]]) or turn[q[0]]) for q in left if q[3] == a}; left.sort(key=lambda q: rank.get(id(q), 0))      # one pack of every channel, then the second of each
     import weights                                                          # sources of videos that did well come first, one pick in five tries a new one
     return [q for a in ACCOUNTS for q in weights.order([q for q in left if q[3] == a], lambda q: f"@{q[0]}/{q[4]}", channel=a, text=lambda q: words(q[1]))], why
+
+def linked(q, st, to, most):
+    """(why a linked file is of no use or "", its files, its SHA-256): asked about, fetched, measured like a file on Telegram, and a long one cut to its busiest stretches. Raises tg_links.Later when it may be tried again."""
+    _, m, k, *_ = q; st["links"][k] = st["links"].get(k, 0) + 1; keep(st)
+    no = tg_links.look(m.link) or tg_links.fetch(m.link, to); st["links"][k] = tg_links.TRIES      # an answer, whatever it is: never again
+    if no: return no, [], ""
+    m.file = tg_links.about(to)
+    if no := "not a video file" if not m.file else fits(m.file) or wanted({"home": 1}, m): return no, [], ""
+    if m.file.size <= PART * 1.25: return "", [to], digest(to)
+    big = to.with_name("whole_" + to.name); to.rename(big); F = stretches(tg_links.Disk(big), types.SimpleNamespace(file=m.file, media=None), to, most) or [big]; return "", F, digest(big)
 
 def turns(L, got, tries, each, have, full):
     """The next pack: from the account that has the least footage, as long as it may still get one. None when nobody may."""
@@ -253,24 +272,34 @@ def run(yes=True, each=EACH):
     ready = r2.ready(); full = {a: ready and stock.full(a) for a in ACCOUNTS}; have = {a: len(stock.arcs(a)) if ready else 0 for a in ACCOUNTS}
     if yes and all(full.values()): print("telegram: every account has enough footage", flush=True); return 0
     if yes and st.get("lines") != most(): st.update(deep={}, lines=most())      # other sizes are taken than before: the older pages are worth another look
+    if yes and "links" not in st: st.update(deep={}, links={})             # links count from now on: the older pages are worth another look
     if yes: st.update(last=now, busy=now); keep(st)
     from telethon.errors import FloodError, RPCError
-    c = client(); c.connect(); got = {a: 0 for a in ACCOUNTS}; tries = dict(got); arcs = 0; no_ = collections.Counter(); strikes = collections.Counter(); own = {q["name"].lstrip("@").lower() for q in listed()}
+    c = client(); c.connect(); got = {a: 0 for a in ACCOUNTS}; tries = dict(got); arcs = 0; no_ = collections.Counter(); strikes, slow, links = collections.Counter(), collections.Counter(), 0; own = {q["name"].lstrip("@").lower() for q in listed()}
     try:
         if not c.is_user_authorized(): print("telegram: the login is no longer valid (python tools/telethon_harvester.py --login)", flush=True); import notify; notify.alert("telegram", "🔑 The Telegram login that collects footage is no longer valid. On your PC: python tools/telethon_harvester.py --login, then update the secret TG_SESSION_STRING."); return 0
         hubs, stop = tg_channels.discover(c, lambda m: fits(m.file) or wanted({"home": 1}, m), own) if yes else (tg_channels.load(), False)
         if stop: return 0
         _found["names"] = tg_channels.names(hubs, own); of = {q["name"].lstrip("@"): q for q in channels()}
         if yes and _found["names"]: [hubs["channels"][n].update(read=round(now)) for n in _found["names"]]; tg_channels.keep(hubs)
-        L, why = look(c, st, yes); print(f"telegram: {len(L)} packs fit ({sum(quality_gate.lines_of({'width': q[1].file.width, 'height': q[1].file.height}) > 1134 for q in L)} of them 1440p or 4K)" + "".join(f", {n} {w}" for w, n in sorted(why.items(), key=lambda q: -q[1])), flush=True)
+        L, why = look(c, st, yes); print(f"telegram: {len(L)} packs fit ({sum(bool(q[1].file) and quality_gate.lines_of({'width': q[1].file.width, 'height': q[1].file.height}) > 1134 for q in L)} of them 1440p or 4K, {sum(not q[1].file for q in L)} on Mega or Drive)" + "".join(f", {n} {w}" for w, n in sorted(why.items(), key=lambda q: -q[1])), flush=True)
         if not yes:
-            for name, m, key, a, kind in L: print(f"  {a.removeprefix('channel_'):<10}{kind:<13}{m.file.width}x{m.file.height}, {m.file.duration:.0f} s, {m.file.size / 1e6:.0f} MB  {words(m)[:70]!r}")
+            for name, m, key, a, kind in L: print(f"  {a.removeprefix('channel_'):<10}{kind:<13}on {m.link[0]}  {words(m)[:70]!r}" if not m.file else f"  {a.removeprefix('channel_'):<10}{kind:<13}{m.file.width}x{m.file.height}, {m.file.duration:.0f} s, {m.file.size / 1e6:.0f} MB  {words(m)[:70]!r}")
             return 0
         while time.time() < end and sum(tries.values()) < LOADS and (pick := turns(L, got, tries, each, have, full)):
-            name, m, key, a, kind = pick; tries[a] += 1; (ROOT / "temp").mkdir(exist_ok=True); st["seen"].append(key); st["busy"] = time.time()
+            name, m, key, a, kind = pick; link = getattr(m, "link", None); tries[a] += 1; (ROOT / "temp").mkdir(exist_ok=True); link or st["seen"].append(key); st["busy"] = time.time()
             with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
-                f = Path(d) / f"{key}{m.file.ext.lower()}"                  # our own file name: the sender's is not used
-                try: sha = grab(c, m, f, 5 if a in WHOLE else 10); F = parts(f)
+                f = Path(d) / f"{key}{'.mp4' if link else m.file.ext.lower()}"      # our own file name: the sender's is not used
+                try:
+                    if link:
+                        links += 1; no, F, sha = linked(pick, st, f, 5 if a in WHOLE else 10)
+                        if links >= tg_links.EACH: L[:] = [q for q in L if q[1].file]
+                        if no: no_[no] += 1; continue
+                    else: sha = grab(c, m, f, 5 if a in WHOLE else 10); F = parts(f)
+                except tg_links.Later:
+                    slow[link[0]] += 1; no_["linked files that did not come this time"] += 1
+                    if slow[link[0]] >= 2: L[:] = [q for q in L if q[1].file or q[1].link[0] != link[0]]      # its limit for today, most likely
+                    continue
                 except FloodError: print("telegram: asks for a pause, so that is all for today", flush=True); break
                 except (RPCError, OSError, ValueError) as x: no_[f"the download stopped ({type(x).__name__})"] += 1; continue
                 if not sha: no_["the download did not work"] += 1; continue

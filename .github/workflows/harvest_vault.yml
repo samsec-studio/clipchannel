@@ -30,6 +30,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+      - name: Programs for packs on Mega and Google Drive      # without them those links are left alone
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -qq --no-install-recommends megatools
+          pip install -q gdown==7.0.1
+          (megatools --version || megadl --version) | head -1; python -m gdown --version
       - name: Find, check and store scene packs
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
