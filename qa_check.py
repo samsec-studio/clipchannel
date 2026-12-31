@@ -80,6 +80,11 @@ def check(f, quiet=False):
     if not quiet: card(o); print(f"  checked in {time.time() - t0:.0f}s", flush=True)
     return o
 
+def failed(o):
+    """Which checks a video failed, for the owner, as short lines; [] when it passed. Without any words that are said in it: build logs are public."""
+    quiet = ("cuts inside words", "story "); L = [r for r in o["checks"] if r["result"] == "FAIL"]
+    return ["failed the picture and sound check: " + "; ".join(r["check"].split(" (")[0] if r["check"].startswith(quiet) else f"{r['check'].split(' (')[0]} {r['value']} (needs {r['target']})" for r in L[:3])] if L else []
+
 def card(o):
     print(f"\n{Path(o['file']).name}  ({o['seconds']}s)   {'PASSED' if o['passed'] else 'NOT PASSED'}   score {o['score']}/100")
     for r in o["checks"]: print(f"  {r['result']:<5} {r['check'][:38]:<39} {str(r['value']):<46} target {r['target']}")

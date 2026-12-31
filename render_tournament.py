@@ -64,7 +64,7 @@ def render(niche, slot):
     eye = visual_director.judge(out, words_in(plan), "stream", title=meta["title"])
     if eye: print(f"{name}: seen {eye['score']}/100, the middle of {eye['scores']}" + (f" ({eye['why']})" if eye["why"] else ""))
     why = [] if eye and eye["passed"] else [visual_director.verdict(eye) if eye else "no vision model answered, so nobody could look at it"]
-    if not report["passed"]: why.append("failed the picture and sound check")
+    why += qa_check.failed(report)
     why += seen["problems"][:2]
     if yts.length(out) > yts.MAX_SECONDS + .05: why.append(f"longer than {yts.MAX_SECONDS} seconds")
     good = report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and bool(eye and eye["passed"]); channel = os.environ.get("CHANNEL") or "channel_doomroast"; import hook_lab
@@ -157,7 +157,7 @@ def reddit(keep, lane="chaos"):
                 eye = ROOT / f"state/vision/reddit_{post['id']}.json"; tried.append(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else reddit_scout.REFUSED[post["id"]] if post["id"] in reddit_scout.REFUSED else "nobody could look at it"); print("passed over: " + tried[-1]); continue
             subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
             video = ROOT / f"output/{plan.stem}.mp4"
-            if not qa_check.check(video, quiet=True)["passed"]: tried.append("failed the picture and sound check"); print("passed over: " + tried[-1]); continue
+            if bad := qa_check.failed(qa_check.check(video, quiet=True)): tried.append(bad[0]); print("passed over: " + tried[-1]); continue
             who = visual_director.cleared(video)
             if not who["passed"]: tried.append(who["why"]); print("passed over: " + tried[-1]); continue
         except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x: tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be made ({type(x).__name__})")); print("passed over: " + tried[-1]); continue

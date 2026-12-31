@@ -141,7 +141,7 @@ def problems(plan_file, video, meta):
     import critic_loop, qa_check, routing
     if json.loads(Path(plan_file).read_text(encoding="utf-8")).get("style") == routing.WIDE: import landscape; return landscape.problems(video)
     seen = critic_loop.polish(plan_file, video)                            # looks at the finished video, corrects it once if it can, keeps the better one
-    why = seen["problems"][:2] + ([] if qa_check.check(video, quiet=True)["passed"] else ["failed the picture and sound check"])
+    why = seen["problems"][:2] + qa_check.failed(qa_check.check(video, quiet=True))
     import youtube_scheduler as yts
     if yts.length(video) > yts.MAX_SECONDS + .05: why.append(f"longer than {yts.MAX_SECONDS} seconds")
     if meta["kind"] == "streamers":

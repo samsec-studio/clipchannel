@@ -63,12 +63,13 @@ def clean(got, count):
         try: return round(min(3.0, max(0.0, float(got.get(key) or 0))), 2)
         except (TypeError, ValueError): return 0.0
     last = got.get("best_last"); last = int(last) if str(last).isdigit() and 1 <= int(last) <= count else None
-    return {"score": min(100, max(0, score)), "text_over_face": numbers("text_over_face"), "text_cut_off": got.get("text_cut_off") is True, "text_move": got.get("text_move") if got.get("text_move") in ("up", "down") else None, "bad_shots": numbers("bad_shots"), "awkward_cuts": numbers("awkward_cuts"), "weak_ending": got.get("weak_ending") is True, "off_niche": "niche_score" in got and not __import__("routing").on_niche(got), "best_last": last, "trim_start": cut("trim_start"), "trim_end": cut("trim_end"), "notes": " ".join(str(got.get("notes", "")).split())[:240]}
+    return {"score": min(100, max(0, score)), "text_over_face": numbers("text_over_face"), "text_cut_off": got.get("text_cut_off") is True, "text_move": got.get("text_move") if got.get("text_move") in ("up", "down") else None, "bad_shots": numbers("bad_shots"), "awkward_cuts": numbers("awkward_cuts"), "weak_ending": got.get("weak_ending") is True, "off_niche": "niche_score" in got and not __import__("routing").on_niche(got), "niche": str(got.get("niche_score", ""))[:4], "best_last": last, "trim_start": cut("trim_start"), "trim_end": cut("trim_end"), "notes": " ".join(str(got.get("notes", "")).split())[:240]}
 
 def together(seen):
     """The look with the middle score; a fault counts when at least half of the looks saw it."""
     seen = sorted(seen, key=lambda v: v["score"]); v = dict(seen[(len(seen) - 1) // 2]); half = lambda n: 2 * n >= len(seen) and (n > 1 or len(seen) < 3); v["scores"] = [s["score"] for s in seen]
     for k in ("text_cut_off", "weak_ending", "off_niche"): v[k] = half(sum(s[k] for s in seen))
+    v["niche"] = " ".join(str(s.get("niche", "")) for s in seen).strip()
     for k in ("bad_shots", "awkward_cuts", "text_over_face"): every = [n for s in seen for n in s[k]]; v[k] = sorted(n for n in set(every) if half(every.count(n)))
     v["text_on_face"] = bool(v["text_over_face"]) or half(sum(bool(s["text_over_face"]) for s in seen)); v["text_move"] = next((s["text_move"] for s in seen if s["text_over_face"] and s["text_move"]), None) if v["text_on_face"] else None      # which shot exactly is easy to get wrong, that there is one is not
     for k in ("trim_start", "trim_end"): v[k] = sorted(s[k] for s in seen)[(len(seen) - 1) // 2]
@@ -150,7 +151,7 @@ def look(video, plan):
     if eye:
         if eye["score"] < visual_director.MIN_SCORE: r["problems"].append(f"the finished video scored {eye['score']}/100, needs {visual_director.MIN_SCORE}")
         elif eye["text_on_face"]: r["problems"].append("words lie over a face")
-        if eye.get("off_niche"): r["problems"].append("not what this account is about")
+        if eye.get("off_niche"): r["problems"].append(f"not what this account is about ({eye.get('niche') or '?'} of 10, needs 8)")
         if eye["text_cut_off"]: r["problems"].append("a line of text runs out of the picture")
     who = visual_director.protagonist(video, plan.get("lead"))             # compulsory for every channel and every kind (user, 2026-12-31)
     if not who["passed"]:
