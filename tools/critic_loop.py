@@ -14,6 +14,8 @@ LONG = 50                                                 # seconds: on GitHub a
 CI = bool(os.environ.get("GITHUB_ACTIONS"))
 KNOWS = {"kdrama_velocity": "a fast two-act drama edit: a slow build-up with a small title, then hard cuts on the drop of the song. No speech is normal, and so are its dark colours, its small watermark, a white bloom of one picture and a sudden end in the middle of a movement, because the video plays in a loop. Its hard cuts land on the beat, often while somebody moves: that is the style and no fault",
          "scene": "one whole scene that fills the screen, with a short title in capitals in the lower third for its first seconds and a small name below it; nothing else is written on it, and a song plays under the voices", "talk": "a moment from a live stream with captions"}
+FLASHED = "Its first {:.2f} seconds are a flash of its own climax, cut to the real beginning by two white frames: that is on purpose, and so is that the same picture comes back later. "
+SPOKEN = "When its title is gone, big captions of what is said stand in the same place: they are wanted. "
 
 def side(video): f = ROOT / f"work/{Path(video).stem}.qa.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
 def kind_of(plan): return "cinema_landscape_90" if plan.get("style") == "cinema_landscape_90" else "kdrama_velocity" if plan.get("style") == "kdrama_velocity" else "scene" if plan.get("scene") or plan.get("preset") == "football_aura" else "talk"
@@ -79,7 +81,7 @@ def audit(video, plan):
     q = side(video); total = visual_director.length(video); S = shots(q, total); at = moments(S, total); pic = sheet(video, at, Path(video).with_name(Path(video).stem + "_critic.jpg")); kind = kind_of(plan)
     if not pic: return None
     import branding, routing; niche = routing.NICHE.get(branding.channel_of(plan)) if plan.get("channel") else None
-    got = visual_director.ask(f"You are the last editor who looks at a finished vertical video before it is posted. It is {KNOWS[kind]}. It lasts {total:.1f} seconds and has {len(S)} shots. The picture shows, in order, the first and the last frame of every shot (long shots have more); the bar above each frame says which shot it is and at what time. "
+    got = visual_director.ask(f"You are the last editor who looks at a finished vertical video before it is posted. It is {KNOWS[kind]}. {FLASHED.format(q['flash']) if q.get('flash') else ''}{SPOKEN if q.get('spoken') else ''}It lasts {total:.1f} seconds and has {len(S)} shots. The picture shows, in order, the first and the last frame of every shot (long shots have more); the bar above each frame says which shot it is and at what time. "
         "Judge the finished work, not the idea. Work in this order. text_seen: every line of text laid over the video, where it is and in which shots (the small watermark too). text_over_face: go through the shots one by one and list the number of EVERY shot in which a title, caption or hook line touches the forehead, eyes, nose or mouth of a person, even for one frame (over clothes, hair or a neck is fine; the small watermark does not count). text_move: up or down, where there is room for it. text_cut_off: true if a line of text runs out of the picture, so that letters are missing. "
         "bad_shots: numbers of shots that hurt the video: a tight face from chin to forehead, a smeared or out-of-focus picture, eyes shut on the main person, a head cut off, added subtitles or a logo, or the same picture as the shot before it. Dark light and a mood you do not like are no reason. "
         "awkward_cuts: numbers of shots that break off a word, a hit or a kiss just before it happens, so that the viewer is robbed of it; you see single frames, so when in doubt it is not one. weak_ending: true only if the last frames are nothing to remember (an empty place, a back of a head, somebody turning away without meaning); best_last: then the number of the shot that would end it best. "
@@ -135,7 +137,7 @@ def adjust(plan, eye, q):
     new = trimmed(plan, eye) if kind_of(plan) == "scene" else dict(plan)
     if eye["text_on_face"] and new.get("layout") == "no_mercy": y = new.get("title_y", .64); new["title_y"] = .64 if eye["text_move"] == "up" or y >= .75 else min(.77, round(y + .06, 3))
     elif eye["text_on_face"] and new.get("hook_banner"): new["hook_y"] = .085 if new.get("hook_y", .13) > .1 else .13
-    elif eye["text_on_face"] and new.get("caption_y", 1382) < 1490: new["caption_y"] = 1490
+    elif eye["text_on_face"] and new.get("caption_y", 1190) < 1490: new["caption_y"] = 1490
     return new
 
 # ---------------------------------------------------------------- look, correct, draw once more

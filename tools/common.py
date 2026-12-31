@@ -25,6 +25,22 @@ LOOP = .35                                             # seconds cut off the end
 CAS = "cas=0.80"                                       # contrast adaptive sharpening of a finished video
 # THE look of every preset (user, 2026-12-31, from the football shots of the first weekly edit, 10/10): deep blacks and bright tops, more colour where there was little, local contrast; CAS follows it. One place: never a second grade beside it.
 POP = "curves=all='0/0 0.10/0.065 0.28/0.235 0.55/0.575 0.80/0.865 1/1',vibrance=intensity=0.32,eq=saturation=1.06,unsharp=13:13:0.20:5:5:0"
+def tags(title="", artist="", credit=""):
+    """ffmpeg options: nothing that the source file said about itself, only our own title and account name, and whose footage it is (user, 2026-12-31). This is tidiness, not a way past a duplicate or copyright check: picture and sound are never changed for that."""
+    one = lambda s: " ".join(str(s or "").split())[:150]; return ["-map_metadata", "-1", *[x for k, v in (("title", one(title)), ("artist", one(artist)), ("comment", f"Fan-made edit. Footage: {one(credit)}" if one(credit) else "")) if v for x in ("-metadata", f"{k}={v}")]]
+
+FLASH = .75                                            # seconds of the climax shown before everything else (user, 2026-12-31)
+def payoff_first(climax, start, total, said=()):
+    """Where the flash of the climax begins (the climax itself), or None: the video is not longer than 8 s, it would pass 58 s, the climax comes in the first 3 s anyway, or it is something SAID (a punchline heard first is no punchline).
+    climax, start: seconds of the footage; said: [(from, to)] spoken words on the same clock."""
+    if climax is None or not 8 < total <= 58 - FLASH or climax - start < 3: return None
+    spoken = sum(max(0.0, min(e, climax + FLASH) - max(s, climax)) for s, e in said); return None if spoken > .35 * FLASH else climax
+
+def speaks(words, total, heard=None):
+    """Is this a clip with real English speech in it, not a song or noise? words: [{"s", "e", "p"}]; heard: (language, how sure) from tools/transcribe.py."""
+    if len(words) < 6 or total <= 0 or heard and (heard[0] != "en" or heard[1] < .5): return False
+    P = [w["p"] for w in words if w.get("p") is not None]; return sum(min(1.2, w["e"] - w["s"]) for w in words) >= .15 * total and (not P or sum(P) / len(P) >= .5)
+
 def rate(native):
     """Frames a second of a finished video: 60, or 59.94 when the footage itself runs on that clock."""
     return 60 * 1000 / 1001 if any(abs(native - q * 1000 / 1001) < .004 for q in (24, 30, 60)) else 60.0

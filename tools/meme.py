@@ -14,7 +14,7 @@ import cv2
 import caps, look, mixer, speech, story_gate
 from global_twin import phrases, split
 import branding, cover_maker, sponsor
-from common import CAS, FONT, FONTS, LOOP, POP, ROOT, SWS, WINDOWS, master
+from common import CAS, FLASH, FONT, FONTS, LOOP, POP, ROOT, SWS, WINDOWS, master, payoff_first, speaks, tags
 from look import U, W, H
 
 PAD_X = 56 * U
@@ -94,6 +94,11 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     if loop:                                                               # it stops in the middle of the movement and starts again (user, 2026-12-31), but never in a word or right on the punch
         s, (f, o) = segs[-1], files[-1]; said = max([w["e"] + o for w in W_[f] if s["start"] <= w["s"] + o < s["end"]], default=s["start"]); off_ = min(LOOP, s["end"] - max(said + .8, (punch or 0) + 1.0 if punch is not None and s["start"] <= punch < s["end"] else 0, s["start"] + 1))
         if off_ > .05: segs = [*segs[:-1], {**s, "end": s["end"] - off_}]; total -= off_
+    k = next((i for i, s in enumerate(segs) if punch is not None and s["start"] <= punch < s["end"]), None); ahead = None
+    if loop and k is not None and branding.channel_of(p) == "channel_doomroast" and p.get("flash_first", True):      # the action of the punch for 0.75 s before everything else, silent (user, 2026-12-31)
+        f, o = files[k]; ahead = payoff_first(punch, segs[0]["start"] if files[0] == files[k] else punch - 99, total, [(w["s"] + o, w["e"] + o) for w in W_[f]])
+        if ahead is not None and ahead + FLASH <= segs[k]["end"]: segs = [{**segs[k], "start": ahead, "end": ahead + FLASH, "ahead": True}, *segs]; files = [files[k], *files]; total += FLASH
+        else: ahead = None
     if not 6 <= total <= 20: print(f"note: {total:.1f}s; this layout works best between 8 and 18 seconds")
     at = 0; chains = []; inputs = []; audio = []; heights = []; fps = 60; words = []
     png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
@@ -103,30 +108,31 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         q = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0]; sw, sh = q["width"], q["height"]; heights.append(sh)
         if sh < 1080: raise SystemExit(f"{f.name} is {sw}x{sh}. This style needs a 1080p source or better (bestvideo[height>=1080]).")
         a = s["start"] - off; n = int(round((s["end"] - s["start"]) * fps)); d = n / fps
-        words += [{"w": p.get("fix", {}).get(w["w"], w["w"]), "piece": i, "lim": at + d, "s": at + max(0, w["s"] - a), "e": min(at + d, at + w["e"] - a)} for w in W_[f] if a <= (w["s"] + w["e"]) / 2 < a + d]
+        words += [] if s.get("ahead") else [{"w": p.get("fix", {}).get(w["w"], w["w"]), "piece": i, "p": w.get("p"), "lim": at + d, "s": at + max(0, w["s"] - a), "e": min(at + d, at + w["e"] - a)} for w in W_[f] if a <= (w["s"] + w["e"]) / 2 < a + d]
         j = len(chains); inputs += ["-ss", f"{a:.3f}", "-t", f"{d + .2:.3f}", "-i", str(f)]
-        chains.append(f"[{j}:v]fps={fps},trim=end_frame={n},setpts=PTS-STARTPTS,{CLEAN},scale={W}:{VH}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags={SWS},{POP},{CAS},pad={W}:{H}:(ow-iw)/2:{middle}-ih/2:black,setsar=1[v{j}]")
-        x = mixer.read(f, a, d); k = int(.006 * mixer.SR); r = np.linspace(0, 1, k)[:, None]
+        chains.append(f"[{j}:v]fps={fps},trim=end_frame={n},setpts=PTS-STARTPTS,{CLEAN},scale={W}:{VH}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags={SWS},{POP},{CAS},{"fade=t=in:s=0:n=2:color=white," if i and segs[i - 1].get("ahead") else ""}pad={W}:{H}:(ow-iw)/2:{middle}-ih/2:black,setsar=1[v{j}]")
+        x = mixer.read(f, a, d) * (0 if s.get("ahead") else 1); k = int(.006 * mixer.SR); r = np.linspace(0, 1, k)[:, None]
         if len(x) > 2 * k: x[:k] *= r; x[-k:] *= r[::-1]
         audio.append(x[:int(d * mixer.SR)]); audio[-1] = np.pad(audio[-1], ((0, int(d * mixer.SR) - len(audio[-1])), (0, 0))); at += d
     sound = np.concatenate(audio); total = at
     (work / f"{out.stem}.words.json").write_text(json.dumps(phrases(words), ensure_ascii=False), encoding="utf-8")
     if p.get("subtitle_twin"): words = split(p["subtitle_twin"])
     ass = None
-    if p.get("force_subtitles"):                                           # only for talk-heavy clips
-        ass = work / f"{out.stem}.ass"; caps.write(ass, words, total, {}, {caps.key(k): v for k, v in p.get("hype_words", {}).items()}, y=1440)
+    heard = json.loads((ROOT / f"work/{files[-1][0].stem}.json").read_text(encoding="utf-8")).get("heard")
+    if p.get("force_subtitles", branding.channel_of(p) == "channel_doomroast" and heard is not None and speaks(words, total, heard)):      # by itself where English is really spoken on Doomroast (user, 2026-12-31); "force_subtitles": false switches it off
+        ass = work / f"{out.stem}.ass"; caps.write(ass, words, total, {}, {caps.key(k): v for k, v in p.get("hype_words", {}).items()}, y=caps.CAPTION_Y)
     lib = json.loads((mixer.AUDIO / "library.json").read_text(encoding="utf-8")); log = []
     for c in p.get("sfx", []):                                             # only what the plan asks for
-        s = next((q for q in segs if q["start"] <= c["t"] < q["end"]), None)
+        s = next((q for q in segs if not q.get("ahead") and q["start"] <= c["t"] < q["end"]), None)
         if s is None: continue
         if c["sound"] not in lib: raise SystemExit(f"Unknown sound '{c['sound']}'. Available: {', '.join(sorted(lib))}")
         o = lib[c["sound"]][0]; t = sum(q["end"] - q["start"] for q in segs[:segs.index(s)]) + c["t"] - s["start"]; x = mixer.read(mixer.AUDIO / o["file"]); x *= mixer.db(c.get("db", -9)) / max(1e-4, np.abs(x).max()); i = max(0, int((t - o["hit"]) * mixer.SR)); x = x[:max(0, len(sound) - i)]; sound[i:i + len(x)] += x; log.append(f"{t:.1f}s {c['sound']}")
     import mood_matcher, vibe_matcher
-    at_ = next((sum(q["end"] - q["start"] for q in segs[:i]) + punch - s["start"] for i, s in enumerate(segs) if punch is not None and s["start"] <= punch < s["end"]), .6 * total); song = p.get("music", "auto"); kind = "jaw_meme" if p.get("judge") == "jaw_meme" else "wasted_meme"
+    at_ = next((sum(q["end"] - q["start"] for q in segs[:i]) + punch - s["start"] for i, s in enumerate(segs) if punch is not None and not s.get("ahead") and s["start"] <= punch < s["end"]), .6 * total); song = p.get("music", "auto"); kind = "jaw_meme" if p.get("judge") == "jaw_meme" else "wasted_meme"
     if song in (None, "off", "auto"): song = vibe_matcher.match(kind, p.get("vibe"), at_, total); song = song and str(ROOT / song)
     if not song: raise SystemExit("Not rendered: " + vibe_matcher.NO_SONG + ".")
     music = mixer.pick(at_, total, song); beat = music[1]; hits = mixer.hit_grid(*music, total + 1); near = float(hits[np.abs(hits - at_).argmin()]) - at_ if len(hits) else 0.0; music = (music[0], beat, music[2] + (near if abs(near) < .25 else 0))      # the hit of the song that is nearest to the punch lands on it
-    bed = mixer.song_layer(music, total, mixer.talking(words, len(sound)), (-27, -21), loop=loop); lift_ = -14 - mixer.lufs(sound); sound = sound * mixer.db(np.clip(lift_, -20, 16)); fx = mixer.effects([(at_, "riser_1s", -24), (at_, "sub_drop", -17)] if punch is not None else [], total)[:len(sound)]; sound = sound + mixer.sidechain(bed, sound, 3.0) + np.pad(fx, ((0, len(sound) - len(fx)), (0, 0))); track = Path(music[0]).resolve()
+    bed = mixer.song_layer(music, total, mixer.talking(words, len(sound)), (-27, -21), loop=loop); lift_ = -14 - mixer.lufs(sound); sound = sound * mixer.db(np.clip(lift_, -20, 16)); fx = mixer.effects([(at_, "riser_1s", -24), (at_, "sub_drop", -17)] * (punch is not None) + [(FLASH, "impact", -12)] * (ahead is not None), total)[:len(sound)]; sound = sound + mixer.sidechain(bed, sound, 3.0) + np.pad(fx, ((0, len(sound) - len(fx)), (0, 0))); track = Path(music[0]).resolve()
     wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, *p.get("ends", (True, True)), loop=loop)
     n = len(chains); extra = []; more = []                              # pictures laid over everything: (file, overlay position)
     logo = sponsor.logo()
@@ -135,15 +141,15 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     for k, (file, at_) in enumerate(extra):
         more += ["-i", str(file)]; graph += f"[h{k}];[h{k}][{n + 2 + k}:v]overlay={at_}"
     graph += (f",ass={ass.name}:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}" if ass else "") + "[o]"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-i", str(wav), "-i", str(png), *more, "-filter_complex", graph, "-map", "[o]", "-map", f"{n}:a", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-r", str(fps), "-movflags", "+faststart", "-shortest", str(out)], check=True, cwd=work)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-i", str(wav), "-i", str(png), *more, "-filter_complex", graph, "-map", "[o]", "-map", f"{n}:a", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-r", str(fps), *tags(p.get("title") or p["caption"], branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], check=True, cwd=work)
     for file, _ in extra: file.unlink(missing_ok=True)
     wav.unlink(); png.unlink()
     before = 0; peak = .6 * total                                        # the punch, on the clip's own clock
     for s in segs:
-        if punch is not None and s["start"] <= punch < s["end"]: peak = before + punch - s["start"]
+        if punch is not None and not s.get("ahead") and s["start"] <= punch < s["end"]: peak = before + punch - s["start"]
         before += s["end"] - s["start"]
     clip_title = p.get("title") or cover_maker.title("clip", " ".join(w["w"] for w in words), sum(map(ord, plan_name)))
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), "ui": [{"name": "header", "from": 0, "to": total, "box": box}], "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "preset": "wasted_meme", "music": track.relative_to(ROOT).as_posix() if track.is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title}), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), **({"flash": FLASH, "cuts": [FLASH]} if ahead is not None else {}), "ui": [{"name": "header", "from": 0, "to": total, "box": box}], "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "preset": "wasted_meme", "music": track.relative_to(ROOT).as_posix() if track.is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title}), encoding="utf-8")
     if p.get("cover", True):                                              # the cover is the peak frame as it is: it already carries the caption
         cover = out.with_name(out.stem + "_cover.jpg"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, min(peak, total - .1)):.3f}", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(cover)], check=True); print(f"title: {clip_title}\ncover: {cover}")
     print(f"{total:.1f}s, caption {lines} lines on black, sound {loud:.1f} LUFS, {', '.join(log) or 'no sound effects'}, subtitles {'on' if ass else 'off'}\nDONE {out} in {time.time() - t0:.0f}s", flush=True)

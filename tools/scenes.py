@@ -6,7 +6,7 @@ import concurrent.futures as cf, json, re, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import routing, speech
-from common import ytdlp
+from common import speaks, ytdlp
 
 FILM = ("movie_action", "romance", "cinema")       # real films and dramas: never zoomed, and never mostly tight faces (user, 2026-12-30)
 TIGHT = .35                                        # the share of the clip in which a face may fill the picture
@@ -185,7 +185,7 @@ def build(f, off, info, p, channel, url, folder):
     pace = min(1.0, .15 + .8 * sum(s < t < e for t in cuts) / max(1.0, e - s))      # many camera cuts want a driving song
     music = "auto" if p.get("music") in (None, "off") else p["music"]; own = None if music in (None, "off") else mood_matcher.choose(look or "action_cinema", anchor=c - s, total=e - s, kind=p["kind"], vibe=seen.get("vibe"), energy=pace) if music == "auto" else music
     if not own: return None, vibe_matcher.NO_SONG
-    captions = not neat and bool(p.get("captions")) and lang == "en"                     # only words the speech model heard in English
+    captions = lang == "en" and (bool(p.get("captions")) and not neat or channel in ("channel_doomroast", "channel_nearr") and speaks([w for w in W if s <= w["s"] < e], e - s))      # only words the speech model heard in English; Lumacue never has them (user, 2026-12-31)
     d = {"preset": look, "style": "hype", "scene": p["kind"], "vibe": seen.get("vibe"), "pillar": p["name"], "channel": channel, "niche": "action_cinema" if channel is None else None, "title": hook or p.get("title", ""), "music": own and (Path(own).relative_to(ROOT).as_posix() if Path(own).is_absolute() else own),
          "gate": "off", "captions": captions, "cta_text": None, "page": None, "reaction_pip": False, "fps": 60 if channel else 30, "source_title": title, **({"own_channel": True} if p.get("own_channel") else {}), "credit": "" if p.get("own_channel") else info.get("uploader") or "", "source_url": url, "out": f"output/{folder}/{vid}.mp4",
          ("header" if box else "hook_banner"): hook, "climax_time": round(c + off, 2), "climax_seg": 0,
@@ -200,5 +200,5 @@ def build(f, off, info, p, channel, url, folder):
                 if k in z: z[k] = [t for t in z[k] if z["start"] <= t < z["end"]] if q["act"] != "hook" else []
             if "see" in q: z.update(see=round(q["see"] + off, 3), focus="auto")
             d["segments"].append(z)
-    if neat: d = routing.route({**d, "layout": None}); d["title"] = routing.title(hook, seen.get("vibe"), channel)      # Lumacue and NEARR: the NO MERCY layout
+    if neat: d = routing.route({**d, "layout": None, "spoken": captions}); d["title"] = routing.title(hook, seen.get("vibe"), channel)      # Lumacue and NEARR: the NO MERCY layout
     q = ROOT / f"plans/scene_{vid}.json"; q.parent.mkdir(exist_ok=True); q.write_text(json.dumps({k: v for k, v in d.items() if v is not None or k == "music"}, ensure_ascii=False, indent=1), encoding="utf-8"); return q, None

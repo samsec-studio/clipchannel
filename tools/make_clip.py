@@ -9,14 +9,15 @@ import caps, look, mixer, speech as talk, story_gate, style
 import hud as overlays
 import branding, cover_maker, promo, routing
 import beat_physics, hook_optimizer, notify, split_hook, sponsor
-from common import CAS, FONTS, LOOP, POP, SWS, master, rate
+from common import CAS, FLASH, FONTS, LOOP, POP, SWS, master, payoff_first, rate, tags
 from caps import key
 from global_twin import phrases, split
 from look import U, W, H
 
 ROOT = Path(__file__).resolve().parent.parent; SR = mixer.SR
 DENOISE, SHARP = "hqdn3d=1.2:1.2:5:5", CAS          # light denoise, then sharpen; on the footage only, never on text
-CUT_SOUND = {"zoom": "whoosh", "whip": "whoosh_fast", "flash": "impact", "glitch": "glitch", "vblur": "whoosh_fast"}
+TITLE_FIRST = 2.5                                      # seconds of the short title before the word captions of a spoken NEARR scene
+CUT_SOUND = {"zoom": "whoosh", "whip": "whoosh_fast", "flash": "impact", "glitch": "glitch", "vblur": "whoosh_fast", "white": "impact"}
 EMO = look.EMO
 def run(c, **k): return subprocess.run(c, check=True, capture_output=True, **k).stdout
 def path(p): p = Path(p); return p if p.is_absolute() else ROOT / p
@@ -144,8 +145,13 @@ def main():
     climax = p.get("climax_time"); cs = p.get("climax_seg", next((i for i, s in enumerate(p["segments"]) if climax is not None and s["start"] <= climax < s["end"]), None)); cold = p.get("hook_cold_open")
     if cold:
         s = p["segments"][cs or 0]; st = cold.get("start", (climax if climax is not None else s["end"]) - 1.1); piece("cold", -1, s, st, st + cold.get("dur", 1.5)); piece("freeze", -1, s, st, st + cold.get("freeze", .4))
+    ahead = None                                                           # Doomroast (user, 2026-12-31): the action of the climax for 0.75 s, a white flash of two frames, then the video from its start
+    if not cold and climax is not None and cs is not None and branding.channel_of(p) == "channel_doomroast" and not (p.get("ranks") or p.get("four_acts") or p.get("variant")) and p.get("flash_first", True):
+        s = p["segments"][cs]; f, o = src_of(s); ahead = payoff_first(climax, p["segments"][0]["start"] if src_of(p["segments"][0]) == (f, o) else climax - 99, sum(q["end"] - q["start"] for q in p["segments"]), [(w["s"] + o, w["e"] + o) for w in info[f][1]])
+        if ahead is not None and ahead + FLASH <= s["end"]: piece("ahead", -1, {**s, "mute": True, "see": None, "smooth": False}, ahead, ahead + FLASH)
+        else: ahead = None
     for i, s in enumerate(p["segments"]):
-        x = s["start"]; tr = s.get("transition", "zoom") if i else ("flash" if cold else None)
+        x = s["start"]; tr = s.get("transition", "zoom") if i else ("flash" if cold else "white" if ahead is not None else None)
         for r in sorted(s.get("speed_ramp", p.get("speed_ramp", [])), key=lambda r: r["start"]):
             u, v = max(x, r["start"]), min(s["end"], r["end"])
             if v - u < .15: continue
@@ -204,7 +210,7 @@ def main():
     # ---- words on the clip's clock
     words = []
     for k, q in enumerate(P):
-        if q["kind"] == "freeze": continue
+        if q["kind"] in ("freeze", "ahead"): continue
         for w in info[q["src"]][1]:
             s, e = w["s"] + q["offset"], w["e"] + q["offset"]
             if q["a"] <= (s + e) / 2 < q["b"]: words.append({"w": p.get("fix", {}).get(w["w"], w["w"]), "piece": k, "lim": q["at"] + q["n"] / fps, "s": q["at"] + max(0, s - q["a"]) / q["speed"], "e": min(q["at"] + q["n"] / fps, q["at"] + (e - q["a"]) / q["speed"])})
@@ -268,6 +274,7 @@ def main():
     if p.get("auto_sfx", True):
         cues += [(q["at"], CUT_SOUND[q["trans"]], -13) for q in P if q["trans"] in CUT_SOUND] + [(x, "impact", -15) for x, _ in flashes]
         if co is not None: cues.append((co, "riser_1s", -15)); cues += [] if at_climax else [(co, "sub_drop", -8), (co, "boom", -11)]
+        if ahead is not None: cues.append((P[1]["at"], "riser_1s", -16))   # it rises under the flash and hits on the white frames
         if freeze: cues += [(freeze["at"], "riser_1s", -13), (freeze["at"], "boom", -8)]
         cues += [(x, "boom" if r == 1 else "ding", -12 if r == 1 else -16) for x, r, _ in ranks]
     if clean: import dsp, zlib; cues = [(x, n, d - 4) for x, n, d in dsp.snap(co if co is not None else .6 * total, (), (), zlib.crc32(name.encode()))]      # one quiet riser into the drop and one hit on it, nothing else
@@ -278,7 +285,9 @@ def main():
     if p.get("subtitle_twin"): words = split(p["subtitle_twin"])          # translated subtitles; cuts and effects stay as they were
     behind = [look.BehindText(p["hook"], freeze["at"] + freeze["n"] / fps if freeze else 0, 2.6)] if p.get("text_behind_subject") and p.get("hook") else []; h0 = freeze["at"] + freeze["n"] / fps if freeze else 0
     if talky and not words: sys.exit(f"{p['preset']} needs spoken words for its captions, and none were found in the chosen moments. Pick moments with talking.")
-    caps.write(work / f"{name}.ass", words if talky or p.get("captions", True) else [], total, colors, hype, labels, None if behind else p.get("hook"), (h0, min(total, h0 + 2.6)), p.get("page"), hyped, p.get("caption_y", 1382), banner)
+    said_ = words if talky or p.get("captions", True) else []
+    if clean and said_: said_ = [w for w in said_ if w["s"] >= TITLE_FIRST]      # NEARR with real speech: the title for 2.5 s, then the words in the same place, never both
+    caps.write(work / f"{name}.ass", said_, total, colors, hype, labels, None if behind else p.get("hook"), (h0, min(total, h0 + 2.6)), p.get("page"), hyped, p.get("caption_y", caps.CAPTION_Y), banner)
     print(f"{total:.1f}s, {len(P)} pieces, sound {loud:.1f} LUFS" + (f", {music[0].name} at {music[1]['bpm']} BPM, {snaps} cuts and events moved onto beats, climax {co and round(co, 2)}" if music else "") + (f", music silent {cutout[0]:.2f}-{cutout[1]:.2f}" if cutout else ""), flush=True)
 
     # ---- picture
@@ -286,7 +295,7 @@ def main():
     card = typed = None; card_end = 0.0
     if clean:                                                              # the short title at y 64% until the drop, the typed name at y 84%
         import kdrama
-        mark = None; card_end = min(total, max(2.5, min(8.0, co if co is not None else 6.0))); s0 = p["segments"][0]; f0_, o0 = src_of(s0); chin = kdrama.track(f0_, max(0.0, s0["start"] - o0), min(card_end, s0["end"] - s0["start"]))[2]
+        mark = None; card_end = min(total, TITLE_FIRST if said_ else max(2.5, min(8.0, co if co is not None else 6.0))); s0 = p["segments"][0]; f0_, o0 = src_of(s0); chin = kdrama.track(f0_, max(0.0, s0["start"] - o0), min(card_end, s0["end"] - s0["start"]))[2]
         card = kdrama.title_layer(p["title"], float(p.get("title_y") or np.clip((chin or 0) + .05, kdrama.TITLE_Y, .77))); word = branding.channels()[branding.channel_of(p)]["wordmark"].upper(); typed = kdrama.marks(word)
     if box or top_text: mark_x, mark_y = W / 2, .80 * H                     # the top belongs to the hook
     peak_final = None; peak = co if co is not None and co < total else .6 * total; peak_img = None
@@ -299,7 +308,7 @@ def main():
         if q: pip = split_hook.card(split_hook.grab(q["src"], q["a"] - q["offset"] + (r_at - q["at"]) * q["speed"]))
     blur_at = {q["at"]: q["trans"] == "vblur" for q in P if q["trans"] in ("whip", "vblur")}                 # whip cuts and rank switches get a short motion blur
     blur_at.update({x: False for x, _, _ in ranks if x > 0 and x not in blur_at})
-    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.5f}", "-i", "-", "-i", f"{name}.wav", "-vf", f"ass={name}.ass:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, cwd=work)
+    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.5f}", "-i", "-", "-i", f"{name}.wav", "-vf", f"ass={name}.ass:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), *tags(clip_title, branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, cwd=work)
     import speaker
     grade = p.get("tune", {}).get("grade"); table = f"lut3d={style.lut(grade)}" if grade else POP      # one look for every preset; "tune" is only for tests
     for k, q in enumerate(P):
@@ -377,7 +386,7 @@ def main():
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "layout": p.get("layout"), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title}, ensure_ascii=False), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "layout": p.get("layout"), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title}, ensure_ascii=False), encoding="utf-8")
     if peak_final is not None: cover = out.with_name(out.stem + "_cover.jpg"); cover.write_bytes(cv2.imencode(".jpg", peak_final, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes())    # it already carries its words
     else: cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")

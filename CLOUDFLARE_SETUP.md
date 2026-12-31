@@ -62,7 +62,7 @@ Open a terminal in the project folder:
 - [ ] After a few weeks: the variable `ANALYTICS_BRAIN` = `on`. Every Monday you get advice about what works. It changes nothing by itself.
 
 ## Every day
-1. Nothing, if the Windows task is on: `powershell -ExecutionPolicy Bypass -File tools\fetch_task.ps1` (with `-Remove` to take it away). 45 seconds after you log in or unlock the PC it fetches the day's footage, unseen, once a day. What it did: `logs\fetch_vault.log`.
+1. The daily Windows task is switched off (31 December 2026): GitHub fetches from Telegram every day by itself. For YouTube footage run `.venv\Scripts\python fetch_vault.py --yes` by hand when you want it. To have it every day again: `powershell -ExecutionPolicy Bypass -File tools\fetch_task.ps1` (with `-Remove` to take it away). 45 seconds after you log in or unlock the PC it fetches the day's footage, unseen, once a day. What it did: `logs\fetch_vault.log`.
    By hand: `.venv\Scripts\python fetch_vault.py --yes` (`--days 3` for three days, `--force` to fetch again on the same day).
 2. In Telegram: tap the clips you like.
 

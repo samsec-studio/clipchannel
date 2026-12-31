@@ -1,0 +1,40 @@
+name: Draw test
+
+# Draws a few seconds of each kind of video from made-up footage (tools/draw_test.py) and measures them: size, the flash at the start, captions, loudness.
+# Nobody's footage is used and nothing is sent, stored or posted. Start it by hand, or with a tag:  git tag draw-test-1 && git push origin draw-test-1
+on:
+  workflow_dispatch:
+  push:
+    tags: ["draw-test-*"]
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Draw ${{ matrix.kind }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [stream, meme, wide, spoken]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Draw and measure
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+          KIND: ${{ matrix.kind }}
+        run: |
+          python sound_harvester.py --pull > /dev/null
+          python tools/draw_test.py "$KIND" | tee result.txt; code=${PIPESTATUS[0]}
+          [ "$code" = 0 ] || echo "::error::$KIND: $(grep FAIL result.txt | tr '\n' ';' | tail -c 1500)"
+          echo "::notice::$KIND: $(tail -1 result.txt)"
+          exit "$code"
+      - name: Wipe temporary files
+        if: always()
+        run: rm -rf credentials temp work output state result.txt

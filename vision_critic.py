@@ -76,7 +76,7 @@ def reframe(plan, report):
     """A changed plan that may fix what failed, or None when there is nothing to move."""
     if report["passed"] or plan.get("style") in ("wasted_meme", "wasted_trilogy"): return None
     new = dict(plan)
-    if "captions" in report["covered"] and plan.get("caption_y", 1382) < LOW_Y: new["caption_y"] = LOW_Y
+    if "captions" in report["covered"] and plan.get("caption_y", 1190) < LOW_Y: new["caption_y"] = LOW_Y
     if "leaderboard" in report["covered"] and plan.get("face_bias", .12) < .22: new["face_bias"] = .22
     return new if new != plan else None
 

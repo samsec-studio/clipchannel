@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import cv2
 import beat_map, branding, characters, look, mixer, outcome, routing, speech
-from common import CAS, FONTS, FONT, POP, ROOT, SWS, master, ytdlp
+from common import CAS, FONTS, FONT, POP, ROOT, SWS, master, tags, ytdlp
 from look import U, W, H
 
 FPS, FOOT = 60, 30                                    # the finished video; different pictures a second of the footage itself. Zooms, shakes and fades move at the first
@@ -385,7 +385,7 @@ def render(p, plan_name, t0=None, preview=False):
     hard = [act1 + c - cuts[0] for c in cuts[1:-1] if any(abs(c - s) < .02 for s in strong)]; fx = mixer.effects(dsp.snap(act1, hard, starts[1:], zlib.crc32(out.stem.encode())), total)      # quiet air under the slow cuts, a rise into the drop, one hit on it, a low push on the hardest cuts
     sound = mixer.sidechain(sound, fx, 5.0) + fx                              # the song steps back for the hit and comes straight back
     wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, loop=True)
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", str(out)], check=True)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", *tags(p.get("title"), branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], check=True)
     silent.unlink(); wav.unlink()
     if peak is not None: cv2.imwrite(str(out.with_name(out.stem + "_cover.jpg")), peak, [cv2.IMWRITE_JPEG_QUALITY, 92])
     pic, x, y = title; sizes = [probe(path(q["source"])) for q in [*setup, *shots]]

@@ -73,6 +73,7 @@ def transition(img, kind, d):
     elif kind == "vblur" and -.13 < d < .24:
         k = (1 + d / .13) ** 2 if d < 0 else (1 - d / .24) ** 2.4; img = warp(img, 1 + .06 * k, 0, (-H if d < 0 else H) * .28 * k); b = int(420 * U * k)
         if b > 3: img = cv2.blur(img, (1, b))
+    elif kind == "white" and -.004 <= d < .03: k = .92 if d < .012 else .5; img = cv2.addWeighted(img, 1 - k, np.full_like(img, 255), k, 0)      # two frames, once
     elif kind == "flash" and 0 <= d < .28:
         k = (1 - d / .28) ** 2; img = cv2.addWeighted(warp(img, 1 + .12 * k), 1 - .85 * k, np.full_like(img, 255), .85 * k, 0)
     elif kind == "glitch" and -.12 < d < .16:

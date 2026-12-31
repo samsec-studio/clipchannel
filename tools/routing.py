@@ -3,7 +3,7 @@
   Lumacue  K-drama and anime            -> the NO MERCY layout: full 9:16 picture, a short title in capitals at y 64%, the name at y 84%, nothing else on the screen
   NEARR    everything                   -> the NO MERCY layout
   Doomroast                             -> its own looks (wasted_meme, streamer_hype, action_cinema)
-Black bars, the meme layout, top banners and word-by-word captions are banned on Lumacue and NEARR. There is no switch."""
+Black bars, the meme layout and top banners are banned on Lumacue and NEARR, and word-by-word captions too, except in a NEARR scene in which people really speak English ("spoken", set by tools/scenes.py; user, 2026-12-31). There is no switch."""
 import re
 from pathlib import Path
 import branding, hook_lab
@@ -54,7 +54,7 @@ def route(plan):
     channel = branding.channel_of(plan)
     if channel not in CLEAN or plan.get("style") in ("kdrama_velocity", WIDE) or sporty(plan) or plan.get("ranks") or any("rank" in s for s in plan.get("segments", [])): return plan
     p = {k: v for k, v in plan.items() if k not in WORDY}; said = plan.get("title") if plan.get("layout") == LAYOUT else plan.get("hook_banner") or plan.get("header") or plan.get("caption") or plan.get("title")
-    p.update(style="hype", preset="cinematic_drama", layout=LAYOUT, channel=channel, title=title(said, plan.get("vibe"), channel), captions=False, reaction_pip=False, music=plan.get("music") if plan.get("music") not in (None, "off") else "auto", gate="off", scene=plan.get("scene") or ("couples" if channel == "channel_nearr" else "romance"))
+    p.update(style="hype", preset="cinematic_drama", layout=LAYOUT, channel=channel, title=title(said, plan.get("vibe"), channel), captions=channel == "channel_nearr" and plan.get("spoken") is True, reaction_pip=False, music=plan.get("music") if plan.get("music") not in (None, "off") else "auto", gate="off", scene=plan.get("scene") or ("couples" if channel == "channel_nearr" else "romance"))
     if "segments" in p: p["segments"] = [{**{k: v for k, v in s.items() if k not in WORDY}, "transition": "cut"} for s in p["segments"]]
     return p
 
@@ -74,7 +74,7 @@ def banned(plan):
         elif sporty(plan): return "football, UFC and F1 are drawn as a full widescreen edit (cinema_landscape_90), never as a cropped clip with captions"
         elif style != "kdrama_velocity" and plan.get("layout") != LAYOUT: return f"{name} gets only the NO MERCY layout"
         if style == WIDE and channel != "channel_lumacue": return "the widescreen edit belongs to Lumacue"
-        if plan.get("captions") or any(plan.get(k) for k in WORDY if k != "music_cutout"): return f"{name} has no captions, banners or stickers on the picture"
+        if plan.get("captions") and not (channel == "channel_nearr" and plan.get("spoken") is True) or any(plan.get(k) for k in WORDY if k != "music_cutout"): return f"{name} has no captions, banners or stickers on the picture"
         many = {source_id(f) for f in footage(plan)}
         if len(many) > 1 and not (plan.get("one_show") or plan.get("subject")): return f"shots from {len(many)} different videos: one edit is one scene, one show or one athlete"      # the shots themselves are checked by visual_director.protagonist()
     return None
