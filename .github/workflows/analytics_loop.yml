@@ -10,7 +10,7 @@ on:
     - cron: "0 0,8,12,16,20 * * *"
   workflow_dispatch:
 permissions:
-  contents: write                  # for the two config files it brings up to date
+  contents: write                  # for the three config files it brings up to date
 concurrency:
   group: analytics-loop
   cancel-in-progress: false
@@ -58,14 +58,17 @@ jobs:
         run: |
           python tools/analytics_loop.py $ONLY
           if [ "$BY_HAND" = true ]; then python tools/engagement_bot.py --check; fi
+      - name: Copy the list of found Telegram channels
+        run: python tools/tg_channels.py || echo "::warning::the list of channels stays as it was"
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state
-      - name: Commit the new weights               # after the wipe, and only these two files by name
+      - name: Commit the new weights               # after the wipe, and only these three files by name
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git add config/performance_weights.json config/golden_examples.json
+          if [ -f config/discovered_tg_channels.json ]; then git add config/discovered_tg_channels.json; fi
           if git diff --cached --quiet; then echo "Nothing new."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
