@@ -10,6 +10,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import notify, quality_gate
 KEYS = ("TG_API_ID", "TG_API_HASH", "TG_SESSION_STRING"); SEEN = ROOT / "state/telegram_seen.json"
+GRADED = re.compile(r"(?i)(?<!no )(?<!without )(?:\bwith (?:4k )?cc\b|(?<!no )(?<!without )(?<!with )(?<!4k )\bcc\b)")      # "with cc": a colour grade of the uploader; the same pack mostly stands there without it
 NEWEST, A_RUN, LARGEST, LONGEST = 40, 3, 1.2e9, 20 * 60                    # messages looked at in each channel, files a run, bytes, seconds (never a film or an episode)
 ACCOUNTS = ("channel_lumacue", "channel_nearr")                            # drama footage; Doomroast has its own sources
 
@@ -49,7 +50,7 @@ def run(yes=True, most=A_RUN):
             for m in L:
                 key = f"tg_{name.lower()}_{m.id}"[-40:]
                 if tries >= 2 * most or got >= most or key in done: continue
-                why = fits(m.file)
+                why = fits(m.file) or ("somebody's own colours are on it" if GRADED.search(m.message or "") else "")
                 if why: note(key) if yes else None; continue
                 if not yes: print(f"  {name} {m.id}: {m.file.width}x{m.file.height}, {m.file.duration:.0f} s, {m.file.size / 1e6:.0f} MB"); continue
                 tries += 1; (ROOT / "temp").mkdir(exist_ok=True)

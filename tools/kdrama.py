@@ -194,6 +194,11 @@ def tight_share(src, a, b, first=2.0):
         found = det.detect(f)[1]; near.append(found is not None and max(q[3] for q in found) / h > CLOSE)
     n = max(1, int(first * 3)); return (float(np.mean(near)), float(np.mean(near[:n]))) if near else (0.0, 0.0)
 
+def seen_share(src, a, b):
+    """The share of the time between a and b in which any face can be seen."""
+    src = proxy(src); sw, sh, _ = probe(src); w, h = 640, int(640 * sh / sw / 2) * 2; det = finder(w, h, threading.get_ident()); n = [det.detect(f)[1] is not None for f in decode(src, a, max(.5, b - a), 4, w, h)]
+    return float(np.mean(n)) if n else 0.0
+
 def track(src, start, dur):
     """The biggest face, ten times a second: (crop centre x, smoothed; top of the hair; chin; face height), the last three as shares of the picture or None."""
     src = proxy(src); sw, sh, _ = probe(src); w, h = 640, int(640 * sh / sw / 2) * 2; det = finder(w, h, threading.get_ident()); xs, tops, chins, tall = [], [], [], []; last = None

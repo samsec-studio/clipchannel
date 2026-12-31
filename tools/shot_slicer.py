@@ -55,9 +55,9 @@ def store(files, channel, vid, title="", credit="", url="", kind="kdrama"):
             for n, q in enumerate(g, 1): kept += [{**q, **said[n]}] if n in said and said[n].get("clean") and said[n].get("rate", 0) >= GOOD else []      # not seen by the model: not kept
         kept = sorted(kept, key=lambda q: -q["rate"])[:MOST + 8]
         with ThreadPoolExecutor(3) as ex: soft = list(ex.map(lambda q: quality_gate.clean([q["file"]], marks=False), kept))
-        kept = [q for q, w in zip(kept, soft) if not w]
+        look = [None if w else quality_gate.frame(q["file"], .7) for q, w in zip(kept, soft)]; kept, look = [q for q, p in zip(kept, look) if p is not None], [p for p in look if p is not None]      # a shot that cannot be read is no shot
         import auto_director as brain, landscape
-        marked = landscape.marked([cv2.resize(p, (640, 360), interpolation=cv2.INTER_AREA) for p in (quality_gate.frame(q["file"], .7) for q in kept)], strict=True) if kept and brain.have_key() else None
+        marked = landscape.marked([cv2.resize(p, (640, 360), interpolation=cv2.INTER_AREA) for p in look], strict=True) if kept and brain.have_key() else None
         if marked is None: print("  no shots stored: nobody could look for marks", flush=True); return 0
         kept = sorted([q for i, q in enumerate(kept) if i not in marked][:MOST], key=lambda q: (str(q["file"]), q["from"]))
         if len(kept) < 6: print(f"  only {len(kept)} clean, strong shots, so none were stored", flush=True); return 0

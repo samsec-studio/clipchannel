@@ -77,7 +77,8 @@ def long_scene(g, s, e, c, W, shots, length):
     def trim(h):                                                           # into the pauses round the line
         a, b = h; m = (a + b) / 2; before = [w["e"] for w in W if w["e"] <= m and w["e"] > a - .3 and w["s"] < a]; later = [w["s"] for w in W if w["s"] >= m and w["s"] < b + .3 and w["e"] > b]
         return round(max([a, *(x + .02 for x in before)]), 2), round(min([b, *(x - .02 for x in later)]), 2)
-    got["hooks"] = [trim(h) for h in got["hooks"]]; listens = [q for r in got["listens"][:12] for q in speaker.silent(g, *r)]      # the model saw one picture of each shot; the lips decide
+    spoken = got.get("lines", 0); got["hooks"] = [h for n, h in enumerate(trim(h) for h in got["hooks"]) if n >= spoken or kdrama.seen_share(g, *h) >= .4]      # a line over an empty picture stops nobody
+    listens = [q for r in got["listens"][:12] for q in speaker.silent(g, *r)]      # the model saw one picture of each shot; the lips decide
     hook = None if got["confronts"] else next((h for h in got["hooks"] if h[1] - h[0] <= v.HOOK_MOST and clean(*h)), None)
     if not hook and not got["confronts"]: return None, "no hook: nothing in the scene stops a thumb in the first three seconds"
     last = max((w["e"] for w in W if w["s"] < e), default=e); after = min((w["s"] for w in W if w["s"] >= last), default=length)

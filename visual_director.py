@@ -317,7 +317,7 @@ def scene_story(video, start, end, climax, lines, shots):
     def agreed(key, count): every = [n for g in G for n in dict.fromkeys(numbers(whole(g.get(key)), count))]; return every, sorted({n for n in every if 2 * every.count(n) > len(G)}, key=lambda n: (-every.count(n), every.index(n)))
     rank = lambda key, count: (lambda every, sure: [*sure, *(n for n in dict.fromkeys(every) if n not in sure)])(*agreed(key, count))
     hooks = [(T[n - 1][0] - .12, T[n - 1][1] + .2) for n in rank("hook_lines", len(T))] + [(m - 1.1, m + 1.1) for m in ((S[n - 1][0] + S[n - 1][1]) / 2 for n in rank("hook_shots", len(S)) if S[n - 1][1] - S[n - 1][0] >= 2.3 and S[n - 1][0] >= start + 8 and (S[n - 1][0] + S[n - 1][1]) / 2 + 1.1 <= climax + .3)]
-    return {"confronts": 2 * sum(g.get("confronts") is True for g in G) > len(G), "hooks": [(round(a, 2), round(b, 2)) for a, b in hooks], "listens": [S[n - 1] for n in agreed("listens", len(S))[1]]}
+    return {"confronts": 2 * sum(g.get("confronts") is True for g in G) > len(G), "hooks": [(round(a, 2), round(b, 2)) for a, b in hooks], "lines": len(rank("hook_lines", len(T))), "listens": [S[n - 1] for n in agreed("listens", len(S))[1]]}
 
 def four_acts(start, end, climax, words, shots, hook=None, listens=()):
     """The cutting list of a long scene: [{"start", "end", "act"[, "see"]}] in seconds of the file. The voices are never touched: only silence is cut out, and never a word.

@@ -292,7 +292,7 @@ def main():
         nxt = P[k + 1] if k + 1 < len(P) else None; f0 = int(round(q["at"] * fps))
         if q["kind"] == "freeze": base = look.frozen(shot); src = (base for _ in range(q["n"])); cx = None
         else:
-            ah = int(960 * sh / sw / 2) * 2; half = 2 if fps > 31 else 1; m = -(-q["n"] // half); cx = speaker.crop_path(frames(q["src"], st, m, fps / half, 960, ah, speed=q["speed"]), m, fps / half, 960, ah, q["focus"], speech[f0:f0 + q["n"]][::half], start=shown, speed=q["speed"]); cx = [cx[min(m - 1, i // half)] for i in range(q["n"])]
+            ah = int(960 * sh / sw / 2) * 2; half = 2 if fps > 31 else 1; m = -(-q["n"] // half); cx = speaker.crop_path(frames(q["src"], st, m, fps / half, 960, ah, speed=q["speed"]), m, fps / half, 960, ah, q["focus"], speech[f0:f0 + q["n"]][::half], start=shown, speed=q["speed"], far=bool(p.get("scene"))); cx = [cx[min(m - 1, i // half)] for i in range(q["n"])]
             for i in range(1, q["n"] - 1, 2):                              # 60 fps: the camera path is made at 30, fill in between
                 if half == 2 and None not in (cx[i - 1], cx[i + 1]) and abs(cx[i + 1] - cx[i - 1]) < .03: cx[i] = (cx[i - 1] + cx[i + 1]) / 2
             if p.get("ranks"): cx = [c if c is None else c - (p.get("face_bias", .12) if q["bias"] is None else q["bias"]) * min(sw, sh * aspect) / sw for c in cx]       # faces a little to the right, clear of the leaderboard

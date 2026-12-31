@@ -74,8 +74,8 @@ def keyed(shots, n, fps, start, speed, glide=.4):
         out.append(float(x))
     return out
 
-def crop_path(it, n, fps, w, h, focus="auto", talking=None, start=0.0, speed=1.0):
-    """Crop centre (0..1) per frame. The crop always fills the frame: with nobody found it stays in the middle, or on the action in a close-up."""
+def crop_path(it, n, fps, w, h, focus="auto", talking=None, start=0.0, speed=1.0, far=False):
+    """Crop centre (0..1) per frame. far: film scenes, where somebody small in a wide shot is still the subject. The crop always fills the frame: with nobody found it stays in the middle, or on the action in a close-up."""
     if isinstance(focus, list): return keyed(focus, n, fps, start, speed)
     if focus == "fit": return [.5] * n
     if isinstance(focus, (int, float)): return [float(focus)] * n
@@ -88,10 +88,12 @@ def crop_path(it, n, fps, w, h, focus="auto", talking=None, start=0.0, speed=1.0
         if i % step and not cut: continue
         gray = cv2.cvtColor(cv2.resize(f, (320, gh)), cv2.COLOR_BGR2GRAY); acts[i] = np.nan if last is None else action(last, gray); last = gray
         small = cv2.resize(f, (480, dh)); _, b = det.detect(small); b = [q[:4] for q in (b if b is not None else []) if q[2] > 14] or [q for q in sideways(det, small) if q[2] > 14]
+        away = []
+        if far and not b: det.setInputSize((w, h)); _, r = det.detect(f); det.setInputSize((480, dh)); away = [q[:4] / k for q in (r if r is not None else []) if q[2] > 14 and q[-1] >= .6]
         big = max((q[2] for q in b), default=0); b = [q for q in b if q[2] > .35 * big]      # tiny faces far behind go first, or a moving (smeared) subject loses to them
         sharp = [q for q in b if sharpness(small, q) >= (SOFT / 2 if speed < 1 else SOFT)]      # slow motion is action: a smeared face is still the subject
         if len(sharp) < len(b): blurred.add(i)
-        b = sorted([q * k for q in sharp], key=lambda q: -q[2])[:4]
+        b = sorted([q * k for q in sharp + away], key=lambda q: -q[2])[:4]
         b = [q for q in b if q[2] > .35 * b[0][2]]                                  # ignore small faces far behind
         seen.append((i, [((q[0] + q[2] / 2) / w, q[2] / w, lip_gap(f, q) if len(b) > 1 and focus == "auto" else None) for q in b]))
     view = min(1, h * 9 / 16 / w); out = []
