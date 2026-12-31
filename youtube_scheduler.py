@@ -139,7 +139,11 @@ def written(v, features, privacy):
     """Notes a video that people will see in the vault, for tools/analytics_loop.py. A failure here never spoils the upload."""
     import r2
     if not v.get("channel") or not (v["publish_at"] or privacy == "public") or not r2.ready(): return
-    try: r2.put_json(f"published/youtube/{v['channel']}/{v['youtube_id']}.json", {"id": v["youtube_id"], "posted": v["publish_at"] or v["uploaded"], "features": features or {}})
+    try:
+        r2.put_json(f"published/youtube/{v['channel']}/{v['youtube_id']}.json", {"id": v["youtube_id"], "posted": v["publish_at"] or v["uploaded"], "features": features or {}})
+        # the short list the Worker looks at for replies and for the views of the first hour (cloudflare/drip-publisher/src/engage.js)
+        live = f"state/live_youtube_{v['channel']}.json"; old = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        r2.put_json(live, [q for q in r2.get_json(live) or [] if q["at"] > old and q["id"] != v["youtube_id"]] + [{"id": v["youtube_id"], "at": v["publish_at"] or v["uploaded"], "hook": str((features or {}).get("hook") or "")[:120]}])
     except (r2.R2Error, OSError) as x: print(f"the upload is done, but it could not be noted in the vault ({type(x).__name__})")
 
 def shown(v): return "a video" if os.environ.get("GITHUB_ACTIONS") else v["youtube_id"]          # public build logs do not name videos

@@ -79,6 +79,11 @@ Open a terminal in the project folder:
 - LimeSocial is the old way for TikTok and sleeps. Only the repository variable `TIKTOK_FALLBACK` = `limesocial` wakes it, and then instead of Zernio. On 2026-12-31 the security certificate of its API was still expired.
 - The variable `KEEP` (1 to 5) overrides the number of clips a day.
 
+## Replies to viewers and bio comments
+- The Worker answers up to five comments, 15 to 45 minutes after each post, once `PREVIEW_ONLY` is `false`. For that it needs the AI key and the three YouTube logins: `.venv\Scripts\python tools\engagement_bot.py --sync` brings them there. `REPLIES = "off"` in `wrangler.toml` and `npx wrangler deploy` switch only the replies off.
+- A video over 10,000 views gets one comment that points to the bio. The words are in `config/engagement.json`; an empty line switches a brand off. Put what the line promises into the bio first.
+- Once an account has 14 posts with numbers, its clips go to its strongest slots first.
+
 ## The dashboard in Telegram (ClipChannel Studio)
 1. In `cloudflare/drip-publisher`: `npx wrangler secret put TELEGRAM_BOT_TOKEN` and `npx wrangler secret put TELEGRAM_CHAT_ID` (the same two as in `.env`), then `npx wrangler deploy`.
 2. The address is the Worker's own address with `/studio` at the end. Put it into the repository secret `STUDIO_URL`: then the bot answers `/studio` with a button.

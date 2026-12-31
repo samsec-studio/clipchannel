@@ -1,0 +1,13 @@
+{
+ "_help": "Bio comments (user, 2026-12-31): tools/engagement_bot.py posts one line under each of our videos that passes 'views', once for each video. 'days': older videos are left alone. 'each_run': at most so many for one account at a time. An empty line switches a brand off. What a line promises must really be in that bio.",
+ "breakout": {
+  "views": 10000,
+  "days": 60,
+  "each_run": 2,
+  "lines": {
+   "doomroast": "More wild clips in bio ↑",
+   "lumacue": "Full LUTs & edit pack in bio ↑",
+   "nearr": "Part 2 & full scenes in bio ↑"
+  }
+ }
+}

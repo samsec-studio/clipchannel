@@ -19,6 +19,8 @@ bucket_name = "clipchannel-vault"
 # The big lock: nothing is posted until this says "false" AND PUBLISH says "on".
 PREVIEW_ONLY = "true"
 PUBLISH = "off"
+# Short AI replies to viewers 15 to 45 minutes after a post (src/engage.js). "off" switches only them off. They too do nothing until PREVIEW_ONLY says "false".
+REPLIES = "on"
 # Five slots a day, West Africa Time (UTC+1): 9:00 AM, 12:30 PM, 4:00 PM, 7:30 PM, 10:00 PM.
 # In an account's first week only the 2nd and the 4th are used (12:30 and 19:30 WAT).
 SLOTS = "09:00,12:30,16:00,19:30,22:00"
@@ -28,3 +30,4 @@ WARM_DAYS = "7"
 # Set it once:  npx wrangler deploy --var PUBLIC_URL:https://clip-drip.YOURNAME.workers.dev      keep_vars keeps it at every later deploy.
 
 # Secrets, never in this file:   npx wrangler secret put IG_ACCOUNTS_JSON   (then LINK_KEY, and if you want messages TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)
+# The replies need OPENAI_API_KEY and, for YouTube, YT_ACCOUNTS_JSON:   python tools/engagement_bot.py --sync

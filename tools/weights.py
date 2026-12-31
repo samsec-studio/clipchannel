@@ -31,14 +31,14 @@ def load(again=False):
     if r2.ready():
         try:
             far = r2.get_json(KEY)
-            if isinstance(far, dict) and str(far.get("updated") or "") > str(d.get("updated") or ""): d = {**d, "updated": far["updated"], "channels": far.get("channels") or {}}
+            if isinstance(far, dict) and str(far.get("updated") or "") > str(d.get("updated") or ""): d = {**d, "updated": far["updated"], "channels": far.get("channels") or {}, "hours": far.get("hours") or {}}
         except (r2.R2Error, ValueError): print("the newest weights could not be loaded: the ones on this machine are used", flush=True)
     _now.clear(); _now.update({"updated": "", "channels": {}, "rules": {}, **d}); return _now
 def rules(): return load()["rules"]
 def save(d):
     import r2
-    keep = {**json.loads(FILE.read_text(encoding="utf-8")), "updated": d["updated"], "channels": d["channels"]}; FILE.write_text(json.dumps(keep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    if r2.ready(): r2.put_json(KEY, {"updated": d["updated"], "channels": d["channels"]})
+    keep = {**json.loads(FILE.read_text(encoding="utf-8")), "updated": d["updated"], "channels": d["channels"], "hours": d.get("hours") or {}}; FILE.write_text(json.dumps(keep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    if r2.ready(): r2.put_json(KEY, {"updated": d["updated"], "channels": d["channels"], "hours": d.get("hours") or {}})
     _now.clear()
 
 def table(what, channel): return {flat(k): float(v) for k, v in load()["channels"].get(channel, {}).get(what, {}).items()}

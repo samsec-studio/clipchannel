@@ -147,24 +147,28 @@ def combos(M):
 
 def footage(): return {"goal": stock.TARGET, "arcs": {b: len(stock.arcs(c)) for c, b in BRANDS.items()}, "packages": {b: len(vault.waiting(c)) for c, b in BRANDS.items()}, "reddit_posts": len(stock.posts()), "bytes": r2.used(), "limit": r2.ROOM}
 
-def slots(now, first, n):
-    """The next n slots of an account, as the Worker counts them (due() in src/index.js): in its first week only the second and the fourth of the day."""
+def slots(now, first, n, order=None):
+    """The next n slots of an account, as the Worker counts them (due() and held() in src/index.js): in its first week only the second and the fourth of the day; with an order of the strongest hours the n clips take the best ones of each day, but one day in five all of them."""
     V = tomllib.loads((ROOT / "cloudflare/drip-publisher/wrangler.toml").read_text(encoding="utf-8"))["vars"]; S = [s.strip() for s in V["SLOTS"].split(",")]; off = timedelta(hours=float(V.get("UTC_OFFSET", 0))); local = (now + off).replace(second=0, microsecond=0); out = []
+    rank = lambda s: order.index(s) if s in order else len(order)
     for d in range(400):
+        date = (local + timedelta(days=d)).date(); left = []
         for i, s in enumerate(S):
             h, m = map(int, s.split(":")); at = (local + timedelta(days=d)).replace(hour=h, minute=m) - off
             warm = not first or at - when(first) < timedelta(days=float(V.get("WARM_DAYS", 7)))
-            if at > now and (i in (1, 3) or not warm): out.append(iso(at))
-            if len(out) >= n: return out
+            if at > now and (i in (1, 3) or not warm): left.append((s, iso(at), warm))
+        if order and left and not any(w for *_, w in left) and (date - datetime(1970, 1, 1).date()).days % 5: best = sorted(left, key=lambda q: rank(q[0]))[:n - len(out)]; left = [q for q in left if q in best]
+        out += [q[1] for q in left][:n - len(out)]
+        if len(out) >= n: return out
     return out
 
 def queues(M, now):
     """How many approved clips wait for a slot, and when the next ones go. YouTube keeps its own clock: there it is the uploads with a time that is still to come."""
-    out = {}
+    out = {}; plan = r2.get_json("state/slot_plan.json") or {}; plan = plan.get("channels") or {} if plan.get("updated") and now - when(plan["updated"]) < timedelta(days=14) else {}
     for c, b in BRANDS.items():
         out[b] = {}
         for platform, prefix, memory in (("instagram", "queue", "drip"), ("tiktok", "tiktok", "tiktok")):
-            n = len(r2.listing(f"{prefix}/{c}/")); out[b][platform] = {"waiting": n, "next": slots(now, (r2.get_json(f"state/{memory}_{c}.json") or {}).get("first"), min(5, max(1, n)))}
+            n = len(r2.listing(f"{prefix}/{c}/")); out[b][platform] = {"waiting": n, "next": slots(now, (r2.get_json(f"state/{memory}_{c}.json") or {}).get("first"), max(1, min(n, 40)), (plan.get(c) or {}).get("order"))[:5]}
         later = sorted(q["posted"] for k, q in M.get("made", {}).items() if k.startswith("youtube:") and q["channel"] == c and q.get("posted") and when(q["posted"]) > now); out[b]["youtube"] = {"waiting": len(later), "next": [iso(when(t)) for t in later[:5]]}
     return out
 
