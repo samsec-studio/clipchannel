@@ -3,7 +3,7 @@
   Hook     Doomroast at y 22%, Lumacue drama and anime and NEARR at y 64%; in with a small pop of 0.15 s, gone between 3.8 and 4.2 s, so that the climax plays on a clean picture. The wide sport edit has none
   Words    what is said, two or three words at y 64%, the spoken one in the colour of the account
   Handle   the account name, 40%, centred at y 82%, or at y 74% right under a wide picture: nobody can cut it away without cutting the clip
-  Letters  never a whole line in capitals: a normal sentence or lowercase. Only the tag of a Lumacue line stands in capitals (NO MERCY: He warned them twice.)
+  Letters  4 to 7 words written for that scene, a normal sentence or lowercase: never capitals, never an opening label such as NO MERCY:, never a stock line. No line is better than a stock line
   Loop     the last three pictures flow into the first one through a soft flash, the last 0.25 s of sound swell into the opening (mixer.bridge)
 Places are shares of the screen, times are seconds."""
 import re
@@ -14,7 +14,7 @@ HOOK_Y, LOW_Y, LOWEST = .22, .64, .665                                       # L
 POP, FADE, GONE = .15, 3.8, 4.2
 HANDLE_Y, UNDER_Y = .82, .74
 ACCENT = {"channel_doomroast": "#FF4500", "channel_nearr": "#FFE4E6"}        # vermilion, warm ivory-rose
-TAGS = ("NO MERCY:", "COLDEST:", "ZERO FEAR:")
+LABEL = re.compile(r"^\s*(?:(?i:no mercy|coldest|zero fear|the goat|the one|she knew|define \w+)|(?=[^:a-z]*[A-Z]{2})[A-Z0-9$][^:a-z]{0,28}?)\s*:(?=\s|$)\s*")      # an opening label (NO MERCY:, COLDEST:, EGO CHECK:): never on a video (user, 2026-12-31)
 BRIDGE = ((.25, .10), (.50, .18), (.80, .10))                                # the last three pictures: how much of the opening picture, how much warm white
 WARM = (232, 246, 255)                                                       # BGR
 SHORT = {"I", "TV", "UK", "US", "USA", "EU", "UAE", "UFC", "MMA", "NBA", "NFL", "WWE", "F1", "VAR", "KO", "GOAT", "POV", "FC", "PSG", "FIFA", "UEFA", "OK", "OMG", "WTF", "LOL", "BMW", "AI", "PC", "PS5", "FBI", "CIA", "IRL", "NPC", "NYC", "LA", "DJ", "MVP", "HR", "PR", "ID", "ATM"}
@@ -29,19 +29,20 @@ def calm(word):
     return word.lower() if shouted(word) else word
 
 def shouting(text):
-    """Is a whole line written in capitals? One word in capitals for weight is none, and neither is the tag of a Lumacue line."""
-    W = [w for w in split(text)[1].split() if len(re.sub(r"[^A-Za-z]", "", w)) >= 2]; loud = sum(map(shouted, W)); return loud > 0 and 2 * loud > len(W) and (loud > 1 or len(W) == 1)
+    """Is a whole line written in capitals? One word in capitals for weight is none."""
+    W = [w for w in bare(text).split() if len(re.sub(r"[^A-Za-z]", "", w)) >= 2]; loud = sum(map(shouted, W)); return loud > 0 and 2 * loud > len(W) and (loud > 1 or len(W) == 1)
 
-def split(text):
-    """("NO MERCY:", "He warned them twice.") for a line with one of the tags, else ("", the line)."""
-    t = " ".join(str(text or "").split()); m = re.match(r"(" + "|".join(re.escape(q[:-1]) for q in TAGS) + r")\s*:\s*", t, re.I); return (m[1].upper() + ":", t[m.end():]) if m else ("", t)
+def bare(text):
+    """The line without an opening label: "NO MERCY: He warned them twice." is "He warned them twice."."""
+    t = " ".join(str(text or "").split())
+    while m := LABEL.match(t): t = t[m.end():]
+    return t
 
 def quiet(text):
-    """The line as a normal sentence when it is written in capitals, else as it is; the tag of a Lumacue line stays in capitals and a sentence follows it."""
-    tag, t = split(text)
+    """The line as it may stand on a video: no opening label, and a normal sentence when it was written in capitals."""
+    t = bare(text)
     if shouting(t): t = " ".join(map(calm, t.split())); t = re.sub(r"[A-Za-z]", lambda m: m[0].upper(), t, count=1)
-    if tag and t: t = re.sub(r"[A-Za-z]", lambda m: m[0].upper(), t, count=1)
-    return f"{tag} {t}".strip()
+    return t
 
 # ---------------------------------------------------------------- time
 def alpha(t, end=None):

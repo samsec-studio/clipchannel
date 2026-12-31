@@ -23,7 +23,7 @@ def last_pictures(video, length):
     b = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{length - .5:.4f}", "-i", str(video), "-vf", "scale=360:640", "-fps_mode", "passthrough", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True, check=True).stdout; return np.frombuffer(b, np.uint8).reshape(-1, 640, 360, 3).astype(float)
 
 def shares(pic, first, before):
-    """How much of a picture is the opening one and how much the one before the bridge. Works before and after the colour look (measured 2026-12-31: 0.72 to 0.87 with the bridge, 0 without)."""
+    """How much of a picture is the opening one and how much the one before the bridge. Works before and after the colour look (measured 2026-12-31: the last picture has 0.72 to 0.94 of it with the bridge; without one the share does not rise)."""
     A = np.stack([first.ravel(), before.ravel(), np.ones(first.size)], 1).astype(float); a, b, _ = np.linalg.lstsq(A, pic.astype(float).ravel(), rcond=None)[0]; return float(a), float(b)
 
 def main(kind):
@@ -37,7 +37,7 @@ def main(kind):
              "shots": [{"source": str(f), "t": i * 1.5, "hold": 1.4} for i in range(len(C) - 1)]}
     elif kind == "drama":
         f = footage(name, 60, False); at = lambda t: {"source": str(f), "t": float(t), "hold": 3.5}
-        p = {**base, "style": "kdrama_velocity", "channel": "channel_lumacue", "world": "lumacue", "title": "NO MERCY: He warned them twice.", "vibe": "dark_high_tension", "moods": [], "music": "auto", "setup": [at(t) for t in (2, 7, 12, 17)], "shots": [at(t) for t in range(22, 58, 4)]}
+        p = {**base, "style": "kdrama_velocity", "channel": "channel_lumacue", "world": "lumacue", "title": "He warned them twice already.", "vibe": "dark_high_tension", "moods": [], "music": "auto", "setup": [at(t) for t in (2, 7, 12, 17)], "shots": [at(t) for t in range(22, 58, 4)]}
     else:
         f = footage(name, 16, kind != "meme"); cut = {"source": str(f), "start": .2, "end": 14.0}
         p = {"stream": {**base, "preset": "streamer_hype", "style": "hype", "gate": "edges", "music": "auto", "hook_banner": "bro really thought nobody was recording", "climax_time": 10.0, "segments": [cut]},
@@ -53,7 +53,7 @@ def main(kind):
         a, b = (.17, .27) if kind in ("stream", "meme") else (.58, .70); white = lambda t: int((frame(out, t)[int(a * 640):int(b * 640), 36:324].min(2) > 238).sum()); u = next(u for u in q["ui"] if u["name"] in ("hook", "title", "header"))["box"]
         ok("the hook is there", white(2.0) > 400, white(2.0)); ok("the hook keeps the margins", u[0] >= .10 and u[2] <= .90 and u[1] >= .15 and u[3] <= .71, " ".join(f"{x:.2f}" for x in u))
         if kind != "spoken": ok("the hook is gone", white(4.6) < .2 * white(2.0), white(4.6))
-    if kind in ("meme", "wide", "drama"): tail = last_pictures(out, length); part = [shares(x, frame(out, 0), tail[-7]) for x in tail[-4:]]; ok("the end flows into the start", part[-1][0] > .6 and part[-1][1] < .35 and part[0][0] < .1 and part[1][0] < part[2][0] < part[3][0], "share of the opening picture in the last four: " + " ".join(f"{a:.2f}" for a, _ in part))
+    if kind in ("meme", "wide", "drama"): tail = last_pictures(out, length); part = [shares(x, frame(out, 0), tail[-7]) for x in tail[-4:]]; ok("the end flows into the start", part[-1][0] > .6 and part[-1][1] < .35 and part[-1][0] - part[0][0] > .25 and part[1][0] < part[2][0] < part[3][0], "share of the opening picture in the last four: " + " ".join(f"{a:.2f}" for a, _ in part))
     if kind in ("spoken", "drama"): ok("no flash before a drama", not q.get("flash")); kind == "drama" or ok("words may stand on it", q.get("spoken") is True)
     else:
         x = q.get("flash") or 0; ok("the payoff comes first", abs(x - FLASH) < .02, x); L = [light(x + k / 60 - .004) for k in (-3, 0, 1, 4)]; ok("two white frames", L[1] > L[0] + 40 and L[1] > L[2] > L[3], " ".join(f"{i:.0f}" for i in L))

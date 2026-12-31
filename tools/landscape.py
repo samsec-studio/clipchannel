@@ -353,20 +353,17 @@ def streak(img, j, left, k):
     n = STREAK.get(j if j in (0, 1) else -1 if left == 0 else None); return cv2.blur(img, (n, 1) if k % 2 else (1, n)) if n else img
 
 def watermark():
-    """The spaced name with a soft glow, see-through, for the bottom-left corner of the wide picture: (BGR, alpha 0 to 1, x, y)."""
-    from PIL import Image, ImageDraw, ImageFilter, ImageFont
-    word = branding.channels()["channel_lumacue"]["wordmark"].upper(); f = ImageFont.truetype(str(FONT), 34); gap = 16; w = int(sum(f.getlength(c) for c in word) + gap * (len(word) - 1)) + 80; h = 110; ink = Image.new("L", (w, h)); d = ImageDraw.Draw(ink); x = 40
-    for c in word: d.text((x, h / 2), c, font=f, fill=255, anchor="lm"); x += f.getlength(c) + gap
-    text = np.asarray(ink, np.float32) / 255; halo = np.asarray(ink.filter(ImageFilter.GaussianBlur(13)), np.float32) / 255; return np.clip(.72 * text + .55 * halo, 0, .8)[..., None], 56, H - h - 40
+    """The handle at 40% in the lower left of the wide picture, inside the 12% margins of the upright video: (picture BGR, alpha 0 to 1, x, y)."""
+    m = branding.mark({"channel": "channel_lumacue"}); m = np.zeros((2, 2, 4), np.uint8) if m is None else m; return m[..., :3].astype(np.float32), m[..., 3:].astype(np.float32) / 255, int(onscreen.SIDE * W), int((1 - onscreen.SIDE) * H) - m.shape[0]
 
 def render(p):
     t0 = time.time(); out = ROOT / p["out"]; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True); path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; C = np.array(p["cuts"]); edges = np.round((C - C[0]) * FPS).astype(int); edges[-1] -= 3; total = edges[-1] / FPS; song = path(p["music"])
     n0 = sum(p.get("beats") or ()); first = p["shots"][n0] if p.get("flash_first") and total > 8 and 0 < n0 < len(p["shots"]) else None; ahead = min(round(FLASH * FPS), int((first["hold"] - .02) * FPS)) if first else 0; ahead = ahead if ahead >= FPS // 2 else 0; early = ahead / FPS      # football_aura (user, 2026-12-31): the picture of the drop for 0.75 s, two white frames, then the lead-up
-    silent = work / f"{out.stem}_v.mp4"; mark, mx, my = watermark(); mh, mw = mark.shape[:2]; deed = range(*(p.get("beats") or (0, 0)))      # the shots of the goal, the knockout, the overtake: a speed ramp into them and a slow push-in
+    silent = work / f"{out.stem}_v.mp4"; name, mark, mx, my = watermark(); mh, mw = mark.shape[:2]; deed = range(*(p.get("beats") or (0, 0)))      # the shots of the goal, the knockout, the overtake: a speed ramp into them and a slow push-in
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", f"{POP},{CAS},transpose=1", "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE); film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()))      # its last three pictures flow into the first one
     def shot(k): q = p["shots"][k]; return list(smooth(path(q["source"]), q["t"], int(edges[k + 1] - edges[k]), q["hold"], k in deed))
     for j, img in enumerate(smooth(path(first["source"]), first["t"], ahead, first["hold"]) if ahead else ()):
-        img = img.copy(); box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + 255 * mark).astype(np.uint8); film.add(img)
+        img = img.copy(); box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + name * mark).astype(np.uint8); film.add(img)
     beat = [k for k in range(1, len(C) - 1) if beat_map.off_beat(song, [C[k]]) <= .05]      # the shots that start on a kick or snare
     with cf.ThreadPoolExecutor(2) as pool:                                   # the next shot is prepared while this one is written
         coming = [pool.submit(shot, 0), pool.submit(shot, 1)]; i = 0
@@ -377,7 +374,7 @@ def render(p):
                 if j < 2 and k in beat or j == len(F) - 1 and k + 1 in beat: img = streak(img, j, len(F) - 1 - j, k if j < 2 else k + 1)
                 if ahead and k == 0 and j < 2: w_ = .92 if j == 0 else .5; img = cv2.addWeighted(img, 1 - w_, np.full_like(img, 255), w_, 0)
                 if k in deed: img = nearer(img, 1 + MICRO * (j + 1) / len(F))
-                img = img.copy(); box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + 255 * mark).astype(np.uint8)
+                img = img.copy(); box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + name * mark).astype(np.uint8)
                 film.add(img); i += 1
             if not CI: print(f"  shot {k + 1} of {len(p['shots'])}, {time.time() - t0:.0f}s", flush=True)
     film.close(); enc.stdin.close()

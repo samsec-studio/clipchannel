@@ -29,6 +29,7 @@ def font_file():
 def header(text, out, video_top):
     """White bold caption with its middle at y 22%, higher where the video begins earlier, never above y 16%. Saved as a see-through full screen. Returns (lines, box of the caption)."""
     from PIL import Image, ImageDraw, ImageFont
+    if not str(text or "").strip(): Image.new("RGBA", (W, H), (0, 0, 0, 0)).save(out); return 0, None
     tokens = re.findall(rf"{look.EMO.pattern}|[^\s\U0001F300-\U0001FAFF\u2600-\u27BF]+|\n", onscreen.quiet(text))
     for size in (int(q * U) for q in (64, 60, 56, 52, 48, 44, 40, 36)):
         f = ImageFont.truetype(str(font_file()), size); space = f.getlength(" "); em = size
@@ -85,8 +86,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     import caption_linter
     bad = caption_linter.problems(p.get("caption", "")) if p.get("caption_lint", True) else []
     if bad or not p.get("caption", "").strip():
-        if not p.get("source_title"): raise SystemExit(f'The header caption is not usable ({"; ".join(bad) or "it is empty"}). Rewrite "caption" in the plan.')
-        new = caption_linter.best(p["source_title"], p.get("top_comments", []))[0]; print(f'caption rejected ({"; ".join(bad) or "empty"}), using: {new}'); p = {**p, "caption": new}
+        import hook_lab; old = onscreen.quiet(p.get("caption")); new = old if old and not caption_linter.problems(old) else caption_linter.best(p.get("source_title"), p.get("top_comments", [])) or hook_lab.fresh("", branding.channel_of(p) or "channel_doomroast", title=p.get("source_title", "")) or ""; print(f'caption rejected ({"; ".join(bad) or "empty"}), ' + ("another one is used" if new else "so the video has none")); p = {**p, "caption": new}
     out = Path(p.get("out", f"output/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True)
     path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; segs = p["segments"]; files = [(path(s.get("source") or p["source"]), s.get("offset", p.get("offset", 0) if not s.get("source") else 0)) for s in segs]
     for f, _ in files:
@@ -107,9 +107,9 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     if not 6 <= total <= 20: print(f"note: {total:.1f}s; this layout works best between 8 and 18 seconds")
     import quality_gate; low = quality_gate.least_lines(p.get("source_url") or "")      # 1080, a Reddit post 720 (user, 2026-12-31)
     at = 0; chains = []; inputs = []; audio = []; heights = []; fps = 60; words = []
-    part = series.of(branding.channel_of(p), p["caption"], p.get("source_title"), vibe=p.get("vibe") or ""); png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
+    part = series.of(branding.channel_of(p), p.get("caption", ""), p.get("source_title"), vibe=p.get("vibe") or ""); png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
     sizes = [json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0] for f, _ in files]
-    tall = max(int(min(VH, W * q["height"] / q["width"])) for q in sizes); lines, box = header(p["caption"], png, middle - tall // 2); hook_end = onscreen.gone(max(1.5, punch_at(segs, punch, total)))     # the highest video edge
+    tall = max(int(min(VH, W * q["height"] / q["width"])) for q in sizes); lines, box = header(p.get("caption", ""), png, middle - tall // 2); hook_end = onscreen.gone(max(1.5, punch_at(segs, punch, total)))     # the highest video edge
     name = np.zeros((H, W, 4), np.uint8); mark = branding.mark({**p, "series": part}); under = work / f"{out.stem}_handle.png"      # the handle: right under a wide picture, lower under a tall one
     if mark is not None: hy = int((onscreen.UNDER_Y if (middle + tall // 2) / H < onscreen.UNDER_Y - .02 else onscreen.HANDLE_Y) * H) - mark.shape[0] // 2; hx = (W - mark.shape[1]) // 2; name[hy:hy + mark.shape[0], hx:hx + mark.shape[1]] = mark
     cv2.imwrite(str(under), name)
@@ -153,11 +153,11 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     for k, (file, at_) in enumerate(extra):
         more += ["-i", str(file)]; graph += f"[h{k}];[h{k}][{n + 3 + k}:v]overlay={at_}"
     graph += (f",ass={ass.name}:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}" if ass else "") + "[o]"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-i", str(wav), "-i", str(under), "-loop", "1", "-framerate", str(fps), "-t", f"{hook_end + .1:.2f}", "-i", str(png), *more, "-filter_complex", graph, "-map", "[o]", "-map", f"{n}:a", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-r", str(fps), *tags(p.get("title") or p["caption"], branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], check=True, cwd=work)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-i", str(wav), "-i", str(under), "-loop", "1", "-framerate", str(fps), "-t", f"{hook_end + .1:.2f}", "-i", str(png), *more, "-filter_complex", graph, "-map", "[o]", "-map", f"{n}:a", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-r", str(fps), *tags(p.get("title") or p.get("caption"), branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], check=True, cwd=work)
     for file, _ in extra: file.unlink(missing_ok=True)
     peak = punch_at(segs, punch, total)
-    clip_title = p.get("title") or cover_maker.title("clip", " ".join(w["w"] for w in words), sum(map(ord, plan_name)))
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), **({"flash": FLASH, "cuts": [FLASH]} if ahead is not None else {}), "ui": [{"name": "header", "from": 0, "to": hook_end, "box": box}], "length": round(total, 3), "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "source_least": low, "preset": "wasted_meme", "music": track.relative_to(ROOT).as_posix() if track.is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}), encoding="utf-8")
+    clip_title = p.get("title") or p.get("caption") or ""
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), **({"flash": FLASH, "cuts": [FLASH]} if ahead is not None else {}), "ui": [{"name": "header", "from": 0, "to": hook_end, "box": box}] if box else [], "length": round(total, 3), "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "source_least": low, "preset": "wasted_meme", "music": track.relative_to(ROOT).as_posix() if track.is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}), encoding="utf-8")
     if p.get("cover", True):                                              # the cover is the peak frame with the caption, which the video itself has let go of by then
         cover = out.with_name(out.stem + "_cover.jpg"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, min(peak, total - .1)):.3f}", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(cover)], check=True); print(f"title: {clip_title}\ncover: {cover}")
         img, top = cv2.imread(str(cover)), cv2.imread(str(png), cv2.IMREAD_UNCHANGED); a = top[:, :, 3:] / 255; cv2.imwrite(str(cover), (img * (1 - a) + top[:, :, :3] * a).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 92])

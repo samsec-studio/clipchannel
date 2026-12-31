@@ -9,7 +9,7 @@ Deep blacks and warm skin, fine film grain, a soft vignette, a typewriter waterm
     python auto_director.py --style kdrama_velocity --channel lumacue --yes      downloads short sections, edits and checks
     python tools/make_clip.py plans/kdrama_XXX.json                              renders a plan again
 
-Plan: {"style": "kdrama_velocity", "title": "NO MERCY: He warned them twice.", "music": "path or auto", "moods": [...],
+Plan: {"style": "kdrama_velocity", "title": "He warned them twice.", "music": "path or auto", "moods": [...],
        "setup": [{"source": "...mp4", "t": 3.0, "hold": 4.0}], "shots": [{"source": "...mp4", "t": 12.4, "hold": 2.0}], "out": "..."}   (hold: seconds until the next camera cut)"""
 import hashlib, json, os, re, subprocess, sys, threading, time
 from functools import lru_cache
@@ -149,14 +149,13 @@ def spaced(d, f, text, cx, y, track):
     for c, w in zip(text, widths): d.text((x, y), c, font=f, fill=(255, 255, 255, 255), anchor="lm"); x += w + track
 
 def title_layer(title, at=TITLE_Y):
-    """The line of an edit, read at one glance: a sentence in one or two rows of about the same width, the tag of a Lumacue line (NO MERCY:) smaller and spaced above it. Never above y 16% or below 70%."""
+    """The line of an edit, read at one glance: a sentence in one or two rows of about the same width. Never above y 16% or below 70%."""
     from PIL import Image, ImageDraw
-    tag, text = onscreen.split(onscreen.quiet(title)); T = text.split(); size = int(56 * U); most = (1 - 2 * onscreen.SIDE) * W; f = lambda: font(["Montserrat-Black.ttf"], size); wide = lambda q: f().getlength(" ".join(q))
-    rows = lambda: [T] if len(T) < 2 or wide(T) <= most * (.96 if tag else .8) else min(([T[:i], T[i:]] for i in range(1, len(T))), key=lambda q: max(map(wide, q)))
+    T = onscreen.quiet(title).split(); size = int(56 * U); most = (1 - 2 * onscreen.SIDE) * W; f = lambda: font(["Montserrat-Black.ttf"], size); wide = lambda q: f().getlength(" ".join(q))
+    rows = lambda: [T] if len(T) < 2 or wide(T) <= most * .8 else min(([T[:i], T[i:]] for i in range(1, len(T))), key=lambda q: max(map(wide, q)))
     while size > 38 * U and max(map(wide, rows())) > most: size -= 2
-    L = [" ".join(q) for q in rows() if q]; n = len(L) + bool(tag); step = 1.28 * size; half = n * step / 2; y = min(max(at * H, onscreen.TOP * H + half), onscreen.BOTTOM * H - half - 12 * U) - half + step / 2
+    L = [" ".join(q) for q in rows() if q]; n = len(L); step = 1.28 * size; half = n * step / 2; y = min(max(at * H, onscreen.TOP * H + half), onscreen.BOTTOM * H - half - 12 * U) - half + step / 2
     ink = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(ink)
-    if tag: small = int(.80 * size); spaced(d, font(["Montserrat-Black.ttf"], small), tag, W / 2, y, .14 * small); y += step
     for i, row in enumerate(L): d.text((W / 2, y + i * step), row, font=f(), fill=(255, 255, 255, 255), anchor="mm")
     return glowing(ink, 11 * U, .4, .55)
 
@@ -315,7 +314,7 @@ def render(p, plan_name, t0=None, preview=False):
     if len(shots) < 6: raise SystemExit(f"Only {len(shots)} close-ups; this style needs 6 to 9.")
     cuts = last_hit(path(key), cuts[:len(shots) + 1]); lengths = [b - a for a, b in zip(cuts, cuts[1:])]; lengths[-1] += TAIL
     late = beat_map.off_beat(path(key), cuts); edges = np.round((act1 + np.concatenate([[0], np.cumsum(lengths)])) * FPS).astype(int); total = edges[-1] / FPS; n1 = int(edges[0])
-    home = branding.channel_of(p); title = title_layer(routing.title(p.get("title"), p.get("vibe"), home) if home in routing.CLEAN else p.get("title") or "", float(p.get("title_y", TITLE_Y))); pic, tx, ty = title; until = onscreen.gone(act1); mark = branding.mark(p)
+    home = branding.channel_of(p); line = routing.title(p.get("title"), p.get("vibe"), home); pic, tx, ty = title_layer(line, float(p.get("title_y", TITLE_Y))) if line else (None, 0, 0); until = onscreen.gone(act1); mark = branding.mark(p)
     silent = work / f"{out.stem}_v.mp4"
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", FILM, "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE)
     film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()))
@@ -336,7 +335,7 @@ def render(p, plan_name, t0=None, preview=False):
     waiting = [slow(0), slow(1)]
     for k, (*_, first, n, near, push) in enumerate(todo):
         frames = waiting.pop(0).result(); waiting.append(slow(k + 2))
-        for fr, cx, top in frames: img = shot_frame(fr, cx, top, near + push * (i - first) / max(1, n)); onscreen.draw(img, pic, tx + pic.shape[1] / 2, ty + pic.shape[0] / 2, i / FPS, until); write(img); i += 1
+        for fr, cx, top in frames: img = shot_frame(fr, cx, top, near + push * (i - first) / max(1, n)); pic is None or onscreen.draw(img, pic, tx + pic.shape[1] / 2, ty + pic.shape[0] / 2, i / FPS, until); write(img); i += 1
     del frames
     # Act 2: hard cuts, each on a sharp frame
     ready = lambda k: ahead.submit(lambda: list(play(path(shots[k]["source"]), shots[k]["t"], int(edges[k + 1] - edges[k]) / FPS, POWER_PACE, shots[k].get("hold", 9)))) if k < len(shots) else None
@@ -366,7 +365,7 @@ def render(p, plan_name, t0=None, preview=False):
     silent.unlink(); wav.unlink()
     if peak is not None: cv2.imwrite(str(out.with_name(out.stem + "_cover.jpg")), peak, [cv2.IMWRITE_JPEG_QUALITY, 92])
     sizes = [probe(path(q["source"])) for q in [*setup, *shots]]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": until, "box": [tx / W, ty / H, (tx + pic.shape[1]) / W, (ty + pic.shape[0]) / H]}], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", **({"lead": p["lead"]} if p.get("lead") else {}), "film": True, "music": key, "off_beat": round(late, 3), "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": until, "box": [tx / W, ty / H, (tx + pic.shape[1]) / W, (ty + pic.shape[0]) / H]}] if pic is not None else [], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", **({"lead": p["lead"]} if p.get("lead") else {}), "film": True, "music": key, "off_beat": round(late, 3), "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
     print(f"{total:.1f}s, drop at {act1:.2f}s, {len(setup)} + {len(shots)} shots, none before the drop over {longest:.2f}s, cuts every {min(lengths[:-1]):.2f}-{max(lengths[:-1]):.2f}s, each within {late:.3f}s of a kick or snare, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
     return out
 

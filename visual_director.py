@@ -155,9 +155,9 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(),
     video = Path(video); end = min(end or 1e9, length(video)); (ROOT / "work").mkdir(exist_ok=True); picture = ROOT / f"work/{video.stem}_story_grid.jpg"
     if not grid(video, picture, start, end): return None
     want, key, how = KINDS[kind]
-    if key in ("title", "hook") and (channel or HOME.get(kind)) in routing.LINES: how = routing.LINES[channel or HOME.get(kind)]      # Lumacue: a cold prefix; NEARR: one sentence that hurts
+    if key in ("title", "hook") and (channel or HOME.get(kind)) in routing.LINES: how = routing.LINES[channel or HOME.get(kind)]      # one sentence about this scene
     account = channel or HOME.get(kind); niche = routing.NICHE.get(account)      # what this account is about (user, 2026-12-31)
-    line_wanted = f"and {key} ({how}" + ("; give three different drafts in a list, best first, and count the words of each: 5 to 8" if kind in MEMES else "") + "). " if key else ""
+    line_wanted = f"and {key} ({how}" + (f"; give three different drafts in a list, best first, and count the words of each: {hook_lab.LEAST} to {hook_lab.MOST}" if kind in MEMES else "") + "). " if key else ""
     basis = "counts what you see together with the words said" if kind in ("stream", "wasted_meme", "skit") else "counts only what you can SEE: physical action, comedy or clear emotion. People merely standing or sitting and talking score under 50"
     answers = ask("The picture is a grid of frames from one video, in time order, left to right and top to bottom. Each frame has its time in its top-left corner. " + want +
                     f" visual_score is 0 to 100 and {basis}.{SCALE} "
@@ -178,6 +178,7 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(),
     seen = [v for v in (look(got, kind, key, start, end, bool(niche), channel) for got in answers) if v]
     if not seen: return None
     v = feeling(middle(seen), answers)
+    if key and v["passed"] and not v["line"]: v["line"] = hook_lab.fresh(v["what"], account or "channel_doomroast", said, title)      # its drafts broke the rules: asked once more, never a stock line
     try: v["thumb"] = thumb_offset(video, v, start)                      # best hook frame for the cover (Meta Reels thumb_offset)
     except Exception: pass                                               # noqa: BLE001 - a thumbnail hint must never fail the judge
     (ROOT / "state/vision").mkdir(parents=True, exist_ok=True); (ROOT / f"state/vision/{video.stem}.json").write_text(json.dumps(v, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -186,10 +187,10 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(),
 ARC = {        # the two worlds of a velocity edit
     "lumacue": ("a fast badass edit about power and revenge", "tension before the storm: humiliation, a slow walk, a silent stare, waiting, getting ready, loneliness, a cold talk",
                 "composed dominance: a sharp stare, a clean suit or hero pose, a weapon or fist raised, an entrance, a decisive hit",
-                'like "THE GOAT:", "NO MERCY:" or "DEFINE REVENGE:"',
+                "",
                 "a bruised or tired person from the chest up", "the main person looks most powerful", "weak, hurt, alone or waiting", "no hurt or tired shot in act2", ""),
     "nearr": ("a fast, very emotional romance edit", "longing before the turn: tears, distance, a missed look, waiting, an argument, a goodbye",
-              "the payoff: running to each other, eyes meeting, a hug, a kiss, a hand held, wiping a tear, a soft smile, someone being protected", 'like "SHE KNEW:", "THE ONE:" or "DEFINE LOVE:"',
+              "the payoff: running to each other, eyes meeting, a hug, a kiss, a hand held, wiping a tear, a soft smile, someone being protected", "",
               "a tearful or longing person from the chest up", "the feeling between the two is strongest", "alone, crying, longing or waiting", "no lonely shot in act2",
               "In act2 prefer frames with both of them close together, with a clear feeling in face and hands. Score over 82 only for moments a viewer would feel: tears, a kiss, an embrace, a look full of love; when they mostly stand and talk, score under 60. ")}      # high emotion or lovely moments (user, 2026-12-30)
 
@@ -420,7 +421,9 @@ def arc(picture, count, channel, title="", before=(), home=None, notes=""):
         seen.append({"score": 0 if why else score, "passed": not why and score >= MIN_SCORE, "why": why, "act1": one, "angles": named, "act2": two, "world": world, "people": characters.people(g.get("people"), count), "burned_text": g.get("burned_text") is True, "zoomed": g.get("source_zoomed") is True, "text_shots": text, "too_close": near,
                      "line": line if line and not brain.blocked(line) else None, "what": str(g.get("what", ""))[:200]})
     if not seen: return None
-    v = feeling(middle(seen), answers); every = [n for s in seen for n in s["act2"]]
+    v = feeling(middle(seen), answers)
+    if v["passed"] and not v["line"]: v["line"] = hook_lab.fresh(v["what"], HOUSE[channel], title=title)
+    every = [n for s in seen for n in s["act2"]]
     v["spare"] = sorted({n for n in every if n not in v["act2"] and n not in v["act1"] and every.count(n) * 2 >= len(seen)}, key=lambda n: (-every.count(n), n)); return v      # picked by most looks, not by the middle one
 
 STORY_KEYS = {"hook": "story_hook", "buildup": "buildup", "ends_on_peak": "ends_on_peak"}      # "hook" alone is the name of the line some kinds write

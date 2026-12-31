@@ -11,7 +11,7 @@ FIELDS = ("source_channel", "audio_track", "preset", "hook_pattern")
 HOOKS = (      # the kinds of opening line, the first one that fits counts
     ("question", r"\?", "a question"), ("countdown", r"(?i)^\W*(?:\d+([.,]\d+)?\s*(?:s|sec|seconds?)|(?:the )?(?:exact|last|final) (?:second|moment|time))\b", "the exact second before something happens"),
     ("bro_thought", r"(?i)\b(?:bro|he|she|they|dude) (?:really |actually )?(?:thought|believed|assumed)\b", "somebody was sure of something and is about to be wrong"),
-    ("prefix", r"^\W*[A-Z][A-Z' ]{2,22}:", "a cold prefix in capitals such as NO MERCY:"), ("wait_for", r"(?i)\b(?:wait (?:for|till|until)|until)\b", "wait until ..."), ("when", r"(?i)^\W*(?:pov|when|that moment)\b", "POV or when ..."),
+    ("wait_for", r"(?i)\b(?:wait (?:for|till|until)|until)\b", "wait until ..."), ("when", r"(?i)^\W*(?:pov|when|that moment)\b", "POV or when ..."),
     ("denial", r"(?i)\b(?:no|never|nobody|not|nothing|without|\w+n't)\b", "something that did not or must not happen"), ("person", r"(?i)^\W*(?:he|she|they|his|her|their|bro|this (?:guy|man|girl|woman))\b", "starts with he, she or bro"))
 WORDS = {k: d for k, _, d in HOOKS} | {"statement": "a plain statement"}
 TRENDS, TREND_KEY = ROOT / "config/trending_boost.json", "state/trending_boost.json"      # what people look for today (tools/trend_radar.py)

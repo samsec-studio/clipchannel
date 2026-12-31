@@ -9,21 +9,21 @@
   "handle": "@doomroast.clips",
   "wordmark": "DOOMROAST",
   "colour": "POP",
-  "letters": {"font": "Montserrat Black", "words": "2 or 3, white, a crisp 3 px outline, the spoken word vermilion", "accent": "#FF4500", "caption_y": 1229, "handle_y": 0.82, "line": "5 to 8 words, a normal sentence or lowercase, deadpan, one emoji at the end, y 22%, gone after 4.2 s", "badge": true},
+  "letters": {"font": "Montserrat Black", "words": "2 or 3, white, a crisp 3 px outline, the spoken word vermilion", "accent": "#FF4500", "caption_y": 1229, "handle_y": 0.82, "line": "4 to 7 words, a normal sentence or lowercase, deadpan, one emoji at the end, y 22%, gone after 4.2 s", "badge": false},
   "sound": {"name": "bwomp", "at": "intro", "db": -18}
  },
  "channel_lumacue": {
   "handle": "@lumacue.edits",
   "wordmark": "LUMACUE",
   "colour": "POP",
-  "letters": {"font": "Montserrat Black", "words": "none", "title_y": 0.64, "handle_y": 0.82, "line": "NO MERCY:, COLDEST: or ZERO FEAR: and a sentence, gone after 4.2 s, no words on sport", "badge": false},
+  "letters": {"font": "Montserrat Black", "words": "none", "title_y": 0.64, "handle_y": 0.82, "line": "4 to 7 words, a normal sentence for that scene, no label, gone after 4.2 s, no words on sport", "badge": false},
   "sound": {"name": "blade", "at": "drop", "db": -17}
  },
  "channel_nearr": {
   "handle": "@nearr.couples",
   "wordmark": "NEARR",
   "colour": "POP",
-  "letters": {"font": "Montserrat Black", "words": "only where English is really spoken, the spoken word ivory-rose", "accent": "#FFE4E6", "caption_y": 1229, "title_y": 0.64, "handle_y": 0.82, "line": "one sentence of 5 to 8 words, gone after 4.2 s", "badge": false},
+  "letters": {"font": "Montserrat Black", "words": "only where English is really spoken, the spoken word ivory-rose", "accent": "#FFE4E6", "caption_y": 1229, "title_y": 0.64, "handle_y": 0.82, "line": "one sentence of 4 to 7 words, gone after 4.2 s", "badge": false},
   "sound": {"name": "two_notes", "at": "drop", "db": -18}
  }
 }

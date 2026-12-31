@@ -1,8 +1,8 @@
 """Checks and drafts the white header captions.
    python caption_linter.py "Bro Tried To Jump The Fence 😂😂😂"            what is wrong with it
-   python caption_linter.py --from "Guy tries to jump a fence" [--comment "..."]   three drafts and the pick
-The checker is strict about form (5 to 8 words, casual, never in capitals, at most one emoji, no robot words). It cannot know what is funny:
-the drafts come from simple rules and the swipe file, so read them, or let Claude Code write them when preparing a plan."""
+   python caption_linter.py --from "Guy tries to jump a fence" [--comment "..."]   one line for that scene
+The checker is strict about form (4 to 7 words, casual, never in capitals, no label before it, at most one emoji, no robot words). It cannot know what is funny,
+and it writes nothing itself: a line is written for its own scene by the model or by hand."""
 import argparse, json, re, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
@@ -35,62 +35,24 @@ def problems(t, cfg=None):
     out += [f'robot wording: "{b}"' for b in cfg["banned"] if f" {b} " in low]
     if m := FILLER.search(t): out.append(f'worn-out wording: "{m[0].lower()}"')
     if onscreen.shouting(t): out.append("written in capitals")
+    if onscreen.LABEL.match(t): out.append("a label before the line")
     if emojis(t) and not EMOJI.search(t.rstrip(" \ufe0f")[-1:]): out.append("the emoji goes at the end")
     if emojis(t) > MAX_EMOJI: out.append(f"{emojis(t)} emojis, at most {MAX_EMOJI}")
     return out
 
-def lower(t, cfg):
-    """All lower case."""
-    return t.lower()
-
-def action(title, cfg):
-    """'Guy tries to jump his fence' -> 'jump your fence', or None."""
-    t = re.sub(r"\[[^\]]*\]|#\w+|\(oc\)", "", title or "", flags=re.I); t = " ".join(EMOJI.sub("", t).split()).strip(" .!?-:|")
-    m = re.search(r"\b(?:tries|trying|tried|attempts|attempting|attempt) to (.+)", t, re.I)
-    if not m: return None
-    a = re.sub(r"\b(his|her|their|my)\b", "your", lower(m[1], cfg).split(",")[0]); return a if 1 <= len(a.split()) <= 7 else None
-
-def candidates(title, comments=(), category=None, cfg=None):
-    """[{style, text, source, problems, score}], one per style."""
-    cfg = cfg or swipe(); C = cfg["categories"]; low = (title or "").lower(); act = action(title, cfg)
-    category = category or max(C, key=lambda k: (len(re.findall(C[k]["words"], low)), k == "relatable_pov"))
-    topic = {w for w in re.findall(r"[a-z0-9]{3,}", low)} - {"the", "and", "his", "her", "with", "this", "that", "guy", "man", "tries", "when"}
-    blocked = [re.compile(l, re.I) for l in (ROOT / "config/blocked_words.txt").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
-    def make(style, text, source):
-        p = problems(text, cfg) + (["blocked word"] if any(b.search(text) for b in blocked) else []); n = len(words(text))
-        score = 2 * bool(topic & set(re.findall(r"[a-z0-9]{3,}", text.lower()))) + 3 * (source == "top comment") + 1 * (source == "from the title") + .5 * bool(re.match(r"(pov|me|when|bro)\b", text)) + .5 * ("you" in text.split()) + .75 * bool(TENSE.search(text)) - .15 * abs(n - 7)
-        return {"style": style, "text": text, "source": source, "problems": p, "score": round(score, 2)}
-    def shapes(cats, starts=None, avoid=()):
-        T = [t for k in cats for t in C[k]["templates"] if not starts or re.match(starts, t)]
-        fit = [make("", t.replace("{act}", act or ""), "swipe file") for t in T if t not in avoid and (act or "{act}" not in t)]
-        seed = sum(map(ord, title or "")); ok = [q for q in fit if not q["problems"]]
-        return max(ok, key=lambda q: (q["score"], (seed * 31 + sum(map(ord, q["text"]))) % 97)) if ok else None
-    out = []
-    pov = make("pov_style", f"pov: you try to {act} 💀", "from the title") if act else None
-    if not pov or pov["problems"]: pov = {**(shapes([category], r"(pov|me|my|when|the)\b") or shapes(list(C), r"(pov|me|my|when|the)\b")), "style": "pov_style"}
-    out.append(pov)
-    bro = make("bro_style", f"bro really tried to {act} 😭", "from the title") if act else None
-    if not bro or bro["problems"]: bro = {**(shapes([category, "bro_observation"], r"bro\b") or shapes(["bro_observation"], r"bro\b")), "style": "bro_style"}
-    out.append(bro)
-    remix = None
+def best(title, comments=()):
+    """The top comment of the post when it can stand as the line, else "". There are no ready-made lines any more (user, 2026-12-31)."""
     for q in comments:
-        t = lower(" ".join(str(q.get("body", q) if isinstance(q, dict) else q).split()).strip(' ."'), cfg)
-        if 3 <= len(words(t)) <= MAX_WORDS and not re.search(r"http|/r/|\bu/|\bop\b|\bsub\b|edit:|reddit|upvote|>", t):
-            m = make("comment_remix", t, "top comment")
-            if not m["problems"]: remix = m; break
-    out.append(remix or {**shapes([category], None, {pov["text"], bro["text"]}), "style": "comment_remix"})
-    return out
-
-def best(title, comments=(), category=None):
-    C = candidates(title, comments, category); return max((q for q in C if not q["problems"]), key=lambda q: q["score"])["text"], C
+        t = " ".join(str(q.get("body", q) if isinstance(q, dict) else q).split()).strip(' ."').lower()
+        if not re.search(r"http|/r/|\bu/|\bop\b|\bsub\b|edit:|reddit|upvote|>", t) and not problems(t):
+            import auto_director
+            if not auto_director.blocked(t): return t
+    return ""
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("caption", nargs="?"); ap.add_argument("--from", dest="title"); ap.add_argument("--comment", action="append", default=[]); a = ap.parse_args()
-    if a.title:
-        pick, C = best(a.title, a.comment)
-        for q in C: print(f"  {q['style']:<14} {q['text']}   [{q['source']}, score {q['score']}]" + (f"  REJECTED: {'; '.join(q['problems'])}" if q["problems"] else ""))
-        print("pick:", pick)
+    if a.title: import hook_lab; print(best(a.title, a.comment) or hook_lab.fresh("", "channel_doomroast", title=a.title) or "no line: write one for this scene")
     elif a.caption:
         p = problems(a.caption); print("fine" if not p else "rejected: " + "; ".join(p)); sys.exit(1 if p else 0)
     else: ap.print_help()

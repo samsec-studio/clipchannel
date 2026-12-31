@@ -52,7 +52,7 @@ def remember(name, vid):
 def words(plan):
     """(what kind of clip, title, caption for Instagram, whose footage) of a finished plan."""
     if plan.get("style") == "kdrama_velocity":
-        t = plan["title"].rstrip(": "); who = plan.get("credit", ""); TAG = TAGS.get(plan.get("world_kind"), TAGS[plan["channel"]]); return "kdrama", t, "\n\n".join(x for x in (t.capitalize(), f"Footage collected by {who}" if who else "", TAG) if x), who
+        t = plan.get("title") or "Wait for it"; who = plan.get("credit", ""); TAG = TAGS.get(plan.get("world_kind"), TAGS[plan["channel"]]); return "kdrama", t, "\n\n".join(x for x in (t.capitalize(), f"Footage collected by {who}" if who else "", TAG) if x), who
     if plan.get("style") == "cinema_landscape_90": t = plan.get("title") or "AURA"; who = plan.get("credit", ""); return "football_aura", t, "\n\n".join(x for x in (f"{t.title()} 🥶 Turn your phone 📱", f"Footage collected by {who}" if who else "", TAGS[plan.get("scene") or "football"]) if x), who
     if plan.get("scene"):
         t = plan.get("title") or "Wait for it"; who = plan.get("credit", ""); return "streamers" if plan["scene"] == "skit" else "scene", t, "\n\n".join(x for x in (t[:1].upper() + t[1:], f"Footage collected by {who}" if who else "", TAGS[plan["scene"]]) if x), who
@@ -132,7 +132,7 @@ def drama(channel, n, p=None):
     """Fast two-act K-drama edits. p: the pillar, which can bring its own shows, sounds and kind of edit ("world": lumacue is power and revenge, nearr is romance). Yields plan files."""
     import kdrama
     cfg = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))["kdrama_velocity"]; made = 0; tries = 0; name = f"kdrama_used_{channel}"; p = p or {}; c = cfg["channels"][channel]; world = p.get("world", channel); most = sources().get("tries", 5) * 2
-    cfg["channels"][channel] = {**c, **{k: p[k] for k in ("queries", "match", "moods", "titles") if k in p}, **({"shows": []} if "queries" in p else {}), **{k: [*c[k], *p[f"extra_{k}"]] for k in ("queries", "match") if f"extra_{k}" in p}}
+    cfg["channels"][channel] = {**c, **{k: p[k] for k in ("queries", "match", "moods") if k in p}, **({"shows": []} if "queries" in p else {}), **{k: [*c[k], *p[f"extra_{k}"]] for k in ("queries", "match") if f"extra_{k}" in p}}
     import patterns
     cfg["channels"][channel]["queries"] = patterns.fresh(cfg["channels"][channel]["queries"])
     for v in () if LIBRARY else weights.order(kdrama.found(cfg, channel), maker, text=lambda v: v.get("title")):

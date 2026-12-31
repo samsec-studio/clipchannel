@@ -46,9 +46,8 @@ def mark(plan, size=40):
     from look import U
     c = load(); name = handle(plan); size = int(size * U)
     if not c["enabled"] or not name: return None
-    import signatures; below = signatures.badge(channel_of(plan), plan.get("series")) if plan.get("series") else ""      # Doomroast: the name of the series, small, under the handle (user, 2026-12-31)
-    f = ImageFont.truetype(str(FONT), size); small = ImageFont.truetype(str(FONT), int(size * .62)); w, h = int(max(f.getlength(name), small.getlength(below))) + int(24 * U), int(size * (2.5 if below else 1.6)); y = size * .8; s = Image.new("RGBA", (w, h)); [ImageDraw.Draw(s).text((w / 2, a + 2 * U), t, font=b, fill=(0, 0, 0, 255), anchor="mm") for t, b, a in ((name, f, y), (below, small, y + size * .95)) if t]; im = s.filter(ImageFilter.GaussianBlur(3 * U))
-    [ImageDraw.Draw(im).text((w / 2, q), t, font=b, fill=(255, 255, 255, 255), anchor="mm") for t, b, q in ((name, f, y), (below, small, y + size * .95)) if t]; a = np.array(im); a[:, :, 3] = (a[:, :, 3] * float(c["opacity"])).astype(np.uint8); return a[:, :, [2, 1, 0, 3]].copy()
+    f = ImageFont.truetype(str(FONT), size); w, h = int(f.getlength(name)) + int(24 * U), int(size * 1.6); at = (w / 2, size * .8); s = Image.new("RGBA", (w, h)); ImageDraw.Draw(s).text((at[0], at[1] + 2 * U), name, font=f, fill=(0, 0, 0, 255), anchor="mm"); im = s.filter(ImageFilter.GaussianBlur(3 * U))      # the handle and nothing else (user, 2026-12-31)
+    ImageDraw.Draw(im).text(at, name, font=f, fill=(255, 255, 255, 255), anchor="mm"); a = np.array(im); a[:, :, 3] = (a[:, :, 3] * float(c["opacity"])).astype(np.uint8); return a[:, :, [2, 1, 0, 3]].copy()
 
 def fade(x, rate, head=True, tail=True):
     """Sound faded in and out over loop_fade_s, so the loop point has no click."""
