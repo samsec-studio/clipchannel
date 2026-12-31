@@ -1,7 +1,7 @@
 """Only sharp, popular and clean footage gets into the vault (user, 2026-12-31). Three questions, the numbers are in config/vault_sources.json ("quality"):
 source(info)  before a download: at least 1080 lines, and a stream of 2500 kbit/s or more (4500 for 4K)
 proof(info)   before a download, only for streams, skits and general searches (never for scene packs, twixtors and clips for edits, nor for Lumacue and NEARR): people replay a part of it (YouTube's heatmap, without the opening, which is replayed whatever is in it), or many watch it every day
-              Reddit only (user, 2026-12-31): 720 lines are enough, both sides 720 or more, because its own player often has nothing bigger. Everything else about it stays as strict: bit rate, sharpness, writing on the picture, niche. YouTube and Telegram keep 1080
+              Reddit only (user, 2026-12-31): 720 lines are enough, both sides 720 or more, because its own player often has nothing bigger. Its 720p needs 1500 kbit/s, its 1080p 3000. Everything else about it stays as strict: sharpness, writing on the picture, niche. YouTube and Telegram keep 1080
 local(file)   after a download: the same two numbers, measured on the very stream that was fetched, before our own encoder touches it (stream, note_source)
 clean(files)  before an upload: all of that, no small picture inside a frame, a Laplacian score of 120 or more, and no added logo, name, sticker or subtitle:
               a vision model reads every sampled frame, and what it finds is looked at again in full size, so that one real mark is enough to refuse the clip
@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 import cv2, numpy as np
 ROOT = Path(__file__).resolve().parent.parent
-RULES = {"min_height": 1080, "max_height": 1080, "min_kbps": 2500, "min_kbps_4k": 4500, "reddit_kbps": 3000, "reddit_lines": 720, "heat_peak": .75, "views_a_day": 1000, "min_laplacian": 120, "reddit_score": 1000, "reddit_ratio": .88}
+RULES = {"min_height": 1080, "max_height": 1080, "min_kbps": 2500, "min_kbps_4k": 4500, "reddit_kbps": 1500, "reddit_kbps_1080": 3000, "reddit_lines": 720, "heat_peak": .75, "views_a_day": 1000, "min_laplacian": 120, "reddit_score": 1000, "reddit_ratio": .88}
 SKIP = .06                                                                 # the opening of a video, as in auto_director.hot_window
 
 def rules(): f = ROOT / "config/vault_sources.json"; return {**RULES, **(json.loads(f.read_text(encoding="utf-8")).get("quality", {}) if f.exists() else {})}
@@ -96,8 +96,10 @@ def least_lines(url):
     return rules()["reddit_lines" if site(url) in ("reddit.com", "redd.it") else "min_height"]
 
 def poor(d, least=None, lines=None):
-    """Why a measured stream is too small or too thin, or "". least and lines: other limits for the bit rate and the size (Reddit)."""
-    r = rules(); n = lines_of(d); need = r["min_kbps_4k"] if n >= 2000 else least or r["min_kbps"]
+    """Why a measured stream is too small or too thin, or "". least and lines: other limits for the bit rate and the size (Reddit). The low bit rate is for Reddit's 720p only (user, 2026-12-31: its player encodes that at 1600 to 2400); a Reddit video with 1080 lines needs as much as before."""
+    r = rules(); n = lines_of(d)
+    if lines and least and n >= r["min_height"]: least = max(least, r["reddit_kbps_1080"])
+    need = r["min_kbps_4k"] if n >= 2000 else least or r["min_kbps"]
     if (min(d["width"], d["height"]) if lines else n) < (lines or r["min_height"]): return f"only {d['width']}x{d['height']}, needs {lines or r['min_height']} lines"
     return "" if d["kbps"] >= need else f"its real stream has only {d['kbps']} kbit/s, needs {need}"
 

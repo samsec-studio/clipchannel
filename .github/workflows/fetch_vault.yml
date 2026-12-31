@@ -1,5 +1,5 @@
 name: Fetch footage for the vault
-# The PC does this every day (fetch_vault.py). Here it is a second way, off until the repository variable CLOUD_FETCH is "on" or somebody starts it by hand:
+# harvest_vault.yml fills the vault twice a day. This one also asks YouTube; it is off until the repository variable CLOUD_FETCH is "on" or somebody starts it by hand:
 # YouTube often refuses GitHub's machines. Then the Telegram channels and the single shots already in the vault are used.
 on:
   schedule:

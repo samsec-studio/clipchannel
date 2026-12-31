@@ -124,7 +124,7 @@ def refused(v):
 
 def for_good(why):
     """Whether a video will be refused for the same reason next time (a logo, a low score), so that it is not downloaded again."""
-    return not re.search(r"did not describe|not a bot|too many requests|could not be|no vision model|nobody", why, re.I)
+    return not re.search(r"did not describe|not a bot|too many requests|could not be|no vision model|nobody|got no answer", why, re.I)
 
 def pillars(channel): return [p for p in sources().get("pillars", {}).get(channel, []) if not p.get("off")]
 
@@ -143,9 +143,11 @@ def drama(channel, n, p=None):
         if not q and for_good(why): remember(name, v["id"])
         if not q: skipped(why); continue
         remember(name, v["id"]); made += 1; yield tag(q, v)
-    while made < n and world == channel:                                                        # YouTube gave nothing: an edit from single shots that wait in the vault
-        q, why, pack = kdrama.from_library(cfg, channel, world, memory(f"library_used_{channel}"))
-        if pack: remember(f"library_used_{channel}", pack)
+    later = []                                                             # arcs nobody could look at just now: they stay for another day
+    while made < n and world == channel and len(later) < 3:                                                        # YouTube gave nothing: an edit from single shots that wait in the vault
+        q, why, pack = kdrama.from_library(cfg, channel, world, [*memory(f"library_used_{channel}"), *later])
+        if pack and (q or for_good(why)): remember(f"library_used_{channel}", pack)
+        elif pack: later.append(pack)
         if not q: print("  the shot library: " + why, flush=True)
         if not pack: return
         if q: made += 1; yield q
@@ -173,23 +175,24 @@ def scene(channel, n, p):
     if made < n and p.get("kind") == "movie_action": yield from packs(channel, n - made, p)
 
 def packs(channel, n, p):
-    """Film scenes with their own sound out of the packs that telethon_harvester.py stored whole (raw/<channel>/packs/)."""
+    """Film scenes with their own sound out of the stretches that telethon_harvester.py stored (raw/<channel>/packs/), the strongest first."""
     import scenes
     used = memory(f"library_used_packs_{channel}"); L = sorted((at, k) for k, _, at in r2.listing(f"raw/{channel}/packs/") if re.fullmatch(rf"raw/{channel}/packs/[\w-]{{4,40}}\.json", k) and Path(k).stem not in used)
-    for k, info in weights.order([(k, r2.get_json(k) or {}) for _, k in L[:12]], lambda q: q[1].get("from"), text=lambda q: q[1].get("title"))[:3]:
+    for k, info in weights.order(sorted([(k, r2.get_json(k) or {}) for _, k in L[:40]], key=lambda q: -(q[1].get("rate") or 0)), lambda q: q[1].get("from"), text=lambda q: q[1].get("title"))[:8]:
         vid = Path(k).stem; f = ROOT / f"temp/slices/pack_{vid}.mp4"; f.parent.mkdir(parents=True, exist_ok=True)
         r2.get(k[:-5] + ".mp4", f); info.get("facts") and quality_gate.note_source(f, info["facts"])
         try: q, why = scenes.plan_file(f, {**info, "id": vid}, p, channel)
         except SLOW as x: q, why = None, f"could not be used ({type(x).__name__})"
         finally: f.unlink(missing_ok=True)
-        remember(f"library_used_packs_{channel}", vid)
+        if q or for_good(why): remember(f"library_used_packs_{channel}", vid)      # when nobody could look, the scene stays for another day
         if not q: skipped(why); continue
         yield tag(q, {"channel": info.get("from"), "query": info.get("query"), "id": vid}); n -= 1
         if n <= 0: return
 
+NOT_FOOTBALL = r"\bufc\b|\bmma\b|boxing|\bf1\b|formula|\bnba\b|basketball|pereira|mcgregor|khabib|jon jones|topuria|verstappen|hamilton|leclerc|senna|norris"
 def aura(n, p=None):
     """One athlete as the full widescreen edit: football, or what the pillar names."""
-    import auto_director as director
+    import auto_director as director; other = "queries" in (p or {})        # the pillar of the other sports has its own searches
     cfg = {**json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))["football_aura"], **{k: v for k, v in (p or {}).items() if k in ("queries", "match", "never", "judge", "seconds", "max_seconds")}}; made = 0; import patterns; cfg["queries"] = patterns.fresh(cfg["queries"]); found, _ = ([], "") if LIBRARY else director.aura_found(cfg)
     for v in ([] if LIBRARY or "queries" in (p or {}) else fed()) + weights.order(found, maker, text=lambda v: v.get("title"))[:sources().get("tries", 5) * 2]:
         if made >= n: return
@@ -200,8 +203,9 @@ def aura(n, p=None):
         made += 1; yield tag(p, v)
     import landscape, shot_slicer
     for pack in shot_slicer.library("channel_lumacue", "sport") if made < n else ():      # YouTube gave nothing: single shots of one athlete that wait in the vault
-        if pack["id"] in memory("library_used_sport") or not re.search(cfg["match"], pack.get("title") or "", re.I): continue
-        p, why = tried(lambda: landscape.moment(files=shot_slicer.bring(pack), title=pack.get("title") or "", credit=pack.get("credit") or "")); remember("library_used_sport", pack["id"])
+        if pack["id"] in memory("library_used_sport") or bool(re.search(cfg["match"] if other else NOT_FOOTBALL, pack.get("title") or "", re.I)) != other: continue      # any footballer, not only the names of the searches
+        p, why = tried(lambda: landscape.moment(files=shot_slicer.bring(pack), title=pack.get("title") or "", credit=pack.get("credit") or ""))
+        if p or for_good(why): remember("library_used_sport", pack["id"])
         if not p: skipped(why); continue
         yield tag(p, {"channel": pack.get("from") or pack.get("credit"), "query": pack.get("query"), "id": pack["id"]}); return
 
@@ -298,7 +302,7 @@ def alone():
     except OSError: f.close(); return None
 
 def telegram():
-    """Public Telegram channels with scene packs; does nothing without its three keys, and at most once in 20 hours for this PC and GitHub together."""
+    """Public Telegram channels with scene packs; does nothing without its three keys, and only when the last look is long ago (telethon_harvester.REST), for this PC and GitHub together."""
     import telethon_harvester
     try: telethon_harvester.run()
     except (*SLOW, r2.R2Error) as x: print(f"  telegram: {type(x).__name__}", flush=True)

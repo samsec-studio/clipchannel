@@ -141,15 +141,21 @@ def reddit(keep, lane="chaos"):
     import patterns, qa_check, reddit_scout
     import auto_director, visual_director                 # loaded before the output is muted: they set up the real one
     kind, handle, name = LANES[lane]; used_file = ROOT / f"state/{lane}_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
-    posts = []
-    for p in turns(lane):                                                  # the pillar whose turn it is first, then the others fill up
+    import r2; on = r2.ready()
+    try: posts = [q for q in reddit_scout.shelf() if q["id"] not in used and not patterns.blocked(q.get("creator"), q["id"])] if on else []      # what harvest_vault.yml put aside comes first
+    except r2.R2Error: posts, on = [], False
+    waited = {q["id"] for q in posts}; known = set(used) | set(reddit_scout.seen() if on else []); reddit_scout.SEEN.update({q["id"]: q["raw"] for q in posts if q.get("raw")}); heard = None
+    for p in turns(lane) if len(posts) < 8 * keep else ():                                                      # the pillar whose turn it is first, then the others fill up
         reddit_scout.ONLY = p.get("subreddits", [])
-        with outcome.listen() as heard: posts += [{**q, "judge": p.get("judge")} for q in reddit_scout.posts(kind) if q["id"] not in used and not patterns.blocked(q.get("creator"), q["id"]) and all(q["id"] != o["id"] for o in posts)][:8]
+        with outcome.listen() as heard: posts += [{**q, "judge": p.get("judge")} for q in reddit_scout.posts(kind) if q["id"] not in known and not patterns.blocked(q.get("creator"), q["id"]) and all(q["id"] != o["id"] for o in posts)][:8]
         if len(posts) >= 8 * keep: break
     reddit_scout.ONLY = []
-    print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [outcome.reason(heard.text()) or f"no {name} post that was not used before"]
+    print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [heard and outcome.reason(heard.text()) or f"no {name} post that was not used before"]
     for post in posts[:15]:
         if made >= keep: break
+        if post["id"] in waited:                                           # used once, whatever comes of it
+            try: reddit_scout.note([post["id"]])
+            except r2.R2Error: pass
         try:
             with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True, judge=post.get("judge"))
             used.append(post["id"])
@@ -160,7 +166,9 @@ def reddit(keep, lane="chaos"):
             if bad := qa_check.failed(qa_check.check(video, quiet=True)): tried.append(bad[0]); print("passed over: " + tried[-1]); continue
             who = visual_director.cleared(video)
             if not who["passed"]: tried.append(who["why"]); print("passed over: " + tried[-1]); continue
-        except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x: tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be made ({type(x).__name__})")); print("passed over: " + tried[-1]); continue
+        except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x:
+            if isinstance(x, SystemExit) and "Requested format is not available" in str(x): used.append(post["id"])      # it will never be bigger: not one of tomorrow's places again
+            tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be made ({type(x).__name__})")); print("passed over: " + tried[-1]); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
         import golden, vault; done = json.loads(plan.read_text(encoding="utf-8")); g = golden.score(video, done)      # against the owner's 10/10 benchmark (user, 2026-12-31)
@@ -173,6 +181,9 @@ def reddit(keep, lane="chaos"):
         sent = notify.ready() and notify.video(video, f"{handle}\n{caption}\nFOR REVIEW, never posted by itself\n\n{credit}\n\n{note}", approve=f"like:{vid}", skip=vid)
         made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
+    try:
+        if on: reddit_scout.note(used[-500:]); [reddit_scout.take_off(i) for i in waited & set(used)]      # the harvester must not bring them again
+    except r2.R2Error: print("the vault did not answer, so the used posts are only noted here")
     print(f"{made} {name} clips made")
     if not made: outcome.note("; ".join(dict.fromkeys(tried))[:300])
     if not made and notify.ready(): notify.message(outcome.report(f"{handle} (Reddit)", tried))

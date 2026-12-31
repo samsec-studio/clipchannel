@@ -1,0 +1,87 @@
+name: Harvest the vault
+# Twice a day (user, 2026-12-31): new scene packs from public Telegram channels and clean Reddit posts for Doomroast go into the private vault, until every account
+# has 20 unused arcs (tools/stock.py), so that the daily batch never runs dry. It draws nothing, posts nothing and never writes to Telegram: it does not even get the bot's key.
+on:
+  schedule:
+    - cron: "0 4 * * *"       # 05:00 WAT, an hour before the daily batch
+    - cron: "0 16 * * *"      # 17:00 WAT
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+  R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+  OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+jobs:
+  telegram:
+    name: Scene packs
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    concurrency:                    # never two machines in the same Telegram login
+      group: fetch-vault
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Find, check and store scene packs
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION_STRING: ${{ secrets.TG_SESSION_STRING }}
+          HARVEST_MINUTES: ${{ github.event.schedule == '0 4 * * *' && '45' || '120' }}      # the early run makes room for the daily batch
+        run: |
+          mkdir -p temp logs work state
+          python tools/stock.py --tidy --quiet > /dev/null 2>&1 || echo "::warning::used footage could not be cleared"
+          python tools/telethon_harvester.py --yes > logs/telegram.txt 2>&1 || echo "::warning::the harvest stopped early"
+          grep -E "^telegram: ([0-9]+ packs (fit|stored)|passed over|was asked|asks for|another machine|every account|the login|off|a channel)" logs/telegram.txt | tee counts.txt || true      # numbers only: this log is public
+          { echo "## Telegram"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Wipe temporary files
+        if: always()
+        run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
+  reddit:
+    name: Reddit posts
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    concurrency:
+      group: harvest-reddit
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Write the logins
+        env:
+          REDDIT_COOKIES_TXT: ${{ secrets.REDDIT_COOKIES_TXT }}
+          REDDIT_APP_JSON: ${{ secrets.REDDIT_APP_JSON }}
+        run: python tools/ci_secrets.py
+      - name: Find, check and store posts
+        run: |
+          mkdir -p temp logs work state source
+          python reddit_scout.py --stock > logs/reddit.txt 2>&1 || echo "::warning::the Reddit harvest stopped early"
+          grep -E "^reddit: ([0-9]+ posts stored|enough)" logs/reddit.txt | tee counts.txt || true      # numbers only
+          { echo "## Reddit"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
+  count:
+    name: What lies in the vault
+    needs: [telegram, reddit]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python tools/stock.py

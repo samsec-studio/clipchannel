@@ -3,6 +3,7 @@
    python reddit_scout.py --links         the pages to save from your own browser if Reddit refuses the program
    python reddit_scout.py --get URL --permission "u/name said yes on 30 Dec"      one post you may use -> download + wasted_meme plan
    python reddit_scout.py --check Unexpected funnyvideos                            does Reddit answer right now?
+   python reddit_scout.py --stock                                                   harvest_vault.yml: clean posts for Doomroast into the private vault, for the next days
 Three ways to get the lists, tried in this order:
   1. credentials/reddit.json {"client_id": "...", "client_secret": "..."} (Reddit's official app login): live numbers
   2. Pullpush (api.pullpush.io), a public archive of Reddit run by others. No login or cookies. It gives real scores, lengths and video
@@ -153,6 +154,50 @@ def get(url, permission, category="wasted_meme"):
     plan = plan_of(url, category, permission.strip())
     print(f"Saved the video and {plan.name}. Read the caption (it is only a draft), then: python tools/make_clip.py plans/{plan.name}")
 
+def bring(pid, url, post):
+    """The video of one post as source/reddit_<id>.mp4: from the shelf in the vault, else from Reddit. SystemExit when it does not work."""
+    src = ROOT / f"source/reddit_{pid}.mp4"; src.parent.mkdir(exist_ok=True); import r2
+    if r2.ready() and r2.exists(f"{SHELF}{pid}.mp4"): return r2.get(f"{SHELF}{pid}.mp4", src)
+    how = ("--user-agent", AGENT, "-f", f"bestvideo[height>={(low := quality_gate.rules()['reddit_lines'])}][width>={low}]+bestaudio/best[height>={low}][width>={low}]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src))
+    video = video_of(post)[1] if post else None; e = ""
+    if video: c, o, e = ytdlp(*how, video + "/DASHPlaylist.mpd", timeout=180, cookies=False)      # the video server first: reddit.com refuses more often. Picture and sound (Reddit's "fallback" link has no sound)
+    if not src.exists() and "Requested format is not available" not in e: c, o, e2 = ytdlp(*how, url, timeout=180, cookies=False); e = e2 or e      # a Reddit address: ytdlp adds the Reddit login itself. When the video server already said that no version is big enough, reddit.com has nothing better
+    if not src.exists(): sys.exit("The download did not work: " + (e.strip().splitlines() or ["?"])[-1][:300])
+    return src
+
+SHELF, KNOWN = "raw/channel_doomroast/reddit/", "state/reddit_seen.json"    # clean posts that wait for the next days (private, with their credit), and the numbers of all posts that were tried or used
+def seen(): import r2; return r2.get_json(KNOWN) or []
+def note(ids): import r2; r2.put_json(KNOWN, list(dict.fromkeys([*seen(), *ids]))[-1500:])
+def shelf():
+    """[{the entry of posts(), "raw": what Reddit says about the post}] of the posts that wait in the vault, oldest first."""
+    import r2; return [d for _, k in sorted((at, k) for k, _, at in r2.listing(SHELF) if k.endswith(".json")) if isinstance(d := r2.get_json(k), dict) and re.fullmatch(r"\w+", str(d.get("id")))]
+def take_off(pid): import r2; [r2.delete(f"{SHELF}{pid}{x}") for x in (".json", ".mp4")]
+
+def stock(most=6, minutes=25):
+    """Clean posts for Doomroast into the vault until its shelf is full (tools/stock.py: POSTS). Only the footage gate decides here; the vision model picks the moment and the line on the day it is drawn. Prints numbers only."""
+    import collections, outcome, patterns, r2, render_tournament, stock as shelf_
+    global ONLY
+    room = min(most, shelf_.POSTS - len(shelf_.posts())); end = time.time() + 60 * minutes; got = 0; no = collections.Counter(); tried = []
+    if room <= 0: print("reddit: enough posts lie in the vault"); return 0
+    old = set(seen())
+    for p in render_tournament.turns("chaos"):
+        ONLY = p.get("subreddits", [])
+        with outcome.listen(): L = [q for q in posts() if q["id"] not in old and not patterns.blocked(q.get("creator"), q["id"])]
+        ONLY = []
+        for q in L[:10]:
+            if got >= room or time.time() > end: break
+            old.add(q["id"]); why = ""; src = ROOT / f"source/reddit_{q['id']}.mp4"
+            try:
+                with outcome.listen(): bring(q["id"], q["url"], SEEN.get(q["id"])); r = quality_gate.rules(); why = quality_gate.clean([src], check_file=True, least=r["reddit_kbps"], lines=r["reddit_lines"])
+                if not why: r2.put(f"{SHELF}{q['id']}.mp4", src); r2.put_json(f"{SHELF}{q['id']}.json", {**q, "judge": p.get("judge"), "raw": SEEN.get(q["id"])}); got += 1
+            except (SystemExit, OSError, ValueError, KeyError, RuntimeError) as x: why = outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be read ({type(x).__name__})")
+            finally: [f.unlink(missing_ok=True) for f in (src, src.with_suffix(".info.json"))]
+            if why: no[re.sub(r"\s*\(Lap.*|\s*\(-.*", "", why)] += 1
+            if why and not re.search(r"blocked|could not be|nobody|too many|did not answer", why): tried.append(q["id"])      # refused for good: not asked again
+        if got >= room or time.time() > end: break
+    if tried: note(tried)
+    print(f"reddit: {got} posts stored" + "".join(f", {n} {w}" for w, n in no.most_common())); return got
+
 def plan_of(url, category, permission, strict=False, judge=None):
     """Downloads one post and writes its plan, for Doomroast only: NEARR and Lumacue take nothing from Reddit (user, 2026-12-31). strict (the cloud job): None for a clip that is poor, dull or off the subject. judge: the pillar's own question for the vision model."""
     import subprocess
@@ -162,12 +207,7 @@ def plan_of(url, category, permission, strict=False, judge=None):
     try: post = SEEN.get(m[1]) or next(iter(pullpush(ids=m[1])), None)
     except (OSError, ValueError, KeyError) as x: post = None; print(f"Pullpush gave no details for this post ({why(x)}).")
     if post and post.get("over_18"): sys.exit("That post is marked adults only, so nothing was downloaded.")
-    src = ROOT / f"source/reddit_{m[1]}.mp4"; src.parent.mkdir(exist_ok=True)
-    how = ("--user-agent", AGENT, "-f", f"bestvideo[height>={(low := quality_gate.rules()['reddit_lines'])}][width>={low}]+bestaudio/best[height>={low}][width>={low}]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src))
-    video = video_of(post)[1] if post else None; e = ""
-    if video: c, o, e = ytdlp(*how, video + "/DASHPlaylist.mpd", timeout=180, cookies=False)      # the video server first: reddit.com refuses more often. Picture and sound (Reddit's "fallback" link has no sound)
-    if not src.exists() and "Requested format is not available" not in e: c, o, e2 = ytdlp(*how, url, timeout=180, cookies=False); e = e2 or e      # a Reddit address: ytdlp adds the Reddit login itself. When the video server already said that no version is big enough, reddit.com has nothing better
-    if not src.exists(): sys.exit("The download did not work: " + (e.strip().splitlines() or ["?"])[-1][:300])
+    src, low = bring(m[1], url, post), quality_gate.rules()["reddit_lines"]
     info = src.with_suffix(".info.json"); i = json.loads(info.read_text(encoding="utf-8")) if info.exists() else {}
     if (i.get("age_limit") or 0) >= 18: src.unlink(); info.unlink(missing_ok=True); sys.exit("That post is marked adults only, so I deleted the download.")
     poor = quality_gate.clean([src], check_file=True, least=quality_gate.rules()["reddit_kbps"], lines=low)                       # size, bit rate, sharpness, writing on the picture: before anything else is asked
@@ -188,10 +228,11 @@ def plan_of(url, category, permission, strict=False, judge=None):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--links", action="store_true"); ap.add_argument("--get"); ap.add_argument("--permission"); ap.add_argument("--category", choices=["wasted_meme", "couples_meme"], default="wasted_meme"); ap.add_argument("--show", type=int, default=10); ap.add_argument("--check", nargs="+"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--links", action="store_true"); ap.add_argument("--stock", action="store_true"); ap.add_argument("--get"); ap.add_argument("--permission"); ap.add_argument("--category", choices=["wasted_meme", "couples_meme"], default="wasted_meme"); ap.add_argument("--show", type=int, default=10); ap.add_argument("--check", nargs="+"); a = ap.parse_args()
     if a.links:
         c = config(); SAVED.mkdir(parents=True, exist_ok=True); print(f"Open each page in your browser, press Ctrl+S, and save it into {SAVED} as a .json file:")
         for s in subreddits(c, a.category): print(f"  {address(s, 'week', 25)}")
+    elif a.stock: stock()
     elif a.get: get(a.get, a.permission, a.category)
     elif a.check: check(a.check)
     else:
