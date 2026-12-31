@@ -58,6 +58,17 @@ def laplacian(img):
     190 the middle); copies enlarged from 480 to 720 lines have 113 to 130 in the middle, so about half of them still get past it: source() and local() are the first net."""
     return 120 * detail(img) / .34
 
+FALL, FINEST = -.86, -1.42                                                 # measured 2026-12-31 on 40 sources: the lowest real ones have -.84 and -1.38
+def edges(img):
+    """The second look for enlarged pictures, at the finest edges (user, 2026-12-31): (how far the finest detail falls below what the coarser detail promises, the finest band against the middle one).
+    A real picture fades out evenly, an enlarged one breaks off where its true size ended. With laplacian() it catches 41% of the copies enlarged from 720 lines (17% before) and 88% of those from 480, and no good source."""
+    G = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)[60:1020, 60:1860]; n = 240; w = np.outer(np.hanning(n), np.hanning(n)); P = []
+    for y in range(0, 960, n):
+        for x in range(0, 1680, n): q = G[y:y + n, x:x + n]; P.append((cv2.Laplacian(cv2.GaussianBlur(q, (0, 0), 2), cv2.CV_32F).var(), q))
+    P.sort(key=lambda q: -q[0]); s = np.mean([np.abs(np.fft.fft2((q - q.mean()) * w)) ** 2 for _, q in P[:8]], 0); r = np.hypot(np.fft.fftfreq(n)[:, None], np.fft.fftfreq(n)[None]) * 2      # 1 is the finest detail a picture can hold
+    band = lambda a, b: s[(r >= a) & (r < b)].mean() + 1e-6; k = np.arange(2, 19) / 20 + .025; A = np.log10([band(i / 20, (i + 1) / 20) for i in range(2, 19)]); far = k > .5
+    return float((A - np.polyval(np.polyfit(np.log10(k[:6]), A[:6], 1), np.log10(k)))[far].mean()), float(np.log10(band(.5, .65) / band(.3, .42)))
+
 class TooPoor(RuntimeError): pass                                          # the stream itself is weak: no second try, the next candidate
 
 def stream(f):
@@ -129,6 +140,8 @@ def clean(files, marks=True, spans=None, check_file=False, least=None):
     if not pics: return "nothing to see in it"
     sharp = float(np.percentile([laplacian(p) for p in pics[:16]], 70))
     if sharp < r["min_laplacian"]: return f"a soft or enlarged picture (Laplacian score {sharp:.0f}, needs {r['min_laplacian']:.0f})"
+    fall, finest = np.percentile([edges(p) for p in pics[:16]], 70, 0)
+    if fall < FALL or finest < FINEST: return f"an enlarged picture: its finest edges are missing ({fall:.2f}, {finest:.2f})"
     if marks:
         import auto_director as brain
         if not brain.have_key(): return "nobody could look for logos and subtitles"

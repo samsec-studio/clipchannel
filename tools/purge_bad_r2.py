@@ -29,8 +29,9 @@ def verdict(tar, d):
                 files.append(f)
     if not files: return "no footage in it"
     plan = {**plan, "channel": meta["channel"]}
-    if why := branding.wrong_channel(routing.route(plan)) or routing.off_niche(f"{meta.get('title')} {plan.get('source_title')}", meta["channel"]): return why
-    known = meta.get("footage") or {}; single = len(files) == 1; own = plan.get("own_channel") or meta["kind"] == "streamers"
+    known = meta.get("footage") or {}; single = len(files) == 1; own = plan.get("own_channel") or meta["kind"] in ("streamers", "skit")
+    title = "" if own else f"{meta.get('title')} {plan.get('source_title')}"                          # a creator's skit about a concert is not a concert: there only the picture decides
+    if why := branding.wrong_channel(routing.route(plan)) or routing.off_niche(title, meta["channel"]): return why
     poor = quality_gate.poor(known) if known.get("kbps") else next((w for w in (quality_gate.poor(quality_gate.stream(f)) for f in files) if w), "")
     if poor: return poor
     spans = {}
