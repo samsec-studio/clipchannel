@@ -142,9 +142,9 @@ def reddit(keep, lane="chaos"):
     import auto_director, visual_director                 # loaded before the output is muted: they set up the real one
     kind, handle, name = LANES[lane]; used_file = ROOT / f"state/{lane}_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
     import r2; on = r2.ready()
-    try: posts = [q for q in reddit_scout.shelf() if q["id"] not in used and not patterns.blocked(q.get("creator"), q["id"])] if on else []      # what harvest_vault.yml put aside comes first
+    try: posts = [q for q in reddit_scout.shelf() if not patterns.blocked(q.get("creator"), q["id"])] if on else []      # what harvest_vault.yml put aside comes first, also a post that was refused before the footage rules changed: it passed today's rules, and it leaves the shelf after one look
     except r2.R2Error: posts, on = [], False
-    waited = {q["id"] for q in posts}; known = set(used) | set(reddit_scout.seen() if on else []); reddit_scout.SEEN.update({q["id"]: q["raw"] for q in posts if q.get("raw")}); heard = None
+    before = len(used); waited = {q["id"] for q in posts}; known = set(used) | set(reddit_scout.seen() if on else []); reddit_scout.SEEN.update({q["id"]: q["raw"] for q in posts if q.get("raw")}); heard = None
     for p in turns(lane) if len(posts) < 8 * keep else ():                                                      # the pillar whose turn it is first, then the others fill up
         reddit_scout.ONLY = p.get("subreddits", [])
         with outcome.listen() as heard: posts += [{**q, "judge": p.get("judge")} for q in reddit_scout.posts(kind) if q["id"] not in known and not patterns.blocked(q.get("creator"), q["id"]) and all(q["id"] != o["id"] for o in posts)][:8]
@@ -182,7 +182,7 @@ def reddit(keep, lane="chaos"):
         made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
     try:
-        if on: reddit_scout.note(used[-500:]); [reddit_scout.take_off(i) for i in waited & set(used)]      # the harvester must not bring them again
+        if on: reddit_scout.note(used[-500:]); [reddit_scout.take_off(i) for i in waited & set(used[before:])]      # the harvester must not bring them again
     except r2.R2Error: print("the vault did not answer, so the used posts are only noted here")
     print(f"{made} {name} clips made")
     if not made: outcome.note("; ".join(dict.fromkeys(tried))[:300])
