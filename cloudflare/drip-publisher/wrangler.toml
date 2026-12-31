@@ -4,6 +4,7 @@ main = "src/index.js"
 compatibility_date = "2026-12-01"
 workers_dev = true
 preview_urls = false
+keep_vars = true
 
 # Every 5 minutes (user, 2026-12-30): start the clip of a slot that is due, or finish one that Instagram is still processing.
 # A Reel takes two looks (Instagram prepares it, then it goes live), so it is public about 5 minutes after its slot.
@@ -23,7 +24,7 @@ PUBLISH = "off"
 SLOTS = "09:00,12:30,16:00,19:30,22:00"
 UTC_OFFSET = "1"
 WARM_DAYS = "7"
-# This Worker's own address, printed by the first "wrangler deploy", without a / at the end. Instagram collects the video there.
-PUBLIC_URL = ""
+# PUBLIC_URL is not here, because this file is public: this Worker's own address, printed by the first "wrangler deploy", without a / at the end. Instagram collects the video there.
+# Set it once:  npx wrangler deploy --var PUBLIC_URL:https://clip-drip.YOURNAME.workers.dev      keep_vars keeps it at every later deploy.
 
 # Secrets, never in this file:   npx wrangler secret put IG_ACCOUNTS_JSON   (then LINK_KEY, and if you want messages TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID)

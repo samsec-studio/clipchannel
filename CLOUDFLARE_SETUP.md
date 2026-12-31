@@ -44,7 +44,7 @@ Open a terminal in the project folder:
 - [ ] `cd cloudflare\drip-publisher`
 - [ ] `npx wrangler login` (it downloads Cloudflare's own tool the first time; say yes, then allow it in the browser)
 - [ ] `npx wrangler deploy` and copy the address it prints, like `https://clip-drip.YOURNAME.workers.dev`
-- [ ] Put that address in `wrangler.toml` after `PUBLIC_URL = `, between the quotes
+- [ ] Give it that address once: `npx wrangler deploy --var PUBLIC_URL:https://clip-drip.YOURNAME.workers.dev` (it is kept at every later deploy and never stands in the public repository)
 - [ ] Add the secrets. Each command asks for the value; it is not shown:
   - `npx wrangler secret put LINK_KEY` (any long random text)
   - `IG_ACCOUNTS_JSON`: run `.venv\Scripts\python tools\sync_instagram.py` in the project folder; it sends `credentials\instagram.json` to GitHub and here
