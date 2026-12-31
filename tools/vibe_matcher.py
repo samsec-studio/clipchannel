@@ -19,7 +19,7 @@ DARK, COLD, SAD, LOVE, WILD = VIBES
 ALLOWED = {      # the kind of video -> the vibes it may have, the usual one first
     "nearr": (LOVE, SAD), "romance": (SAD, LOVE), "couples": (LOVE, SAD), "wasted_meme": (WILD, COLD, DARK), "jaw_meme": (COLD, DARK, WILD), "kdrama": (LOVE, SAD), "couples_meme": (LOVE, SAD), "cinematic_drama": (SAD, LOVE),
     "lumacue": (COLD, WILD), "kdrama_action": (COLD, WILD), "football_aura": (COLD, WILD), "sport": (COLD, WILD), "anime": (COLD, WILD), "cinema_landscape_90": (COLD, WILD),
-    "movie_action": (DARK,), "action_cinema": (DARK,), "cinema": (DARK, COLD, SAD), "streamer_hype": (WILD, COLD), "stream": (WILD, COLD), "skit": (WILD, COLD)}
+    "movie_action": (DARK,), "action_cinema": (DARK,), "cinema": (DARK, COLD, SAD), "streamer_hype": (WILD, COLD), "stream": (WILD, COLD), "streamers": (WILD, COLD), "skit": (WILD, COLD)}
 EXACT = ("cinema",)                                       # so different inside that only the vibe that was seen may play
 
 # ---------------------------------------------------------------- what a song sounds like
