@@ -46,7 +46,7 @@ def state():
 
 def keep(st):
     import r2
-    st["seen"] = st["seen"][-4000:]; st.update({"links": dict(list(st["links"].items())[-6000:])} if "links" in st else {}); st["files"] = dict(list(st["files"].items())[-2000:])
+    st["seen"] = st["seen"][-4000:]; st.update({"links": dict(list(st["links"].items())[-6000:])} if "links" in st else {}); st.update({"folders": dict(list(st["folders"].items())[-2000:])} if "folders" in st else {}); st["files"] = dict(list(st["files"].items())[-2000:])
     if r2.ready(): r2.put_json(STATE, st)
     else: HERE.parent.mkdir(exist_ok=True); HERE.write_text(json.dumps(st), encoding="utf-8")
 
@@ -206,14 +206,14 @@ def scenes_of(F, channel, key, title, credit, url, source, query):
 def files_in(c, name, st):
     """The messages of a channel that carry a file or a link to one: the newest hundred, and a hundred older ones, further back each time the last ones held nothing new. Returns (messages, the oldest number of the older ones)."""
     L = list(c.iter_messages(name, limit=NEWEST)); far = min(st["deep"].get(name.lower()) or 10 ** 9, min((m.id for m in L), default=0))
-    some = lambda m: m.file or tg_links.find(m)[0]
+    some = lambda m: m.file or tg_links.find(m)
     if len(L) < NEWEST or far <= 1: return [m for m in L if some(m)], None
     time.sleep(2); old = list(c.iter_messages(name, limit=NEWEST, offset_id=far)); return [m for m in L + old if some(m)], (min((m.id for m in old), default=1), {m.id for m in old})
 
 def look(c, st, yes=True):
     """[(channel, message, key, account, kind)] of what is worth a download, newest first, and how many files were left out for what reason. Two small questions for each channel."""
     import patterns; from telethon.errors import FloodError, RPCError
-    out, open_, why = [], [], {}; done = set(st["seen"]); have = tg_links.tools()
+    out, open_, why = [], [], {}; done = set(st["seen"]); have, folders = tg_links.tools(), []
     for q in channels():
         name = q["name"].lstrip("@")
         try: L, older = files_in(c, name, st)
@@ -222,10 +222,13 @@ def look(c, st, yes=True):
         time.sleep(3 if yes else 1); new = set()
         for m in L:
             if not m.file or fits(m.file) == "not a video file":            # no video of its own: perhaps a link to one
-                for link, title in tg_links.find(m)[0]:
+                for link, title in tg_links.find(m):
                     k = tg_links.mark(link); p = types.SimpleNamespace(id=m.id, message=title, file=None, link=link)
-                    no = "links to a service this machine has no program for" if link[0] not in have else "linked files seen before" if st.get("links", {}).get(k, 0) >= tg_links.TRIES or any(q[2] == k for q in out + open_) else wanted(q, p)
+                    no = "links to a service this machine has no program for" if link[0].removesuffix("folder") not in have else "linked files seen before" if st.get("links", {}).get(k, 0) >= tg_links.TRIES or any(q[2] == k for q in out + open_) else wanted(q, p)
                     if no: why[no] = why.get(no, 0) + 1; continue
+                    if link[0].endswith("folder"):
+                        if all(k != x[0] for x in folders): folders.append((k, name, p, q))
+                        k in st.setdefault("folders", {}) or new.add(m.id); continue
                     place = home(title) or (tuple(q["home"]) if q.get("home") else None); new.add(m.id); (out if place else open_).append((name, p, k, *(place or ())))
                 if not m.file: continue
             key = f"tg_{name.lower()}_{m.id}"[-36:]; print_ = f"{m.file.size}_{round(m.file.duration or 0)}"
@@ -233,6 +236,18 @@ def look(c, st, yes=True):
             if no: why[no] = why.get(no, 0) + 1; continue
             place = home(words(m)) or (tuple(q["home"]) if q.get("home") else None); new.add(m.id); (out if place else open_).append((name, m, key, *(place or ())))
         if older and yes and not new & older[1]: st["deep"][name.lower()] = older[0]      # nothing left on that page: next time the one before it
+    for k, name, p, q in sorted(folders, key=lambda x: st["folders"].get(x[0], 0))[:tg_links.FOLDERS]:      # those that were never listed first, then the one listed the longest time ago
+        st["folders"][k] = round(time.time())
+        try: L = tg_links.inside(p.link)
+        except (tg_links.Later, ValueError, KeyError, TypeError): why["folders that did not answer"] = why.get("folders that did not answer", 0) + 1; continue
+        n = 0
+        for link, part in L or []:
+            j = tg_links.mark(link); part = part.rsplit("/", 1)[-1].rsplit(".", 1)[0]; f = types.SimpleNamespace(id=p.id, message=f"{part} - {p.message}"[:300], file=None, link=link, part=part)
+            if n >= tg_links.PER: break
+            if st.get("links", {}).get(j, 0) >= tg_links.TRIES or any(x[2] == j for x in out + open_) or wanted(q, f): continue
+            n += 1; place = home(part) or home(p.message) or (tuple(q["home"]) if q.get("home") else None); (out if place else open_).append((name, f, j, *(place or ())))
+        if not n: why["folders with nothing new for us"] = why.get("folders with nothing new for us", 0) + 1
+        time.sleep(2)
     known = sort([words(m) for _, m, _ in open_[:60]])
     out += [(*q, *known[i]) for i, q in enumerate(open_[:60], 1) if i in known]; lost = len(open_) - len(known)
     if lost: why["not our kind of footage"] = lost
@@ -248,7 +263,7 @@ def linked(q, st, to, most):
     no = tg_links.look(m.link) or tg_links.fetch(m.link, to); st["links"][k] = tg_links.TRIES      # an answer, whatever it is: never again
     if no: return no, [], ""
     m.file = tg_links.about(to)
-    if no := "not a video file" if not m.file else fits(m.file) or wanted({"home": 1}, m): return no, [], ""
+    if no := "not a video file" if not m.file else fits(m.file) or wanted({"home": 1}, m) or ("a whole film or episode" if hasattr(m, "part") and m.file.duration > PLAIN and not PACK.search(m.part) else ""): return no, [], ""
     if m.file.size <= PART * 1.25: return "", [to], digest(to)
     big = to.with_name("whole_" + to.name); to.rename(big); F = stretches(tg_links.Disk(big), types.SimpleNamespace(file=m.file, media=None), to, most) or [big]; return "", F, digest(big)
 
@@ -272,7 +287,7 @@ def run(yes=True, each=EACH):
     ready = r2.ready(); full = {a: ready and stock.full(a) for a in ACCOUNTS}; have = {a: len(stock.arcs(a)) if ready else 0 for a in ACCOUNTS}
     if yes and all(full.values()): print("telegram: every account has enough footage", flush=True); return 0
     if yes and st.get("lines") != most(): st.update(deep={}, lines=most())      # other sizes are taken than before: the older pages are worth another look
-    if yes and "links" not in st: st.update(deep={}, links={})             # links count from now on: the older pages are worth another look
+    if yes and "folders" not in st: st.update(deep={}, folders={}, links=st.get("links", {}))             # links count from now on: the older pages are worth another look
     if yes: st.update(last=now, busy=now); keep(st)
     from telethon.errors import FloodError, RPCError
     c = client(); c.connect(); got = {a: 0 for a in ACCOUNTS}; tries = dict(got); arcs = 0; no_ = collections.Counter(); strikes, slow, links = collections.Counter(), collections.Counter(), 0; own = {q["name"].lstrip("@").lower() for q in listed()}
@@ -292,12 +307,12 @@ def run(yes=True, each=EACH):
                 f = Path(d) / f"{key}{'.mp4' if link else m.file.ext.lower()}"      # our own file name: the sender's is not used
                 try:
                     if link:
-                        links += 1; no, F, sha = linked(pick, st, f, 5 if a in WHOLE else 10)
+                        no, F, sha = linked(pick, st, f, 5 if a in WHOLE else 10); links += "linked file" not in no      # refused by its size or name: nothing was downloaded
                         if links >= tg_links.EACH: L[:] = [q for q in L if q[1].file]
                         if no: no_[no] += 1; continue
                     else: sha = grab(c, m, f, 5 if a in WHOLE else 10); F = parts(f)
                 except tg_links.Later:
-                    slow[link[0]] += 1; no_["linked files that did not come this time"] += 1
+                    links += 1; slow[link[0]] += 1; no_["linked files that did not come this time"] += 1
                     if slow[link[0]] >= 2: L[:] = [q for q in L if q[1].file or q[1].link[0] != link[0]]      # its limit for today, most likely
                     continue
                 except FloodError: print("telegram: asks for a pause, so that is all for today", flush=True); break
