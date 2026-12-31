@@ -1,0 +1,6 @@
+{
+ "_help": "What people look for today (tools/trend_radar.py, every morning before the harvest). Packs and scenes whose title holds one of the keywords count twice (rules.boost) in the order of the harvesters; no gate is loosened for them. The newest list lies in the vault (state/trending_boost.json); one that is older than rules.hours counts for nothing. 'always' and 'never' are for you: words that are always, or never, a trend.",
+ "rules": {"boost": 2.0, "hours": 48, "countries": ["US", "GB"], "most": 60, "always": [], "never": []},
+ "updated": "",
+ "keywords": []
+}

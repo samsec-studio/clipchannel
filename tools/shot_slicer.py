@@ -72,7 +72,7 @@ def library(channel, kind="kdrama"):
     """The packs in the vault, oldest first; sources that did well come up sooner (tools/weights.py). kind: one, or several."""
     import r2, weights
     keys = [(at, k) for k, _, at in r2.listing(f"raw/{channel}/shots/") if re.fullmatch(rf"raw/{channel}/shots/[\w-]+/index\.json", k)]; got = [r2.get_json(k) for _, k in sorted(keys)]
-    return weights.order([q for q in got if isinstance(q, dict) and q.get("kind") in ((kind,) if isinstance(kind, str) else kind) and re.fullmatch(r"[\w-]{4,40}", str(q.get("id")))], lambda q: q.get("from") or q.get("credit"))
+    return weights.order([q for q in got if isinstance(q, dict) and q.get("kind") in ((kind,) if isinstance(kind, str) else kind) and re.fullmatch(r"[\w-]{4,40}", str(q.get("id")))], lambda q: q.get("from") or q.get("credit"), text=lambda q: q.get("title"))
 
 def bring(pack, folder=None):
     """The shots of one pack on this machine."""

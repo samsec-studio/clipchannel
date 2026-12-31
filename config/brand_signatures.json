@@ -1,0 +1,29 @@
+{
+ "_help": "The locked signature of each account (user, 2026-12-31): colour, letters and one short sound of its own. tools/signatures.py makes the sounds and, with --check, compares everything here with what the renderers really use: the draw test fails when they drift apart. The colour is the same on all three because the user asked for the look of the football edit everywhere on the same day; a colour of its own for one account is the user's decision.",
+ "colour": {
+  "name": "POP",
+  "filter": "curves=all='0/0 0.10/0.065 0.28/0.235 0.55/0.575 0.80/0.865 1/1',vibrance=intensity=0.32,eq=saturation=1.06,unsharp=13:13:0.20:5:5:0",
+  "sharpen": "cas=0.80"
+ },
+ "channel_doomroast": {
+  "handle": "@doomroast.clips",
+  "wordmark": "DOOMROAST",
+  "colour": "POP",
+  "letters": {"font": "Montserrat Black", "words": "2 or 3, white, dark outline, the spoken word yellow", "caption_y": 1190, "line": "lowercase, deadpan, one emoji at the end", "badge": true},
+  "sound": {"name": "bwomp", "at": "intro", "db": -18}
+ },
+ "channel_lumacue": {
+  "handle": "@lumacue.edits",
+  "wordmark": "LUMACUE",
+  "colour": "POP",
+  "letters": {"font": "Montserrat Black", "words": "none", "title_y": 0.64, "line": "NO MERCY: or COLDEST:, no words on sport", "badge": false},
+  "sound": {"name": "blade", "at": "drop", "db": -17}
+ },
+ "channel_nearr": {
+  "handle": "@nearr.couples",
+  "wordmark": "NEARR",
+  "colour": "POP",
+  "letters": {"font": "Montserrat Black", "words": "only where English is really spoken", "caption_y": 1190, "title_y": 0.64, "line": "one lowercase sentence of 5 to 9 words", "badge": false},
+  "sound": {"name": "two_notes", "at": "drop", "db": -18}
+ }
+}

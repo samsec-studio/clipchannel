@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 import numpy as np
 import cv2
-import beat_map, branding, characters, look, mixer, outcome, routing, speech
+import beat_map, branding, characters, look, mixer, outcome, routing, signatures, speech
 from common import CAS, FONTS, FONT, POP, ROOT, SWS, master, tags, ytdlp
 from look import U, W, H
 
@@ -382,7 +382,7 @@ def render(p, plan_name, t0=None, preview=False):
     d = int(round(act1 * mixer.SR)); gain = np.ones(N, np.float32); gain[:d] = mixer.db(-4); r = int(.02 * mixer.SR); gain[d - r:d] = np.linspace(gain[0], 1, r); s = int(.02 * mixer.SR); gain[:s] *= np.linspace(0, 1, s)
     sound *= gain[:, None]
     import dsp, zlib
-    hard = [act1 + c - cuts[0] for c in cuts[1:-1] if any(abs(c - s) < .02 for s in strong)]; fx = mixer.effects(dsp.snap(act1, hard, starts[1:], zlib.crc32(out.stem.encode())), total)      # quiet air under the slow cuts, a rise into the drop, one hit on it, a low push on the hardest cuts
+    hard = [act1 + c - cuts[0] for c in cuts[1:-1] if any(abs(c - s) < .02 for s in strong)]; fx = mixer.effects(dsp.snap(act1, hard, starts[1:], zlib.crc32(out.stem.encode())) + signatures.cue(branding.channel_of(p), act1), total)      # quiet air under the slow cuts, a rise into the drop, one hit on it, a low push on the hardest cuts
     sound = mixer.sidechain(sound, fx, 5.0) + fx                              # the song steps back for the hit and comes straight back
     wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, loop=True)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", *tags(p.get("title"), branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], check=True)

@@ -12,10 +12,10 @@ TAKE = {      # the line under the post that people want to argue with, when no 
     "channel_doomroast": ["He deserved that one and it's not even close.", "Everybody blames him, but the other one started it.", "This was fair. Fight me on it."],
     "channel_lumacue": ["He was right and everybody knows it.", "That was not strength, that was fear.", "The villain had the better reason."],
     "channel_nearr": ["She should have left the first time.", "He loved her, he just said it too late.", "Going back would have been the mistake."]}
-ASK = {      # the first comment when no model answers: a question with two sides
-    "channel_doomroast": ["Honest question: would you have done the same or walked away?", "Who was in the wrong here?", "Is this funny or did it go too far?", "What would you have said back?"],
-    "channel_lumacue": ["Hero or villain, which one is this?", "Was this deserved or too much?", "Would you have walked away or stayed?", "Best scene of its kind, or is there a better one?"],
-    "channel_nearr": ["Would you forgive this or leave?", "Who loves more in this scene?", "Would you have said it or kept quiet?", "Is this love or just timing?"]}
+ASK = {      # the first comment when no model answers: a take, then a question with two sides (user, 2026-12-31)
+    "channel_doomroast": ["He had it coming. Fair, or did it go too far?", "I would have walked away. Would you have stayed?", "Everybody laughs, but who was wrong here?", "That confidence was the real mistake. Agree or not?"],
+    "channel_lumacue": ["That was deserved. Too much, or not enough?", "He is the villain here and I still side with him. Hero or villain?", "Walking away would have been stronger. Stay or walk?", "Coldest scene of the year. Name a better one?"],
+    "channel_nearr": ["I would not forgive this. Would you stay or leave?", "She loves him more than he loves her. Agree or not?", "Keeping quiet was the mistake. Say it, or let it go?", "This is timing, not love. Am I wrong?"]}
 BEGGING = re.compile(r"\b(?:tag (?:a|your|someone|the)|like (?:if|this|and)|follow (?:for|me|us)|share (?:if|this|with)|comment (?:yes|below|if)|double tap|subscribe|link in bio|giveaway|dm me)\b", re.I)
 LINK = re.compile(r"https?://|www\.|\.com\b|@\w", re.I)
 CLAIM = re.compile(r"\b(?:official|leaked|breaking news|confirmed|real footage|not clickbait|100%)\b", re.I)
@@ -63,7 +63,7 @@ def write(video, meta):
                 "youtube_title: 25 to 70 characters, makes a stranger curious about how it turns out, no hashtag, no capitals for whole sentences. "
                 "instagram: 1 or 2 short sentences, at most 180 characters, a line somebody would save or send to one certain person because it says what they feel; no hashtags. "
                 "tiktok: at most 110 characters, a take that people will want to disagree with or finish, ending with a question. "
-                "comment: the first comment under the video, at most 110 characters: one real question about THIS scene with two sides that both make sense, so that people argue about the scene and not about each other. "
+                "comment: the first comment under the video, posted by the account itself, at most 130 characters: a short one-sided take on THIS scene, then a question that makes people pick a side (\"She had every right to walk out. Too harsh, or fair?\" is the manner, never to be copied). Both sides must be defensible. It is about what somebody in the scene did, never about a group of people, a body, a country, a religion or a real person's private life, and it is not the same take as debate. "
                 "debate: at most 90 characters: a take on THIS scene that half of the viewers will want to argue with, said as a plain statement and not as a question, one-sided but defensible, about what somebody in the scene did; never about a group of people, a body, a country, a religion or a real person's private life. "
                 f"All of them in this account's manner: {FORMULA.get(meta.get('channel'), FORMULA['channel_doomroast'])} {NEVER}. "
                 + ("There are no words on this video, so the first sentence of instagram is its hook: 5 to 9 words. " if meta.get("kind") == "football_aura" or meta.get("niche") == "football_aura" else "") + weights.lines(meta.get("channel") or "") +
@@ -76,12 +76,20 @@ def write(video, meta):
         if any(mine.values()): out.update({k: v for k, v in mine.items() if v}, by="model")
     return out
 
+def series_of(video, meta):
+    """The series of a clip (tools/series.py): the one its picture already carries, else by its own line and vibe."""
+    import series
+    side = ROOT / f"work/{Path(video).stem}.qa.json"
+    try: own = json.loads(side.read_text(encoding="utf-8")).get("series")
+    except (OSError, ValueError): own = None
+    return own or series.of(meta.get("channel"), meta.get("title"), meta.get("source_title"), vibe=meta.get("vibe") or "")
+
 def add(video, meta):
     """The clip's details with the words in them, or as they were when something goes wrong: no clip is lost because of its caption."""
     if meta.get("comment") or meta.get("youtube_title"): return meta
     try: words = write(video, meta)
     except Exception as x: print(f"captions: the plain ones are used ({type(x).__name__})"); words = plain(meta)
-    new = {**meta, **{k: v for k, v in words.items() if k != "by"}}
+    new = {**meta, **{k: v for k, v in words.items() if k != "by"}}; new["series"] = meta.get("series") or series_of(video, meta)
     if new.get("debate") and "description" in meta:                          # YouTube's description and the Instagram caption of a held clip: right under the title
         title, rest = (meta.get("title") or "").strip(), (meta.get("description") or "").strip(); head = title if title and rest.startswith(title) else ""; new["description"] = "\n\n".join(x for x in (head, new["debate"], rest[len(head):].strip()) if x)
     return new
@@ -94,7 +102,9 @@ def caption(meta):
 
 def card(meta):
     """The words to copy, as one Telegram message."""
-    return "\n\n".join(f"{name}\n{meta[k]}" for name, k in (("▶️ YouTube title", "youtube_title"), ("📸 Instagram", "instagram"), ("🎵 TikTok (to paste by hand)", "tiktok"), ("💬 First comment", "comment"), ("🔥 Line to argue about (stands in the caption)", "debate")) if meta.get(k))
+    import series
+    meta = {**meta, "next": f"{n} (the number is given when it is posted)" if (n := series.coming(meta.get("channel"), meta.get("series"))) else ""}
+    return "\n\n".join(f"{name}\n{meta[k]}" for name, k in (("📺 Series", "next"), ("▶️ YouTube title", "youtube_title"), ("📸 Instagram", "instagram"), ("🎵 TikTok (to paste by hand)", "tiktok"), ("💬 First comment", "comment"), ("🔥 Line to argue about (stands in the caption)", "debate")) if meta.get(k))
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")

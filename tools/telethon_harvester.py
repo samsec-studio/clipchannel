@@ -121,7 +121,7 @@ def look(c, st, yes=True):
     left = [q for q in out if not patterns.blocked(f"@{q[0]}/{q[4]}", q[2])]
     if len(left) < len(out): why["you rejected its like"] = len(out) - len(left)
     import weights                                                          # sources of videos that did well come first, one pick in five tries a new one
-    return [q for a in ACCOUNTS for q in weights.order([q for q in left if q[3] == a], lambda q: f"@{q[0]}/{q[4]}", channel=a)], why
+    return [q for a in ACCOUNTS for q in weights.order([q for q in left if q[3] == a], lambda q: f"@{q[0]}/{q[4]}", channel=a, text=lambda q: words(q[1]))], why
 
 def run(yes=True, each=EACH):
     """How many packs were stored: at most `each` for every account."""

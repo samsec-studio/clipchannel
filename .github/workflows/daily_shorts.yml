@@ -66,6 +66,21 @@ jobs:
             state/characters.json
           key: harvest-none
           restore-keys: harvest-
+      - name: What do people look for today?      # config/trending_boost.json: packs of a player or show in the news come first. A failure changes nothing
+        continue-on-error: true
+        env:
+          YT_CLIENT_SECRETS: ${{ secrets.YT_CLIENT_SECRETS }}
+          YT_TOKEN_NEARR: ${{ secrets.YT_TOKEN_NEARR }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          python tools/ci_secrets.py || true               # its lines also hide every value from this public log
+          python tools/trend_radar.py | tee trends.txt; rm -rf credentials
+          echo "::notice::$(grep keywords trends.txt || echo 'no trend list today')"; rm -f trends.txt
       - name: Find, check and store footage
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}

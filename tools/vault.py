@@ -172,7 +172,7 @@ def deliver(video, meta, about=None):
     rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *([meta["debate"]] if meta.get("debate") else []), *rest]), video)}   # the song's credit goes with it
     with tempfile.TemporaryDirectory() as d:
         cover = cover_maker.lock(video); vid = meta["id"]; r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d))
-    r2.put_json(f"clips/{vid}.json", {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    r2.put_json(f"clips/{vid}.json", {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
     import golden, patterns
     f = meta.get("footage") or {}; patterns.remember(vid, {"channel": meta["channel"], "source": f.get("channel"), "query": f.get("query"), "video": f.get("video"), "title": f.get("from"), "golden": {k: v for k, v in golden.said(video).items() if k in ("score", *golden.MARKS)}})      # so that a tap on Reject knows what to blame
     notify.CARDS[vid] = hook_lab.card(meta); handle = insta.channels()[meta["channel"]]["handle"]; credit = f"\n\nfootage: {meta['credit']}" if meta.get("credit") else ""
@@ -196,7 +196,7 @@ def render(key):
         video = ROOT / f"output/vault/{meta['id']}.mp4"; import reference_learner; reference_learner.sync()      # the owner's 10/10 clips, for the last look
         with outcome.listen(): why = problems(plan, video, meta)
         if not why:
-            used = json.loads(plan.read_text(encoding="utf-8")); sent = deliver(video, {**meta, "source_title": used.get("source_title", ""), "receipt": receipt(video, used, meta)}, features(video, meta, used)); r2.delete(key); print("made, and " + ("sent to Telegram" if sent else "NOT sent to Telegram")); return 0 if sent else 1
+            used = json.loads(plan.read_text(encoding="utf-8")); sent = deliver(video, {**meta, "source_title": used.get("source_title", ""), "vibe": used.get("vibe"), "receipt": receipt(video, used, meta)}, features(video, meta, used)); r2.delete(key); print("made, and " + ("sent to Telegram" if sent else "NOT sent to Telegram")); return 0 if sent else 1
         r2.delete(key)                                                     # it would fail in the same way tomorrow
     except Stop: pass
     except (subprocess.CalledProcessError, ValueError, KeyError, OSError, tarfile.TarError) as x: why = [f"could not be made ({type(x).__name__})"]

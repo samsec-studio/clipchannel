@@ -4,7 +4,7 @@ import json, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import cv2, numpy as np
-import caps, mixer, vibe_matcher
+import caps, mixer, series, signatures, vibe_matcher
 from common import FLASH
 
 SAID = "why would he do that in front of all these people right now".split()
@@ -40,13 +40,15 @@ def main(kind):
     q = json.loads((ROOT / f"work/{name}.qa.json").read_text(encoding="utf-8")); light = lambda t: float(frame(out, t)[260:380].mean()); length = float(v["format"]["duration"]); print(f"      {length:.2f} s")
     if kind == "spoken": ok("no flash on NEARR", not q.get("flash")); ok("words may stand on it", q.get("spoken") is True)
     else:
-        x = q.get("flash") or 0; ok("the payoff comes first", abs(x - FLASH) < .02, x); L = [light(x + k / 60 + .004) for k in (-3, 0, 1, 4)]; ok("two white frames", L[1] > L[0] + 40 and L[1] > L[2] > L[3], " ".join(f"{i:.0f}" for i in L))
+        x = q.get("flash") or 0; ok("the payoff comes first", abs(x - FLASH) < .02, x); L = [light(x + k / 60 - .004) for k in (-3, 0, 1, 4)]; ok("two white frames", L[1] > L[0] + 40 and L[1] > L[2] > L[3], " ".join(f"{i:.0f}" for i in L))
         if kind == "wide":
             i = p["beats"][0] + p["beats"][1]; same = np.abs(frame(out, .3).astype(int) - frame(out, q["drop"] + .3)).mean(); other = np.abs(frame(out, .3).astype(int) - frame(out, x + .3)).mean(); ok("it is the picture of the drop", same < other, f"{same:.1f} against {other:.1f}"); ok("the drop moved with it", abs(q["drop"] - (p["drop"] - p["cuts"][0] + x)) < .02)
     if kind in ("stream", "spoken"):
         T = [l for l in (ROOT / f"work/{name}.ass").read_text(encoding="utf-8-sig").splitlines() if l.startswith("Dialogue: 2") and ",caption," in l]; ok("words, one at a time", len(T) >= 5, len(T)); ok("at y 62%", T and all(f",{caps.CAPTION_Y})" in l for l in T))
         if kind == "spoken": ok("the title is gone before the first word", T and min(float(l.split(",")[1].split(":")[-1]) for l in T) >= 2.45)
         else: ok("no word over the flash", T and min(float(l.split(",")[1].split(":")[-1]) for l in T) >= FLASH - .01)
+    if kind in ("stream", "meme"): ok("it belongs to a series", q.get("series") in [r["id"] for r in series.rows("channel_doomroast")], q.get("series"))
+    ok("the locked signatures", not signatures.drift(), "; ".join(signatures.drift()))
     ok("loudness", abs(mixer.lufs(mixer.read(out)) + 14) < 2.5, f"{mixer.lufs(mixer.read(out)):.1f} LUFS")
     print("ALL OK" if not bad else f"{len(bad)} faults"); return 1 if bad else 0
 

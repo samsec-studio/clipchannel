@@ -7,7 +7,7 @@ import cv2, numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import caps, look, mixer, speech as talk, story_gate, style
 import hud as overlays
-import branding, cover_maker, promo, routing
+import branding, cover_maker, promo, routing, series, signatures
 import beat_physics, hook_optimizer, notify, split_hook, sponsor
 from common import CAS, FLASH, FONTS, LOOP, POP, SWS, master, payoff_first, rate, tags
 from caps import key
@@ -136,7 +136,8 @@ def main():
             elif src_of(p["segments"][i - 1]) == (f, o) and s["start"] - (b4 := p["segments"][i - 1]["end"]) > .06: s["start"] = max(b4, talk.start_before(said(f, o), s["start"], b4))      # after a cut inside the clip: from the start of the sentence, if there is room
             if last and s.get("linger", 2.0):                              # "buffer": 0 on a segment keeps an end checked on frames
                 length = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout)
-                s["end"] = talk.end_after(said(f, o), s["end"], s.get("linger", 2.0), o + length - .05)
+                planned, top = s["end"], p.get("climax_time"); s["end"] = talk.end_after(said(f, o), planned, s.get("linger", 2.0), o + length - .05)
+                if top is not None and s["start"] <= top < planned: s["end"] = max(s["end"], min(planned, top + 2.5))      # something that happens in silence after the last word is not cut away
         def spoken(g):
             W = []
             for f, o in sorted({src_of(s) for s in g}, key=lambda q: q[1]): W += [w for w in said(f, o) if not W or w["s"] > W[-1]["s"] + .02]
@@ -278,6 +279,7 @@ def main():
         if freeze: cues += [(freeze["at"], "riser_1s", -13), (freeze["at"], "boom", -8)]
         cues += [(x, "boom" if r == 1 else "ding", -12 if r == 1 else -16) for x, r, _ in ranks]
     if clean: import dsp, zlib; cues = [(x, n, d - 4) for x, n, d in dsp.snap(co if co is not None else .6 * total, (), (), zlib.crc32(name.encode()))]      # one quiet riser into the drop and one hit on it, nothing else
+    cues += signatures.cue(branding.channel_of(p), co)                        # the short sound of the account (config/brand_signatures.json)
     cues = [q for q in cues if q[0] < total]; P = [q for q in P if q["at"] < total]
     for q in P: q["n"] = min(q["n"], int(round((total - q["at"]) * fps)))
     drop = to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16))), clean, co, loop); loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75), loop=loop)
@@ -291,7 +293,7 @@ def main():
     print(f"{total:.1f}s, {len(P)} pieces, sound {loud:.1f} LUFS" + (f", {music[0].name} at {music[1]['bpm']} BPM, {snaps} cuts and events moved onto beats, climax {co and round(co, 2)}" if music else "") + (f", music silent {cutout[0]:.2f}-{cutout[1]:.2f}" if cutout else ""), flush=True)
 
     # ---- picture
-    mark = None if p.get("page") else branding.mark({**raw, **p}); mark_y = branding.load()["y"] * H; mark_x = branding.place(mark, W)
+    part = series.of(branding.channel_of(p), p.get("title"), p.get("hook_banner"), p.get("source_title"), vibe=p.get("vibe") or "") if not p.get("page") else ""; mark = None if p.get("page") else branding.mark({**raw, **p, "series": part}); mark_y = branding.load()["y"] * H; mark_x = branding.place(mark, W)
     card = typed = None; card_end = 0.0
     if clean:                                                              # the short title at y 64% until the drop, the typed name at y 84%
         import kdrama
@@ -386,7 +388,7 @@ def main():
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "layout": p.get("layout"), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title}, ensure_ascii=False), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "layout": p.get("layout"), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
     if peak_final is not None: cover = out.with_name(out.stem + "_cover.jpg"); cover.write_bytes(cv2.imencode(".jpg", peak_final, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes())    # it already carries its words
     else: cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")

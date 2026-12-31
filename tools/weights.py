@@ -14,7 +14,8 @@ HOOKS = (      # the kinds of opening line, the first one that fits counts
     ("prefix", r"^\W*[A-Z][A-Z' ]{2,22}:", "a cold prefix in capitals such as NO MERCY:"), ("wait_for", r"(?i)\b(?:wait (?:for|till|until)|until)\b", "wait until ..."), ("when", r"(?i)^\W*(?:pov|when|that moment)\b", "POV or when ..."),
     ("denial", r"(?i)\b(?:no|never|nobody|not|nothing|without|\w+n't)\b", "something that did not or must not happen"), ("person", r"(?i)^\W*(?:he|she|they|his|her|their|bro|this (?:guy|man|girl|woman))\b", "starts with he, she or bro"))
 WORDS = {k: d for k, _, d in HOOKS} | {"statement": "a plain statement"}
-_now, _at = {}, {"channel": None, "slot": None}
+TRENDS, TREND_KEY = ROOT / "config/trending_boost.json", "state/trending_boost.json"      # what people look for today (tools/trend_radar.py)
+_now, _at, _hot = {}, {"channel": None, "slot": None}, {}
 
 def flat(s): return " ".join(re.sub(r"[^\w/@ ]", " ", str(s or "")).lower().split())
 def hook(text):
@@ -47,15 +48,34 @@ def at(channel=None, slot=None):
     """From here on the choices are made for this account, and for this clone slot."""
     _at.update(channel=channel, slot=slot)
 
-def order(items, name, what="source_channel", channel=None, rng=random):
-    """The same list with the sources that did well further up. name: a function that gives the source of an item."""
+def trends(again=False):
+    """{"words": [...], "boost": 2.0}: today's words, the newer of the file here and the copy in the vault. Too old, none or no answer: no words."""
+    if _hot and not again: return _hot
+    try: d = json.loads(TRENDS.read_text(encoding="utf-8"))
+    except (OSError, ValueError): d = {}
+    import r2
+    if r2.ready():
+        try:
+            far = r2.get_json(TREND_KEY)
+            if isinstance(far, dict) and str(far.get("updated") or "") > str(d.get("updated") or ""): d = {**d, **{k: far[k] for k in ("updated", "keywords") if k in far}}
+        except (r2.R2Error, ValueError): pass
+    R = d.get("rules") or {}; never = {flat(w) for w in R.get("never") or []}; new = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - R.get("hours", 48) * 3600)) < str(d.get("updated") or "")
+    W = [*(R.get("always") or []), *([q.get("word") for q in d.get("keywords") or [] if isinstance(q, dict)] if new else [])]; _hot.clear(); _hot.update(words=[w for w in dict.fromkeys(flat(w) for w in W) if len(w) > 2 and w not in never], boost=float(R.get("boost", 2.0))); return _hot
+def trending(text):
+    """The first of today's words that stands in a title, or ""."""
+    t = f" {flat(text)} "; return next((w for w in trends()["words"] if f" {w} " in t), "")
+
+def order(items, name, what="source_channel", channel=None, rng=random, text=None):
+    """The same list with the sources that did well further up. name: a function that gives the source of an item. text: one that gives its title: what is in the news today counts twice (config/trending_boost.json)."""
     L = list(items); c = channel or _at["channel"]
-    if not c or len(L) < 2: return L
+    if len(L) < 2: return L
+    hot = [trends()["boost"] if trending(text(q)) else 1.0 for q in L] if text else [1.0] * len(L); news = lambda: [L[i] for i in sorted(range(len(L)), key=lambda i: -hot[i] / (1 + .15 * i))] if max(hot) > 1 else L
+    if not c: return news()
     want = {flat(s.get(what)) for s in ([_at["slot"]] if _at["slot"] and not channel else slots(channel) if channel else [])} - {""}; T = table(what, c); N = [flat(name(q)) for q in L]
-    if not T and not want: return L
+    if not T and not want: return news()
     new = [i for i, n in enumerate(N) if n not in T and n not in want]
     if not (_at["slot"] and not channel) and new and len(new) < len(L) and rng.random() < rules().get("explore", .2): return [L[i] for i in new + [i for i in range(len(L)) if i not in new]]
-    draw = {i: rng.random() ** (1 / (max(.05, T.get(n, 1.0)) / (1 + .15 * i))) for i, n in enumerate(N)}      # the old order still counts a little
+    draw = {i: rng.random() ** (1 / (hot[i] * max(.05, T.get(n, 1.0)) / (1 + .15 * i))) for i, n in enumerate(N)}      # the old order still counts a little
     return [L[i] for i in sorted(range(len(L)), key=lambda i: (N[i] not in want, -draw[i]))]
 
 def songs(files, rng=random):

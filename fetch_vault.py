@@ -135,7 +135,7 @@ def drama(channel, n, p=None):
     cfg["channels"][channel] = {**c, **{k: p[k] for k in ("queries", "match", "moods", "titles") if k in p}, **({"shows": []} if "queries" in p else {}), **{k: [*c[k], *p[f"extra_{k}"]] for k in ("queries", "match") if f"extra_{k}" in p}}
     import patterns
     cfg["channels"][channel]["queries"] = patterns.fresh(cfg["channels"][channel]["queries"])
-    for v in () if LIBRARY else weights.order(kdrama.found(cfg, channel), maker):
+    for v in () if LIBRARY else weights.order(kdrama.found(cfg, channel), maker, text=lambda v: v.get("title")):
         if made >= n: return
         if v["id"] in memory(name) or refused(v): continue
         if tries >= most: break                                            # the next pillar gets its chance, after a look into the shot library
@@ -163,7 +163,7 @@ def scene(channel, n, p):
     import scenes
     made = tries = 0; name = f"scene_used_{channel}"
     import patterns
-    for v in () if LIBRARY else weights.order(scenes.found({**p, "queries": patterns.fresh(p.get("queries"))}), maker):
+    for v in () if LIBRARY else weights.order(scenes.found({**p, "queries": patterns.fresh(p.get("queries"))}), maker, text=lambda v: v.get("title")):
         if made >= n or tries >= sources().get("tries", 5): break
         if v["id"] in memory(name) or refused(v): continue
         tries += 1; q, why = tried(lambda: scenes.plan(f"https://www.youtube.com/watch?v={v['id']}", p, channel))
@@ -176,7 +176,7 @@ def packs(channel, n, p):
     """Film scenes with their own sound out of the packs that telethon_harvester.py stored whole (raw/<channel>/packs/)."""
     import scenes
     used = memory(f"library_used_packs_{channel}"); L = sorted((at, k) for k, _, at in r2.listing(f"raw/{channel}/packs/") if re.fullmatch(rf"raw/{channel}/packs/[\w-]{{4,40}}\.json", k) and Path(k).stem not in used)
-    for k, info in weights.order([(k, r2.get_json(k) or {}) for _, k in L[:12]], lambda q: q[1].get("from"))[:3]:
+    for k, info in weights.order([(k, r2.get_json(k) or {}) for _, k in L[:12]], lambda q: q[1].get("from"), text=lambda q: q[1].get("title"))[:3]:
         vid = Path(k).stem; f = ROOT / f"temp/slices/pack_{vid}.mp4"; f.parent.mkdir(parents=True, exist_ok=True)
         r2.get(k[:-5] + ".mp4", f); info.get("facts") and quality_gate.note_source(f, info["facts"])
         try: q, why = scenes.plan_file(f, {**info, "id": vid}, p, channel)
@@ -191,7 +191,7 @@ def aura(n, p=None):
     """One athlete as the full widescreen edit: football, or what the pillar names."""
     import auto_director as director
     cfg = {**json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))["football_aura"], **{k: v for k, v in (p or {}).items() if k in ("queries", "match", "never", "judge", "seconds", "max_seconds")}}; made = 0; import patterns; cfg["queries"] = patterns.fresh(cfg["queries"]); found, _ = ([], "") if LIBRARY else director.aura_found(cfg)
-    for v in ([] if LIBRARY or "queries" in (p or {}) else fed()) + weights.order(found, maker)[:sources().get("tries", 5) * 2]:
+    for v in ([] if LIBRARY or "queries" in (p or {}) else fed()) + weights.order(found, maker, text=lambda v: v.get("title"))[:sources().get("tries", 5) * 2]:
         if made >= n: return
         if v["id"] in memory("football_aura_used") or refused(v): continue
         p, why = tried(lambda: director.aura_plan(f"https://www.youtube.com/watch?v={v['id']}", cfg))
@@ -222,7 +222,7 @@ def streamers(n):
     S = [s for s in radar.streams() if s["posted"] > time.time() - cfg["newest_days"] * 86400]; nth = {}
     for s in S: nth[s["who"]] = nth.get(s["who"], -1) + 1; s["nth"] = nth[s["who"]]
     S.sort(key=lambda s: s["nth"])                                         # everybody's newest first, so that one busy creator does not fill the list
-    for m in weights.order(director.moments(S[:max(6, cfg["streams_to_check"] * 2)], "streamers", h.get("used", []), (), 3 * n), lambda m: m.get("who")):
+    for m in weights.order(director.moments(S[:max(6, cfg["streams_to_check"] * 2)], "streamers", h.get("used", []), (), 3 * n), lambda m: m.get("who"), text=lambda m: f"{m.get('who')} {m.get('stream')}"):
         if made >= n: return
         vid = f"{m['video']}_{int(m['start'])}"
         if not online(): return

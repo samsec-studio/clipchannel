@@ -69,7 +69,7 @@ def render(niche, slot):
     if yts.length(out) > yts.MAX_SECONDS + .05: why.append(f"longer than {yts.MAX_SECONDS} seconds")
     good = report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and bool(eye and eye["passed"]); channel = os.environ.get("CHANNEL") or "channel_doomroast"; import hook_lab
     words = hook_lab.add(out, {"title": meta["title"], "channel": channel, "kind": niche}) if good else {}      # here, because the job that picks the winner has no picture tools
-    out.with_suffix(".json").write_text(json.dumps({"name": name, "words": {k: words[k] for k in ("youtube_title", "instagram", "tiktok", "comment") if k in words}, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": good, "why": why, "vision": eye["score"] if eye else None, "beat_sync": sync, "motion": round(moved, 2),
+    out.with_suffix(".json").write_text(json.dumps({"name": name, "words": {k: words[k] for k in ("youtube_title", "instagram", "tiktok", "comment", "series") if words.get(k)}, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": good, "why": why, "vision": eye["score"] if eye else None, "beat_sync": sync, "motion": round(moved, 2),
         "moment": {"video": m["video"], "start": m["start"], "end": m["end"]}, "who": director.names(used), "title": meta["title"], "description": meta["description"], "tags": meta["tags"], "features": vault.features(out, {"kind": niche}, plan)}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{name}: rendered and measured")
 

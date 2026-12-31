@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import cv2, numpy as np
 import zlib
-import beat_map, branding, dsp, mixer, outcome, quality_gate, routing, vibe_matcher
+import beat_map, branding, dsp, mixer, outcome, quality_gate, routing, signatures, vibe_matcher
 import visual_director
 from visual_director import board, far_goal, numbers, who_is
 from common import CAS, FLASH, FONT, POP, SWS, master, tags, ytdlp
@@ -386,7 +386,7 @@ def render(p):
     x = mixer.read(song, max(0.0, base), total); x = np.concatenate([np.zeros((int(max(0.0, -base) * mixer.SR), 2), np.float32), x]); x = np.pad(x, ((0, max(0, int(total * mixer.SR) - len(x))), (0, 0)))[:int(total * mixer.SR)]; drop = float(p.get("drop", C[len(C) // 2])) - base; level = mixer.lufs(x); bed = p.get("bed"); crowd = 0.0
     if bed:                                                                # the stadium or the commentary of the same video, its loudest moment on the drop, far under the song (user, 2026-12-31)
         a = bed["hit"] - drop; y = mixer.read(path(bed["source"]), max(0.0, a), total - max(0.0, -a)); y = np.concatenate([np.zeros((int(max(0.0, -a) * mixer.SR), 2), np.float32), y])[:len(x)]; n = min(len(y), int(.02 * mixer.SR)); y[-n:] *= np.linspace(1, 0, n, dtype=np.float32)[:, None]; crowd = mixer.under(x, y, drop=drop)
-    hard = {round(t - base, 3) for t, v in beat_map.snares(song) if C[0] < t < C[-1]}; strong = [float(c - base) for c in C[1:-1] if any(abs(c - base - h) < .03 for h in hard)]; fx = mixer.effects([*dsp.snap(drop, strong, (), zlib.crc32(out.stem.encode())), *([(early, "impact", -10)] if ahead else [])], total)[:len(x)] * mixer.db(-3)      # a riser into the drop, one hit on it, a low push on three hard cuts
+    hard = {round(t - base, 3) for t, v in beat_map.snares(song) if C[0] < t < C[-1]}; strong = [float(c - base) for c in C[1:-1] if any(abs(c - base - h) < .03 for h in hard)]; fx = mixer.effects([*dsp.snap(drop, strong, (), zlib.crc32(out.stem.encode())), *([(early, "impact", -10)] if ahead else []), *signatures.cue(branding.channel_of(p), drop)], total)[:len(x)] * mixer.db(-3)      # a riser into the drop, one hit on it, a low push on three hard cuts
     under_ = mixer.lufs(crowd) if bed and np.abs(crowd).max() > 1e-4 else None; x = mixer.sidechain(x, fx, 4.0) + fx + crowd; wav = work / f"{out.stem}.wav"; loud = mixer.finish(x, wav, loop=True)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", *tags(p.get("title") or "Aura", "@lumacue.edits", p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], check=True); silent.unlink(); wav.unlink()
     lengths = np.diff(edges) / FPS; late = beside(song, C); (work / f"{out.stem}.qa.json").write_text(json.dumps({"music": p["music"], "off_beat": round(late, 3), "cuts": [*([round(early, 3)] if ahead else []), *(edges[1:-1] / FPS + early).round(3).tolist()], **({"flash": round(early, 3)} if ahead else {}), "one_match": p.get("one_match") is True, "preset": STYLE, "subject": p.get("subject"), "beats": p.get("beats"), "drop": round(drop, 3), "crowd_below_song": None if under_ is None else round(level - under_, 1), "title": p.get("title", "")}), encoding="utf-8")

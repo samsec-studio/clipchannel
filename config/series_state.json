@@ -1,0 +1,18 @@
+{
+ "_help": "The series of each account (user, 2026-12-31): name, the words that put a clip into it, the vibes that do. The first series whose words fit counts, then the vibe, then the default one. 'episodes' is where counting starts; the living counter is state/series.json in the private vault and the higher number wins. A number is given when a clip really goes into a posting queue (tools/series.py), so the profile never shows a gap or a series that begins at #07.",
+ "channel_doomroast": [
+  {"id": "karma_files", "name": "Instant Karma Files", "match": "karma|deserv|revenge|payback|got caught|caught (?:him|her|them)|consequence|serves (?:him|her)|instantly", "episodes": 0},
+  {"id": "ego_check", "name": "Ego Check", "match": "\\bego\\b|confiden|cocky|proud|\\bpride|\\bthought\\b|humbl|arrogan|\\bbrag|\\bflex|main character|untouchable|invincible", "episodes": 0},
+  {"id": "before_regret", "name": "0.1s Before Regret", "default": true, "episodes": 0}
+ ],
+ "channel_lumacue": [
+  {"id": "coldest", "name": "Coldest Moments", "match": "\\bcold", "episodes": 0},
+  {"id": "zero_mercy", "name": "Zero Mercy", "match": "mercy|revenge|vengeance|\\bkill", "vibes": ["dark_high_tension"], "episodes": 0},
+  {"id": "pure_aura", "name": "Pure Aura", "default": true, "episodes": 0}
+ ],
+ "channel_nearr": [
+  {"id": "heartbreak_3am", "name": "3AM Heartbreak", "match": "\\bcr(?:y|ies|ied|ying)\\b|\\btears?\\b|goodbye|\\bgone\\b|\\bleft\\b|leav(?:e|es|ing)|let(?:ting)? (?:her |him |them )?go|\\bmiss(?:ed|es|ing)?\\b|com(?:e|ing) back|moved on|too late", "episodes": 0},
+  {"id": "scenes_hurt", "name": "Scenes That Hurt", "match": "\\bhurts?\\b|\\bbroke(?:n)?\\b|\\bbreaks?\\b|\\blied?\\b|betray|\\bpain|forgive", "vibes": ["heartbreak_emotional"], "episodes": 0},
+  {"id": "unspoken", "name": "Unspoken Love", "default": true, "episodes": 0}
+ ]
+}

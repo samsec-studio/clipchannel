@@ -13,7 +13,7 @@ import numpy as np
 import cv2
 import caps, look, mixer, speech, story_gate
 from global_twin import phrases, split
-import branding, cover_maker, sponsor
+import branding, cover_maker, series, signatures, sponsor
 from common import CAS, FLASH, FONT, FONTS, LOOP, POP, ROOT, SWS, WINDOWS, master, payoff_first, speaks, tags
 from look import U, W, H
 
@@ -101,9 +101,9 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         else: ahead = None
     if not 6 <= total <= 20: print(f"note: {total:.1f}s; this layout works best between 8 and 18 seconds")
     at = 0; chains = []; inputs = []; audio = []; heights = []; fps = 60; words = []
-    png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
+    part = series.of(branding.channel_of(p), p["caption"], p.get("source_title"), vibe=p.get("vibe") or ""); png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
     sizes = [json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0] for f, _ in files]
-    lines, box = header(p["caption"], png, min(middle - int(min(VH, W * q["height"] / q["width"])) // 2 for q in sizes), branding.handle(p))     # the highest video edge
+    lines, box = header(p["caption"], png, min(middle - int(min(VH, W * q["height"] / q["width"])) // 2 for q in sizes), "  ·  ".join(x for x in (branding.handle(p), signatures.badge(branding.channel_of(p), part)) if x))     # the highest video edge
     for i, (s, (f, off)) in enumerate(zip(segs, files)):
         q = json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0]; sw, sh = q["width"], q["height"]; heights.append(sh)
         if sh < 1080: raise SystemExit(f"{f.name} is {sw}x{sh}. This style needs a 1080p source or better (bestvideo[height>=1080]).")
@@ -132,7 +132,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     if song in (None, "off", "auto"): song = vibe_matcher.match(kind, p.get("vibe"), at_, total); song = song and str(ROOT / song)
     if not song: raise SystemExit("Not rendered: " + vibe_matcher.NO_SONG + ".")
     music = mixer.pick(at_, total, song); beat = music[1]; hits = mixer.hit_grid(*music, total + 1); near = float(hits[np.abs(hits - at_).argmin()]) - at_ if len(hits) else 0.0; music = (music[0], beat, music[2] + (near if abs(near) < .25 else 0))      # the hit of the song that is nearest to the punch lands on it
-    bed = mixer.song_layer(music, total, mixer.talking(words, len(sound)), (-27, -21), loop=loop); lift_ = -14 - mixer.lufs(sound); sound = sound * mixer.db(np.clip(lift_, -20, 16)); fx = mixer.effects([(at_, "riser_1s", -24), (at_, "sub_drop", -17)] * (punch is not None) + [(FLASH, "impact", -12)] * (ahead is not None), total)[:len(sound)]; sound = sound + mixer.sidechain(bed, sound, 3.0) + np.pad(fx, ((0, len(sound) - len(fx)), (0, 0))); track = Path(music[0]).resolve()
+    bed = mixer.song_layer(music, total, mixer.talking(words, len(sound)), (-27, -21), loop=loop); lift_ = -14 - mixer.lufs(sound); sound = sound * mixer.db(np.clip(lift_, -20, 16)); fx = mixer.effects([(at_, "riser_1s", -24), (at_, "sub_drop", -17)] * (punch is not None) + [(FLASH, "impact", -12)] * (ahead is not None) + signatures.cue(branding.channel_of(p), at_ if punch is not None else None, 4), total)[:len(sound)]; sound = sound + mixer.sidechain(bed, sound, 3.0) + np.pad(fx, ((0, len(sound) - len(fx)), (0, 0))); track = Path(music[0]).resolve()
     wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, *p.get("ends", (True, True)), loop=loop)
     n = len(chains); extra = []; more = []                              # pictures laid over everything: (file, overlay position)
     logo = sponsor.logo()
@@ -149,7 +149,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         if punch is not None and not s.get("ahead") and s["start"] <= punch < s["end"]: peak = before + punch - s["start"]
         before += s["end"] - s["start"]
     clip_title = p.get("title") or cover_maker.title("clip", " ".join(w["w"] for w in words), sum(map(ord, plan_name)))
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), **({"flash": FLASH, "cuts": [FLASH]} if ahead is not None else {}), "ui": [{"name": "header", "from": 0, "to": total, "box": box}], "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "preset": "wasted_meme", "music": track.relative_to(ROOT).as_posix() if track.is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title}), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), **({"flash": FLASH, "cuts": [FLASH]} if ahead is not None else {}), "ui": [{"name": "header", "from": 0, "to": total, "box": box}], "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "preset": "wasted_meme", "music": track.relative_to(ROOT).as_posix() if track.is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}), encoding="utf-8")
     if p.get("cover", True):                                              # the cover is the peak frame as it is: it already carries the caption
         cover = out.with_name(out.stem + "_cover.jpg"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, min(peak, total - .1)):.3f}", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(cover)], check=True); print(f"title: {clip_title}\ncover: {cover}")
     print(f"{total:.1f}s, caption {lines} lines on black, sound {loud:.1f} LUFS, {', '.join(log) or 'no sound effects'}, subtitles {'on' if ass else 'off'}\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
