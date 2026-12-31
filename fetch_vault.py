@@ -113,11 +113,25 @@ def drama(channel, n, p=None):
     for v in kdrama.found(cfg, channel):
         if made >= n: return
         if v["id"] in memory(name): continue
-        if tries >= most: return                                           # the next pillar gets its chance
+        if tries >= most: break                                            # the next pillar gets its chance, after a look into the shot library
         tries += 1; q, why = tried(lambda: kdrama.plan(f"https://www.youtube.com/watch?v={v['id']}", cfg, channel, world=world))
         if not q and for_good(why): remember(name, v["id"])
         if not q: print("  skipped: " + why, flush=True); continue
         remember(name, v["id"]); made += 1; yield q
+    while made < n:                                                        # YouTube gave nothing: an edit from single shots that wait in the vault
+        q, why, pack = kdrama.from_library(cfg, channel, world, memory(f"library_used_{channel}"))
+        if pack: remember(f"library_used_{channel}", pack)
+        if not q: print("  the shot library: " + why, flush=True)
+        if not pack: return
+        if q: made += 1; yield q
+
+def shelve(channel):
+    """The clean single shots of the packs and match clips this run downloaded go into the vault as well (tools/shot_slicer.py)."""
+    import kdrama, shot_slicer
+    while kdrama.FETCHED:
+        p = kdrama.FETCHED.pop(0); files = [f for f in p["files"] if Path(f).exists()]
+        try: files and shot_slicer.store(files, channel, p["vid"], p["title"], p["credit"], p["url"], p.get("kind", "kdrama"))
+        except (*SLOW, r2.R2Error) as x: print(f"  single shots: {type(x).__name__}", flush=True)
 
 def scene(channel, n, p):
     """Whole scenes of one pillar. Yields plan files."""
@@ -143,6 +157,15 @@ def aura(n, p=None):
         if not p: print("  skipped: " + why, flush=True); continue
         made += 1; yield p
 
+STREAMS = {}
+def good_stream(m):
+    """Why a stream is not sharp or popular enough (tools/quality_gate.py), or "". Asked once for each stream."""
+    import fastslice, quality_gate
+    if m["video"] not in STREAMS:
+        try: info = fastslice.info(m["url"]); STREAMS[m["video"]] = quality_gate.source(info) or quality_gate.proof(info)
+        except SLOW as x: return outcome.reason(x) or "YouTube did not describe it"
+    return STREAMS[m["video"]]
+
 def streamers(n):
     """The best single moments of the streamers' newest streams, chosen in the same way as in the tournament."""
     import auto_director as director, promo, slices, time, viral_radar as radar, vod_miner, youtube_scheduler as yts
@@ -154,6 +177,8 @@ def streamers(n):
         if made >= n: return
         vid = f"{m['video']}_{int(m['start'])}"
         if not online(): return
+        weak = good_stream(m)
+        if weak: print("  skipped: " + weak, flush=True); continue
         try: files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + 45)], vod_miner.yt); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
         except (*SLOW, director.Unresolved) as x: print(f"  skipped: {outcome.reason(x) or str(x)[:120]}", flush=True); continue
         if not r: print("  skipped: no complete story in this moment", flush=True); continue
@@ -211,7 +236,7 @@ def main():
     kept = short = 0
     for c in vault.CHANNELS:
         if a.only and c != f"channel_{a.only}": continue
-        have = len(r2.listing(f"raw/{c}/")); need = max(0, vault.keep(c) * max(1, min(7, a.days)) - have); print(f"{c}: {have} waiting, {need} needed", flush=True)
+        have = len(vault.waiting(c)); need = max(0, vault.keep(c) * max(1, min(7, a.days)) - have); print(f"{c}: {have} waiting, {need} needed", flush=True)
         if not a.yes: continue
         short += need
         if need: online()                                                  # the search itself needs it too
@@ -219,10 +244,15 @@ def main():
         for p in jobs(c, need) if need else ():
             try: kept += bool(send(p))
             except (*SLOW, r2.R2Error) as x: print(f"  could not be stored: {str(x)[:160]}", flush=True)
+        shelve(c)
         for f in set(parts.glob("*")) - had:                               # only what this run downloaded; the vault has its own copy
             try: f.unlink(missing_ok=True)
             except OSError: pass                                           # another program is using it: it stays
         if need and kept == before: print("  nothing good enough was found this time")
+    if a.yes:
+        import telethon_harvester
+        try: telethon_harvester.run()                                      # public Telegram channels with scene packs; does nothing without its three keys
+        except (*SLOW, r2.R2Error) as x: print(f"  telegram: {type(x).__name__}")
     if a.yes and not a.only and online():
         import landscape
         try: landscape.prepare()                                           # Saturday's widescreen edit, when none is waiting

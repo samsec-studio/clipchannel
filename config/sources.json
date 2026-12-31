@@ -1,316 +1,319 @@
 {
-  "use_chrome_cookies": false,
-  "duration_limits": {
-    "min_seconds": 8,
-    "max_seconds": 58
-  },
-  "trend_radar": {
-    "subreddits": [
-      "LivestreamFail",
-      "soccer",
-      "Unexpected"
-    ],
-    "min_upvotes": 500,
-    "within_minutes": 60,
-    "comments_per_minute": 3
-  },
-  "niches": {
-    "football": {
-      "tiktok_profiles": [
-        "overtime",
-        "433",
-        "espnfc",
-        "bleacherreport",
-        "houseofhighlights",
-        "championsleague",
-        "cristiano",
-        "fabrizioromano"
-      ],
-      "youtube_queries": [
-        "cristiano ronaldo funny moments #shorts",
-        "mbappe funny moments #shorts",
-        "lamine yamal moments #shorts",
-        "football aura moments #shorts"
-      ],
-      "only_with_words": "ronaldo|cristiano|mbapp|yamal|messi|neymar|vini|haaland|football|futbol|soccer|fifa|ucl|premier|laliga|champions|madrid|barca|barcelona|siu|goalkeeper|penalty|balon|world ?cup|sepak",
-      "never_with_words": "nfl|nba|wnba|wbb|quarterback|touchdown|super ?bowl|basketball|college football|cfb|nhl|mlb|gridiron",
-      "always_ok": [
-        "433",
-        "espnfc",
-        "championsleague",
-        "cristiano",
-        "fabrizioromano"
-      ]
-    },
-    "streamers": {
-      "tiktok_profiles": [
-        "ishowspeed",
-        "kaicenat",
-        "fivestarorder",
-        "jasontheween",
-        "stableronaldo",
-        "fanum",
-        "agent00",
-        "mrbeast",
-        "complex",
-        "rap"
-      ],
-      "youtube_queries": [
-        "ishowspeed funny moments #shorts",
-        "ishowspeed out of context #shorts",
-        "kai cenat funny moments #shorts",
-        "plaqueboymax funny moments #shorts",
-        "streamer rage funny clips #shorts"
-      ]
-    },
-    "wasted_meme": {
-      "tiktok_profiles": [],
-      "min_seconds": 8,
-      "max_seconds": 22,
-      "youtube_queries": [
-        "out of context clips #shorts",
-        "unexpected funny videos #shorts",
-        "funniest streamer fails #shorts",
-        "cartoon out of context #shorts"
-      ],
-      "min_views": 1000,
-      "subreddits": [
-        "LivestreamFail",
-        "AbruptChaos",
-        "ContagiousLaughter",
-        "InstantKarma"
-      ],
-      "min_score": 800
-    },
-    "couples_meme": {
-      "tiktok_profiles": [],
-      "min_seconds": 8,
-      "max_seconds": 22,
-      "min_views": 1000,
-      "youtube_queries": [
-        "couple memes #shorts",
-        "funny couple moments #shorts",
-        "relationship memes relatable #shorts"
-      ],
-      "subreddits": [
-        "MadeMeSmile",
-        "relationshipmemes",
-        "couplememes",
-        "wholesomememes"
-      ]
-    }
-  },
-  "original_streams": [
-    {
-      "name": "Speed",
-      "full_name": "IShowSpeed",
-      "channel": "https://www.youtube.com/@IShowSpeed/streams",
-      "words": "ishowspeed|#speed|\\bSpeed\\b",
-      "profiles": [
-        "ishowspeed"
-      ]
-    },
-    {
-      "name": "Kai Cenat",
-      "full_name": "Kai Cenat",
-      "channel": "https://www.youtube.com/@KaiCenatLive/streams",
-      "words": "kai ?cenat|#kai\\b",
-      "profiles": [
-        "kaicenat"
-      ]
-    },
-    {
-      "name": "CaseOh",
-      "full_name": "CaseOh",
-      "channel": "https://www.youtube.com/@CaseOh_/videos",
-      "words": "case ?oh",
-      "profiles": [
-        "caseoh_"
-      ]
-    },
-    {
-      "name": "Jynxzi",
-      "full_name": "Jynxzi",
-      "channel": "https://www.youtube.com/@Jynxzi/videos",
-      "words": "jynxzi",
-      "profiles": [
-        "jynxzi"
-      ]
-    },
-    {
-      "name": "Druski",
-      "full_name": "Druski",
-      "channel": "https://www.youtube.com/@druski/videos",
-      "words": "druski",
-      "profiles": [
-        "druski"
-      ]
-    },
-    {
-      "name": "Fanum",
-      "full_name": "Fanum",
-      "channel": "https://www.youtube.com/@FanumLive/streams",
-      "words": "\\b[Ff]anum\\b",
-      "profiles": [
-        "fanum"
-      ]
-    }
+ "use_chrome_cookies": false,
+ "duration_limits": {
+  "min_seconds": 8,
+  "max_seconds": 58
+ },
+ "trend_radar": {
+  "subreddits": [
+   "LivestreamFail",
+   "soccer",
+   "Unexpected"
   ],
-  "reddit_subreddits": [
+  "min_upvotes": 500,
+  "within_minutes": 60,
+  "comments_per_minute": 3
+ },
+ "niches": {
+  "football": {
+   "tiktok_profiles": [
+    "overtime",
+    "433",
+    "espnfc",
+    "bleacherreport",
+    "houseofhighlights",
+    "championsleague",
+    "cristiano",
+    "fabrizioromano"
+   ],
+   "youtube_queries": [
+    "cristiano ronaldo funny moments #shorts",
+    "mbappe funny moments #shorts",
+    "lamine yamal moments #shorts",
+    "football aura moments #shorts"
+   ],
+   "only_with_words": "ronaldo|cristiano|mbapp|yamal|messi|neymar|vini|haaland|football|futbol|soccer|fifa|ucl|premier|laliga|champions|madrid|barca|barcelona|siu|goalkeeper|penalty|balon|world ?cup|sepak",
+   "never_with_words": "nfl|nba|wnba|wbb|quarterback|touchdown|super ?bowl|basketball|college football|cfb|nhl|mlb|gridiron",
+   "always_ok": [
+    "433",
+    "espnfc",
+    "championsleague",
+    "cristiano",
+    "fabrizioromano"
+   ]
+  },
+  "streamers": {
+   "tiktok_profiles": [
+    "ishowspeed",
+    "kaicenat",
+    "fivestarorder",
+    "jasontheween",
+    "stableronaldo",
+    "fanum",
+    "agent00",
+    "mrbeast",
+    "complex",
+    "rap"
+   ],
+   "youtube_queries": [
+    "ishowspeed funny moments #shorts",
+    "ishowspeed out of context #shorts",
+    "kai cenat funny moments #shorts",
+    "plaqueboymax funny moments #shorts",
+    "streamer rage funny clips #shorts"
+   ]
+  },
+  "wasted_meme": {
+   "tiktok_profiles": [],
+   "min_seconds": 8,
+   "max_seconds": 22,
+   "youtube_queries": [
+    "out of context clips #shorts",
+    "unexpected funny videos #shorts",
+    "funniest streamer fails #shorts",
+    "cartoon out of context #shorts"
+   ],
+   "min_views": 1000,
+   "subreddits": [
     "LivestreamFail",
-    "Unexpected",
-    "ContagiousLaughter",
-    "WatchPeopleDieInside",
     "AbruptChaos",
-    "therewasanattempt",
-    "nextfuckinglevel"
+    "ContagiousLaughter",
+    "InstantKarma"
+   ],
+   "min_score": 1000
+  },
+  "couples_meme": {
+   "tiktok_profiles": [],
+   "min_seconds": 8,
+   "max_seconds": 22,
+   "min_views": 1000,
+   "youtube_queries": [
+    "couple memes #shorts",
+    "funny couple moments #shorts",
+    "relationship memes relatable #shorts"
+   ],
+   "subreddits": [
+    "MadeMeSmile",
+    "relationshipmemes",
+    "couplememes",
+    "wholesomememes"
+   ]
+  }
+ },
+ "original_streams": [
+  {
+   "name": "Speed",
+   "full_name": "IShowSpeed",
+   "channel": "https://www.youtube.com/@IShowSpeed/streams",
+   "words": "ishowspeed|#speed|\\bSpeed\\b",
+   "profiles": [
+    "ishowspeed"
+   ]
+  },
+  {
+   "name": "Kai Cenat",
+   "full_name": "Kai Cenat",
+   "channel": "https://www.youtube.com/@KaiCenatLive/streams",
+   "words": "kai ?cenat|#kai\\b",
+   "profiles": [
+    "kaicenat"
+   ]
+  },
+  {
+   "name": "CaseOh",
+   "full_name": "CaseOh",
+   "channel": "https://www.youtube.com/@CaseOh_/videos",
+   "words": "case ?oh",
+   "profiles": [
+    "caseoh_"
+   ]
+  },
+  {
+   "name": "Jynxzi",
+   "full_name": "Jynxzi",
+   "channel": "https://www.youtube.com/@Jynxzi/videos",
+   "words": "jynxzi",
+   "profiles": [
+    "jynxzi"
+   ]
+  },
+  {
+   "name": "Druski",
+   "full_name": "Druski",
+   "channel": "https://www.youtube.com/@druski/videos",
+   "words": "druski",
+   "profiles": [
+    "druski"
+   ]
+  },
+  {
+   "name": "Fanum",
+   "full_name": "Fanum",
+   "channel": "https://www.youtube.com/@FanumLive/streams",
+   "words": "\\b[Ff]anum\\b",
+   "profiles": [
+    "fanum"
+   ]
+  }
+ ],
+ "reddit_subreddits": [
+  "LivestreamFail",
+  "Unexpected",
+  "ContagiousLaughter",
+  "WatchPeopleDieInside",
+  "AbruptChaos",
+  "therewasanattempt",
+  "nextfuckinglevel"
+ ],
+ "reddit": {
+  "min_seconds": 6,
+  "max_seconds": 58,
+  "min_score": 1500,
+  "also_daily": [
+   "LivestreamFail"
+  ]
+ },
+ "action_movies": {
+  "_help": "Official scene uploads only. Videos with a logo burned into a corner are passed over, so Movieclips-style channels will mostly be skipped.",
+  "section_seconds": 38,
+  "queries": [
+   "john wick fight scene 4k",
+   "extraction fight scene 4k",
+   "the raid fight scene 4k",
+   "best action movie scene 4k",
+   "movieclips fight scene",
+   "boxoffice movie scenes action",
+   "flashback fm action scene"
   ],
-  "reddit": {
-    "min_seconds": 6,
-    "max_seconds": 58,
-    "min_score": 1500,
-    "also_daily": [
-      "LivestreamFail"
-    ]
+  "subreddits": [
+   "CineShots",
+   "MovieDetails"
+  ]
+ },
+ "football_aura": {
+  "_help": "Real match footage with commentary for Lumacue (the captions need spoken words). From a longer video only the most replayed stretch is taken. Clips with a score box or logo in a corner are passed over. Sent to Telegram only.",
+  "section_seconds": 70,
+  "seconds": [
+   14,
+   26
+  ],
+  "max_seconds": 900,
+  "queries": [
+   "cristiano ronaldo goal 4k 60fps free clip",
+   "cristiano ronaldo free kick 4k 60fps free clip",
+   "messi goal 4k 60fps free clip commentary",
+   "neymar goal 4k 60fps free clip commentary",
+   "mbappe goal 4k 60fps free clip commentary",
+   "lamine yamal goal 4k 60fps free clip commentary",
+   "ronaldinho goal 4k free clip commentary",
+   "zidane goal 4k 60fps free clip commentary",
+   "football skills 4k 60fps free clips commentary",
+   "best goals 4k free to use clips commentary",
+   "ronaldo legendary moments 4k commentary",
+   "messi legendary goals 4k commentary"
+  ],
+  "match": "ronaldo|messi|neymar|mbapp|yamal|ronaldinho|zidane|haaland|bellingham|vinicius|rooney|kaka",
+  "never": "\\bedit\\b|reaction|efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|training|podcast|audio|interview|arabic|spanish|transition"
+ },
+ "kdrama_velocity": {
+  "_help": "Scene packs and twixtor packs first (many clean scenes, no subtitles), then single scenes, official uploads last. Never full episodes. Only short sections are downloaded. A section with a mark in a corner or subtitles is skipped.",
+  "section_seconds": 30,
+  "max_minutes": 20,
+  "official_channels": {
+   "Netflix K-Content": "https://www.youtube.com/@NetflixKContent",
+   "tvN drama": "https://www.youtube.com/@tvNDRAMA_official",
+   "SBS Drama": "https://www.youtube.com/@SBSCatch"
   },
-  "action_movies": {
-    "_help": "Official scene uploads only. Videos with a logo burned into a corner are passed over, so Movieclips-style channels will mostly be skipped.",
-    "section_seconds": 38,
-    "queries": [
-      "john wick fight scene 4k",
-      "extraction fight scene 4k",
-      "the raid fight scene 4k",
-      "best action movie scene 4k",
-      "movieclips fight scene",
-      "boxoffice movie scenes action",
-      "flashback fm action scene"
+  "channels": {
+   "lumacue": {
+    "moods": [
+     "kdrama_velocity",
+     "phonk_hype",
+     "high_tension",
+     "emotional_slowed"
     ],
-    "subreddits": [
-      "CineShots",
-      "MovieDetails"
-    ]
-  },
-  "football_aura": {
-    "_help": "Real match footage with commentary for Lumacue (the captions need spoken words). From a longer video only the most replayed stretch is taken. Clips with a score box or logo in a corner are passed over. Sent to Telegram only.",
-    "section_seconds": 70,
-    "seconds": [14, 26],
-    "max_seconds": 900,
-    "queries": [
-      "cristiano ronaldo goal 4k 60fps free clip",
-      "cristiano ronaldo free kick 4k 60fps free clip",
-      "messi goal 4k 60fps free clip commentary",
-      "neymar goal 4k 60fps free clip commentary",
-      "mbappe goal 4k 60fps free clip commentary",
-      "lamine yamal goal 4k 60fps free clip commentary",
-      "ronaldinho goal 4k free clip commentary",
-      "zidane goal 4k 60fps free clip commentary",
-      "football skills 4k 60fps free clips commentary",
-      "best goals 4k free to use clips commentary",
-      "ronaldo legendary moments 4k commentary",
-      "messi legendary goals 4k commentary"
+    "titles": [
+     "THE GOAT:",
+     "NO MERCY:",
+     "DEFINE REVENGE:"
     ],
-    "match": "ronaldo|messi|neymar|mbapp|yamal|ronaldinho|zidane|haaland|bellingham|vinicius|rooney|kaka",
-    "never": "\\bedit\\b|reaction|efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|training|podcast|audio|interview|arabic|spanish|transition"
-  },
-  "kdrama_velocity": {
-    "_help": "Scene packs and twixtor packs first (many clean scenes, no subtitles), then single scenes, official uploads last. Never full episodes. Only short sections are downloaded. A section with a mark in a corner or subtitles is skipped.",
-    "section_seconds": 30,
-    "max_minutes": 20,
-    "official_channels": {
-      "Netflix K-Content": "https://www.youtube.com/@NetflixKContent",
-      "tvN drama": "https://www.youtube.com/@tvNDRAMA_official",
-      "SBS Drama": "https://www.youtube.com/@SBSCatch"
-    },
-    "channels": {
-      "lumacue": {
-        "moods": [
-          "kdrama_velocity",
-          "phonk_hype",
-          "high_tension",
-          "emotional_slowed"
-        ],
-        "titles": [
-          "THE GOAT:",
-          "NO MERCY:",
-          "DEFINE REVENGE:"
-        ],
-        "queries": [
-          "vincenzo badass scene twixtor 4k",
-          "vincenzo cassano scene pack 4k",
-          "weak hero class twixtor 4k scenepack",
-          "weak hero class fight scene 4k",
-          "bloodhounds scenepack 4k",
-          "the glory moon dong eun scene pack 4k",
-          "my name yoon ji woo scenepack 4k",
-          "song joong ki badass scene pack 4k",
-          "park ji hoon weak hero scene pack 4k",
-          "a shop for killers scene pack 4k"
-        ],
-        "shows": [
-          "weak hero",
-          "vincenzo",
-          "bloodhounds"
-        ],
-        "match": [
-          "weak hero",
-          "vincenzo",
-          "the glory",
-          "bloodhounds",
-          "revenge",
-          "suho",
-          "su-ho",
-          "sieun",
-          "si-eun",
-          "song joong",
-          "my name",
-          "shop for killers"
-        ]
-      },
-      "nearr": {
-        "moods": [
-          "couples_meme",
-          "kdrama_velocity",
-          "emotional_slowed",
-          "high_tension"
-        ],
-        "titles": [
-          "SHE KNEW:",
-          "THE ONE:",
-          "DEFINE LOVE:"
-        ],
-        "queries": [
-          "queen of tears scene pack 4k",
-          "queen of tears emotional scene 4k",
-          "lovely runner rain scene twixtor",
-          "lovely runner sun jae im sol scene pack 4k",
-          "kim ji won queen of tears twixtor 4k",
-          "its okay to not be okay scene pack 4k",
-          "strong woman do bong soon scene pack 4k"
-        ],
-        "shows": [
-          "queen of tears",
-          "strong woman do bong soon"
-        ],
-        "match": [
-          "queen of tears",
-          "okay to not be okay",
-          "moon young",
-          "moon-young",
-          "strong woman",
-          "do bong soon",
-          "bong-soon",
-          "lovely runner",
-          "sun jae",
-          "sunjae",
-          "hae-in",
-          "hae in"
-        ]
-      }
-    }
-  },
+    "queries": [
+     "vincenzo badass scene twixtor 4k",
+     "vincenzo cassano scene pack 4k",
+     "weak hero class twixtor 4k scenepack",
+     "weak hero class fight scene 4k",
+     "bloodhounds scenepack 4k",
+     "the glory moon dong eun scene pack 4k",
+     "my name yoon ji woo scenepack 4k",
+     "song joong ki badass scene pack 4k",
+     "park ji hoon weak hero scene pack 4k",
+     "a shop for killers scene pack 4k"
+    ],
+    "shows": [
+     "weak hero",
+     "vincenzo",
+     "bloodhounds"
+    ],
+    "match": [
+     "weak hero",
+     "vincenzo",
+     "the glory",
+     "bloodhounds",
+     "revenge",
+     "suho",
+     "su-ho",
+     "sieun",
+     "si-eun",
+     "song joong",
+     "my name",
+     "shop for killers"
+    ]
+   },
+   "nearr": {
+    "moods": [
+     "couples_meme",
+     "kdrama_velocity",
+     "emotional_slowed",
+     "high_tension"
+    ],
+    "titles": [
+     "SHE KNEW:",
+     "THE ONE:",
+     "DEFINE LOVE:"
+    ],
+    "queries": [
+     "queen of tears scene pack 4k",
+     "queen of tears emotional scene 4k",
+     "lovely runner rain scene twixtor",
+     "lovely runner sun jae im sol scene pack 4k",
+     "kim ji won queen of tears twixtor 4k",
+     "its okay to not be okay scene pack 4k",
+     "strong woman do bong soon scene pack 4k"
+    ],
+    "shows": [
+     "queen of tears",
+     "strong woman do bong soon"
+    ],
+    "match": [
+     "queen of tears",
+     "okay to not be okay",
+     "moon young",
+     "moon-young",
+     "strong woman",
+     "do bong soon",
+     "bong-soon",
+     "lovely runner",
+     "sun jae",
+     "sunjae",
+     "hae-in",
+     "hae in"
+    ]
+   }
+  }
+ },
  "cinema_landscape_90": {
-  "_help": "The weekly widescreen edit for Lumacue (tools/landscape.py): full 16:9 pictures from three worlds, turned 90 degrees. sources: how many videos of each world. A film wider than 2.05:1 is passed over, because it could only fill the screen cropped; so the cinema list names IMAX and open matte scenes. Never a streamer's or creator's clip.",
-  "sources": 3,
+  "_help": "The weekly widescreen edit for Lumacue (tools/landscape.py): ONE subject a week, never a mix (user, 2026-12-31). subjects take turns in this order. match: every title must name the subject; never: titles that name rivals or are no real footage; look: how the vision model recognises the subject (clothes, number, hair, drawing style). sources: how many videos of the subject. The whole picture is shown: a film wider than 16:9 keeps its black bars. Never a streamer's or creator's clip.",
+  "sources": 6,
   "never_channels": [
    "movieclips",
    "binge society",
@@ -340,48 +343,131 @@
    "formula 1",
    "espn"
   ],
-  "worlds": {
-   "anime": {
-    "prefer": "4k|twixtor|scenery",
-    "never": "manga|\\bai\\b|\\bamv\\b|subtit",
+  "subjects": [
+   {
+    "name": "Lionel Messi",
+    "look": "the footballer with number 10 (30 in Paris), short brown hair and in most years a reddish beard, in the blue and dark red stripes of Barcelona, the sky blue and white stripes of Argentina, the dark blue of Paris or the pink of Miami",
+    "tags": "#messi #leomessi #football",
+    "prefer": "free clip|clips? for edit|scene ?pack|cinematic|4k",
+    "never": "efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|podcast|reaction|\\bai\\b|\\bvs\\.?\\b|top \\d+|ronaldo|neymar|mbapp|yamal|haaland",
+    "match": "messi",
     "queries": [
-     "solo leveling twixtor 4k",
-     "gojo vs sukuna twixtor 4k",
-     "demon slayer twixtor 4k scenery",
-     "your name anime scenery 4k",
-     "attack on titan twixtor 4k",
-     "suzume scenery 4k"
-    ],
-    "match": "solo leveling|gojo|sukuna|jujutsu|demon slayer|kimetsu|your name|kimi no na wa|suzume|attack on titan|makoto shinkai|weathering"
-   },
-   "cinema": {
-    "prefer": "imax|open matte|4k",
-    "never": "\\bgame\\b|\\bai\\b",
-    "queries": [
-     "interstellar imax scene 4k",
-     "dune imax scene 4k",
-     "dune part two imax sandworm scene 4k",
-     "the dark knight imax scene 4k",
-     "blade runner 2049 open matte 4k",
-     "oppenheimer imax scene 4k",
-     "top gun maverick imax scene 4k",
-     "avatar way of water scene 4k"
-    ],
-    "match": "interstellar|\\bdune\\b|dark knight|blade runner|oppenheimer|top gun|avatar|tenet|inception"
-   },
-   "football": {
-    "prefer": "free clip|cinematic|4k",
-    "never": "efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|podcast|reaction",
-    "queries": [
-     "football cinematic 4k free clips no watermark",
-     "ronaldo 4k free clips no watermark",
      "messi 4k free clips no watermark",
+     "messi clips for edits 4k",
+     "messi scene pack 4k",
+     "messi free clips cinematic 4k",
+     "messi celebration 4k clips for edit",
+     "messi skills 4k free clips"
+    ]
+   },
+   {
+    "name": "Sung Jinwoo",
+    "look": "Sung Jinwoo of the anime Solo Leveling: a slim man with black hair and glowing blue or purple eyes, in a dark coat or dark clothes, with his black and purple shadow soldiers",
+    "tags": "#sololeveling #sungjinwoo #anime",
+    "prefer": "twixtor|scene ?pack|4k",
+    "never": "manga|\\bai\\b|\\bamv\\b|subtit|gameplay|arise|reaction",
+    "match": "solo leveling|jin-?woo",
+    "queries": [
+     "sung jinwoo twixtor 4k",
+     "solo leveling twixtor clips 4k",
+     "solo leveling season 2 twixtor 4k",
+     "sung jinwoo scene pack 4k",
+     "solo leveling jinwoo clips for edits 4k"
+    ]
+   },
+   {
+    "name": "Lamine Yamal",
+    "look": "the young footballer with short curly dark hair, sometimes dyed blond at the top, and braces, number 19, 27 or 10 in the blue and dark red stripes of Barcelona or the red of Spain",
+    "tags": "#lamineyamal #yamal #football",
+    "prefer": "free clip|clips? for edit|scene ?pack|cinematic|4k",
+    "never": "efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|podcast|reaction|\\bai\\b|\\bvs\\.?\\b|top \\d+|ronaldo|messi|neymar|mbapp|haaland",
+    "match": "yamal",
+    "queries": [
+     "yamal 4k free clips no watermark",
+     "yamal clips for edits 4k",
+     "yamal scene pack 4k",
+     "yamal free clips cinematic 4k",
+     "yamal celebration 4k clips for edit",
+     "yamal skills 4k free clips"
+    ]
+   },
+   {
+    "name": "John Wick",
+    "look": "John Wick of the films: a man with long dark hair to the chin and a short beard, in a black suit",
+    "tags": "#johnwick #cinema",
+    "prefer": "scene ?pack|4k",
+    "never": "\\bgame|fortnite|\\bai\\b|trailer|reaction|ballerina|recap",
+    "match": "john wick",
+    "queries": [
+     "john wick scene pack 4k",
+     "john wick clips for edits 4k",
+     "john wick 4 scene 4k",
+     "john wick chapter 4 arc de triomphe scene 4k",
+     "john wick red circle club scene 4k",
+     "john wick chapter 3 fight scene 4k"
+    ]
+   },
+   {
+    "name": "Cristiano Ronaldo",
+    "look": "the tall footballer with number 7 and short dark hair, in the white of Real Madrid, the red of Manchester United or Portugal, the black and white stripes of Juventus or the yellow of Al Nassr",
+    "tags": "#ronaldo #cr7 #football",
+    "prefer": "free clip|clips? for edit|scene ?pack|cinematic|4k",
+    "never": "efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|podcast|reaction|\\bai\\b|\\bvs\\.?\\b|top \\d+|messi|neymar|mbapp|yamal|haaland|nazario|r9",
+    "match": "ronaldo",
+    "queries": [
+     "ronaldo 4k free clips no watermark",
+     "ronaldo clips for edits 4k",
+     "ronaldo scene pack 4k",
+     "ronaldo free clips cinematic 4k",
+     "ronaldo celebration 4k clips for edit",
+     "ronaldo skills 4k free clips"
+    ]
+   },
+   {
+    "name": "Satoru Gojo",
+    "look": "Satoru Gojo of the anime Jujutsu Kaisen: a tall man with white hair, a black blindfold, dark glasses or bright blue eyes, in a dark uniform",
+    "tags": "#gojo #jujutsukaisen #anime",
+    "prefer": "twixtor|scene ?pack|4k",
+    "never": "manga|\\bai\\b|\\bamv\\b|subtit|gameplay|arise|reaction",
+    "match": "gojo",
+    "queries": [
+     "gojo twixtor 4k",
+     "gojo satoru scene pack 4k",
+     "gojo clips for edits 4k",
+     "gojo twixtor season 2 4k"
+    ]
+   },
+   {
+    "name": "Batman",
+    "look": "Batman of the live-action films: a man in the black armoured suit with cowl and cape, or on his black motorbike or in his black car",
+    "tags": "#batman #thedarkknight #cinema",
+    "prefer": "scene ?pack|imax|4k",
+    "never": "\\bgame|arkham|lego|animated|\\bai\\b|trailer|reaction|comic",
+    "match": "batman|dark knight",
+    "queries": [
+     "batman scene pack 4k",
+     "the dark knight imax batman scene 4k",
+     "the batman 2022 scene pack 4k",
+     "batman clips for edits 4k",
+     "dark knight rises batman scene 4k"
+    ]
+   },
+   {
+    "name": "Neymar",
+    "look": "the slim footballer with number 10 or 11 and changing dark or dyed blond hair, in the dark blue of Paris, the blue and dark red of Barcelona or the yellow of Brazil",
+    "tags": "#neymar #neymarjr #football",
+    "prefer": "free clip|clips? for edit|scene ?pack|cinematic|4k",
+    "never": "efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|podcast|reaction|\\bai\\b|\\bvs\\.?\\b|top \\d+|ronaldo|messi|mbapp|yamal|haaland",
+    "match": "neymar",
+    "queries": [
      "neymar 4k free clips no watermark",
-     "mbappe 4k free clips no watermark",
-     "champions league night cinematic 4k"
-    ],
-    "match": "football|ronaldo|messi|neymar|mbapp|champions league|yamal|haaland|bellingham|vinicius"
+     "neymar clips for edits 4k",
+     "neymar scene pack 4k",
+     "neymar free clips cinematic 4k",
+     "neymar celebration 4k clips for edit",
+     "neymar skills 4k free clips"
+    ]
    }
-  }
+  ]
  }
 }

@@ -37,6 +37,25 @@ def lip_gap(f, b):
     if not q.face_landmarks: return None
     p = q.face_landmarks[0]; d = lambda i, j: np.hypot(p[i].x - p[j].x, p[i].y - p[j].y); return float(d(13, 14) / max(1e-6, d(10, 152)))
 
+def steady(gaps, fps=8, least=1.3):
+    """[(first, last + 1)] of the stretches in which a mouth keeps its shape (shut, or a little open while listening). gaps: lip_gap of every picture, None without a face."""
+    out = []; i = 0
+    while i < len(gaps):
+        if gaps[i] is None: i += 1; continue
+        j = i + 1; lo = hi = gaps[i]
+        while j < len(gaps) and gaps[j] is not None and abs(gaps[j] - gaps[j - 1]) <= .014 and max(hi, gaps[j]) - min(lo, gaps[j]) <= .03: lo, hi = min(lo, gaps[j]), max(hi, gaps[j]); j += 1
+        if (j - i) / fps >= least: out.append((i, j)); i = j
+        else: i += 1
+    return out
+
+def silent(src, a, b, fps=8):
+    """[(from, to)] in seconds: the parts of a shot in which the largest face is seen and does not speak. A still picture cannot tell that, the lips over time can."""
+    import kdrama
+    sw, sh, _ = kdrama.probe(str(src)); h = int(960 * sh / sw / 2) * 2; det = kdrama.finder(960, h, 1); gaps = []
+    for f in kdrama.decode(kdrama.proxy(src), a, b - a, fps, 960, h):
+        _, B = det.detect(f); gaps.append(lip_gap(f, max(B, key=lambda q: q[3])) if B is not None and len(B) else None)
+    return [(round(a + i / fps, 2), round(a + (j - 1) / fps, 2)) for i, j in steady(gaps, fps)]
+
 def sideways(det, small):
     """Faces lying on their side (someone on the floor): look again with the picture turned. Boxes come back in the upright picture."""
     H_, W_ = small.shape[:2]; out = []; det.setInputSize((H_, W_))

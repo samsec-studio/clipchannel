@@ -206,14 +206,17 @@ def heard_right(W, title):
 
 def aura_plan(url, cfg):
     """Downloads one window and writes the plan: 14 to 26 s, where the vision model sees the moment start and end. Returns (plan file, None) or (None, why it was passed over)."""
-    import kdrama, scenes, visual_director
+    import kdrama, quality_gate, scenes, visual_director
     code, out, err = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=120)
     if code: return None, outcome.reason(err) or "YouTube did not describe it"
     info = json.loads(out); dur = float(info.get("duration") or 0); title = info.get("title") or ""; vid = info["id"]; section = float(cfg["section_seconds"])
-    if (info.get("height") or 0) < 1080 or (info.get("width") or 0) < (info.get("height") or 0): return None, "no wide 1080p version"
+    if (info.get("width") or 0) < (info.get("height") or 0): return None, "no wide 1080p version"
+    weak = quality_gate.source(info) or quality_gate.proof(info)            # before a single byte of footage (user, 2026-12-31)
+    if weak: return None, weak
     f, off = slices.fetch(url, *((0.0, dur) if dur <= section else (a := hot_window(info.get("heatmap"), dur, section), min(dur, a + section))), vod_miner.yt)
     marked = hud.logo(f)
     if marked: f.unlink(missing_ok=True); return None, marked + " (a mark is never cropped away)"
+    kdrama.FETCHED.append({"files": [str(f)], "vid": vid, "title": title, "credit": info.get("uploader") or "", "url": url, "kind": "sport"})
     g = crop_bars(f); L = visual_director.length(g)
     subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(g), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
     W = [w for q in json.loads((ROOT / f"work/{g.stem}.json").read_text(encoding="utf-8"))["segments"] for w in q["words"]]; W = [{**w, "e": min(w["e"], w["s"] + .9)} for w in W]      # a shout is often timed far too long
@@ -396,6 +399,18 @@ def whole(parts, W, lo, hi, cap):
         elif not out or p[1] > out[-1][1] + .05: out.append([max(p[0], out[-1][1]) if out else p[0], *p[1:]])
     return out if story_gate.length(parts) < story_gate.length(out) <= cap and not blocked(text([w for w in W if any(p[0] <= w["s"] < p[1] for p in out)])) else parts
 
+def direct(parts, W, f, off, lo, cap, title="", channel=None):
+    """The story architect on one moment of a stream (user, 2026-12-31): the vision model must find a hook, a build-up and a payoff in it, and says where the clip opens and where it stops. One filmed moment keeps its own order of events; what is dull before the hook or after the peak goes, on sentence edges.
+    Returns (parts, score, None) or (None, 0, why it was passed over). Without a vision model the parts stay as they are (such a clip never gets past notify.cleared anyway)."""
+    import visual_director
+    if not visual_director.ready(): return parts, None, None
+    a, b = parts[0][0], parts[-1][1]; v = visual_director.judge(f, text([w for w in W if a <= w["s"] < b]), "stream", start=a - off, end=b - off, title=title, span=(min(lo, b - a), min(cap, b - a)), channel=channel)
+    if not v: return None, 0, "no vision model answered, so nobody could check the story"
+    if not v["passed"]: return None, 0, visual_director.verdict(v)
+    U = story_gate.units([w for w in W if a - .05 <= w["s"] < b]); climax = v["climax_sec"] + off; first = [u["s"] - story_gate.PRE for u in U if u["first"] and a < u["s"] - story_gate.PRE <= min(v["setup_start"] + off + .3, climax - 4)]; last = [u["e"] + .2 for u in U if max(v["end_sec"] + off, climax + 1.5) <= u["e"] + .2 < b]
+    x, y = round(max(first, default=a), 2), round(min(last, default=b), 2); new = [[max(q[0], x), min(q[1], y), *q[2:]] for q in parts if q[1] > x + .3 and q[0] < y - .3]
+    return (new if new and story_gate.length(new) >= min(lo, story_gate.length(parts)) else parts), v["score"], None
+
 def shape(scores, lengths, f=None):
     """("single" | "top", how many): one moment that clearly beats the rest goes alone; else the biggest ranking (5, 4, 3) that fits the compilation length."""
     f = f or forms(); hi = f["compilation"][1]
@@ -413,20 +428,25 @@ def plan(ms, files, niche, out, cta=None, want=5):
         s = story(f, off, ws)
         if s: S.append((s["score"] + .3 * m["score"], s, m, str(f), off, [{**w, "s": w["s"] + off, "e": w["e"] + off} for w in W if not re.fullmatch(r"\W*", w["w"])]))
     if not S: return None
-    S.sort(key=lambda q: -q[0]); F = forms(); kind, n = ("single", 1) if want == 1 else shape([q[0] for q in S], [story_gate.length(q[1]["parts"]) for q in S], F); n = min(n, want, len(S))
+    S.sort(key=lambda q: -q[0]); S = [q for q in S if q[2].get("who") == S[0][2].get("who")]; F = forms();      # one creator in a video, never a mix (user, 2026-12-31)
+    kind, n = ("single", 1) if want == 1 else shape([q[0] for q in S], [story_gate.length(q[1]["parts"]) for q in S], F); n = min(n, want, len(S))
     lo, hi = F["single"] if kind == "single" else F["compilation"]; page = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")).get("page") or None
-    top = []
+    top = []; why = "it stops before the outcome"
     for q in S:
         if len(top) == n: break
         _, s, m, f, off, W = q; end = off + story_gate.words_end(f); parts = widen(s["parts"], W, off, end, (lo + 1) / n, hi / n); full = whole(parts, W, off, end, STORY) if kind == "single" else parts; parts = resolve(full, W, end, max(hi / n + 14, min(STORY, story_gate.length(full) + 14)) if kind == "single" else hi / n + 14, 3.5 if kind == "single" else 2.0)
-        if parts: top.append((s, m, f, off, parts))
-        else: print("  passed over: it stops before the outcome")
-    if not top: raise Unresolved("it stops before the outcome")
+        if not parts: why = "it stops before the outcome"; print("  passed over: " + why); continue
+        parts, seen, no = direct(parts, W, f, off, lo if kind == "single" else 5.0, STORY, m.get("stream", ""), branding.channel_of({"niche": niche}))
+        if no: why = no; print("  passed over: " + (no if not os.environ.get("GITHUB_ACTIONS") else "no hook, build-up and payoff")); continue
+        if any(q[0] <= s["climax"] < q[1] for q in parts): top.append((s, m, f, off, parts, seen))
+        else: why = "its peak fell out of the cut"; print("  passed over: " + why)
+    if not top: raise Unresolved(why)
+    if all(t[5] is not None for t in top): top.sort(key=lambda t: -t[5])   # a ranking rises to its strongest moment, as the vision model sees it
     if kind != "single" and len(top) < 3: kind, top = "single", top[:1]
     n = len(top)
     total = sum(story_gate.length(t[4]) for t in top); used = [t[1] for t in top]; print(f"  form: {'single clip' if kind == 'single' else f'top {n}'}, {total:.1f}s (wanted {lo}-{hi}s)")
     if kind == "single":
-        s, m, f, off, parts = top[0]; c = s["climax"]; seg = []
+        s, m, f, off, parts, _ = top[0]; c = s["climax"]; seg = []
         for i, q in enumerate(parts):
             g = {"source": f, "offset": off, "source_url": m["url"], "start": q[0], "end": q[1], "hype_words": s["hype_words"], "tension": .7}
             if len(q) > 2: g["speed_ramp"] = [{"start": q[0], "end": q[1], "speed": q[2]}]
@@ -437,7 +457,7 @@ def plan(ms, files, niche, out, cta=None, want=5):
         if doom: seg[-1]["linger"] = 3.5                                   # 3.5 s past the punchline's pause, so the talk finishes (user, 2026-12-30)
         return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": not doom, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c}, used, info
     seg, labels = [], []
-    for k, (s, m, f, off, parts) in enumerate(reversed(top)):                # the best one last, as #1
+    for k, (s, m, f, off, parts, _) in enumerate(reversed(top)):                # the best one last, as #1
         r = n - k; l = label(s["words"], s["climax"] - off, labels); labels.append(l); c = s["climax"]
         seg.append({"rank": r, "rank_label": l, "source": f, "offset": off, "source_url": m["url"], "parts": parts, "climax_time": c if r == 1 else None, "hype_words": s["hype_words"], "punch": [c], "shake": [c], "tension": round(.4 + .6 * k / max(1, n - 1), 2)})
     info = meta(used, niche, labels); doom = branding.channel_of({"niche": niche}) == "channel_doomroast"
@@ -460,7 +480,7 @@ if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True); ap = argparse.ArgumentParser(); ap.add_argument("url", nargs="?"); ap.add_argument("--niche", default="streamers"); ap.add_argument("--style", choices=["action_cinema", "football_aura", "kdrama_velocity", "cinema_landscape_90"]); ap.add_argument("--channel", default="both", choices=["both", "lumacue", "nearr"]); ap.add_argument("--title", help="kdrama_velocity: the big line, e.g. 'DEFINE REVENGE:'")
     ap.add_argument("--yes", action="store_true"); ap.add_argument("--send", action="store_true", help="send the preview to Telegram"); ap.add_argument("--seconds", type=float, help="action_cinema: the longest the clip may be"); a = ap.parse_args()
     if a.style == "kdrama_velocity": import kdrama; sys.exit(kdrama.run(a.url, a.channel, a.title, a.yes, a.send))
-    if a.style == "cinema_landscape_90": import landscape; sys.exit(landscape.run(a.yes, a.send))
+    if a.style == "cinema_landscape_90": import landscape; sys.exit(landscape.run(a.yes, a.send, a.title))
     if a.style == "football_aura": sys.exit(aura(a.url, a.yes, a.send))
     if a.style: sys.exit(action(a.url, a.yes, a.send, a.seconds))
     if not a.url: ap.error("give a stream address, or --style action_cinema")

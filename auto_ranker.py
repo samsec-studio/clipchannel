@@ -46,7 +46,7 @@ def make(a):
     else: S = [s for s in S if s["posted"] > time.time() - cfg["newest_days"] * 86400]
     if not S: raise RuntimeError("No streams could be read. YouTube may be blocking this machine: refresh the YT_COOKIES_TXT secret.")
     want = 5; step = cfg["streams_to_check"]; ms = []
-    who = list(dict.fromkeys(s["who"] for s in S)); groups = [[s for s in S if s["who"] == w] for w in who] if niche != "mixed" else [S]            # one streamer per Top 5 keeps a clear theme; mixed may combine them
+    who = list(dict.fromkeys(s["who"] for s in S)); groups = [[s for s in S if s["who"] == w] for w in who]            # one streamer in a Top 5, always (user, 2026-12-31)
     for g in groups[len(used) % len(groups):] + groups[:len(used) % len(groups)]:
         for i in range(0, min(len(g), step * 2), step):
             ms = director.moments(g[i:i + step], niche, used, words, want + 2)

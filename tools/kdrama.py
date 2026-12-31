@@ -17,13 +17,13 @@ from pathlib import Path
 import numpy as np
 import cv2
 import beat_map, branding, characters, look, mixer, outcome, speech
-from common import CAS, FONTS, FONT, ROOT, SWS, master, ytdlp
+from common import CAS, FONTS, FONT, POP, ROOT, SWS, master, ytdlp
 from look import U, W, H
 
 FPS, FOOT = 60, 30                                    # the finished video; different pictures a second of the footage itself. Zooms, shakes and fades move at the first
 CI = bool(os.environ.get("GITHUB_ACTIONS"))                    # the logs of a public repository are public: no titles or links there
-GRADE = "eq=contrast=1.14:saturation=1.04:gamma={gamma:.2f},curves=all='0/0 0.08/0.05 0.5/0.52 0.9/0.94 1/1',colorbalance=rs=-0.02:gs=-0.02:bs=0.03:rm=0.03:gm=-0.03:bm=0.01:rh=0.05:gh=-0.03:bh=0"      # deep blacks, cool shadows, warm skin
-FILM = f"{CAS},vignette=PI/7,noise=alls=2:allf=t+u"  # contrast adaptive sharpening of the finished picture, a soft vignette, very fine grain (user, 2026-12-30)
+GRADE = "eq=gamma={gamma:.2f}"                         # each shot: only its brightness is evened out
+FILM = f"{POP},{CAS},vignette=PI/7"                    # the finished picture: the look of every preset, sharpened, a soft vignette
 MOST_HEIGHT = 2160                                     # 4K where there is one: a 9:16 crop of it is still more than 1080x1920
 TITLE_Y, MARK_Y = .64, .84
 MOST_ZOOM, PUSH = 1.03, .02                            # the picture fills the height at 1.00x: 1.03 only on the drop's three frames, a push of at most 1.02 in Act 1 (user, 2026-12-30)
@@ -217,7 +217,7 @@ def real_fps(src, start, dur):
 def lift(src, t):
     """Gamma for this shot: a dark scene is opened up a little before the contrast goes on."""
     f = next(iter(decode(proxy(src), t, .2, 10, 160, 90)), None); m = 90 if f is None else float(f.mean())
-    return float(np.clip(1.0 + (70 - m) / 95, .96, 1.5))
+    return float(np.clip(1.0 + (70 - m) / 140, .97, 1.3))
 
 def bars(src, start, dur):
     """(top, bottom) black bars of this one shot as shares of the picture: every shot of a scene pack can have its own, and the picture may drift, so the biggest one counts. A dark scene has no hard edge and is left alone."""
@@ -254,7 +254,7 @@ def shot_frame(fr, cx, top, zoom, dx=0, dy=0):
     """The finished 9:16 picture of one frame: zoomed around the face without ever cutting the hair, then sharpened."""
     zoom = min(MOST_ZOOM, zoom); keep = 0.0
     if top is not None: keep = float(np.clip((.03 - (.42 + (top - .42) * zoom)) * H, 0, .42 * (zoom - 1) * H))
-    img = look.reframe(fr, cx, zoom, dx=dx, dy=dy + keep); img = cv2.addWeighted(img, 1.3, cv2.GaussianBlur(img, (0, 0), 1.8 * U), -.3, 0)      # the finished picture is sharpened once more (FILM)
+    img = look.reframe(fr, cx, zoom, dx=dx, dy=dy + keep)      # colour and sharpness come at the end, on the finished picture (FILM)
     return halation(img)
 
 def bloom(img, k):
@@ -377,7 +377,7 @@ def render(p, plan_name, t0=None, preview=False):
     silent.unlink(); wav.unlink()
     if peak is not None: cv2.imwrite(str(out.with_name(out.stem + "_cover.jpg")), peak, [cv2.IMWRITE_JPEG_QUALITY, 92])
     pic, x, y = title; sizes = [probe(path(q["source"])) for q in [*setup, *shots]]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": act1, "box": [x / W, y / H, (x + pic.shape[1]) / W, (y + pic.shape[0]) / H]}], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", "film": True, "music": key, "off_beat": round(late, 3), "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": act1, "box": [x / W, y / H, (x + pic.shape[1]) / W, (y + pic.shape[0]) / H]}], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", **({"lead": p["lead"]} if p.get("lead") else {}), "film": True, "music": key, "off_beat": round(late, 3), "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
     print(f"{total:.1f}s, drop at {act1:.2f}s, {len(setup)} + {len(shots)} shots, none before the drop over {longest:.2f}s, cuts every {min(lengths[:-1]):.2f}-{max(lengths[:-1]):.2f}s, each within {late:.3f}s of a kick or snare, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
     return out
 
@@ -395,7 +395,11 @@ def windows(info, length, most=2):
     return got or [round(max(0.0, dur * q - length / 2), 1) for q in (.4, .65)][:most]
 
 def camera_shots(src):
-    """[(start, end)] of every camera shot, a touch inside the cuts."""
+    """[(start, end)] of every camera shot, a touch inside the cuts: PySceneDetect, or our own detector where that is not installed."""
+    import shot_slicer
+    L = shot_slicer.cuts(src); return [(a + .1, b - .1) for a, b in L if b - a >= .85] if L else own_cuts(src)
+
+def own_cuts(src):
     src = proxy(src); fps = 12; prev = None; cuts = [0]; n = 0
     for i, f in enumerate(decode(src, 0, 600, fps, 160, 90)):
         g = cv2.cvtColor(f, cv2.COLOR_BGR2GRAY); n = i + 1
@@ -458,15 +462,28 @@ def sheet(pool, out):
         img = np.zeros((168, 300, 3), np.uint8) if img is None else cv2.resize(img, (300, 168)); cv2.rectangle(img, (0, 0), (44, 32), (0, 0, 0), -1); cv2.putText(img, str(i), (5, 25), cv2.FONT_HERSHEY_SIMPLEX, .8, (0, 255, 255), 2, cv2.LINE_AA); tiles.append(img)
     tiles += [np.zeros_like(tiles[0])] * (-len(tiles) % 6); cv2.imwrite(str(out), np.vstack([np.hstack(tiles[i:i + 6]) for i in range(0, len(tiles), 6)]), [cv2.IMWRITE_JPEG_QUALITY, 88]); return out
 
+def tiles(pool):
+    """One wide picture of each shot for the character gate, the whole frame with its bars."""
+    out = []
+    for q in pool:
+        sw, sh, _ = probe(q["source"]); img = next(iter(decode(proxy(q["source"]), q["t"], .3, 8, 640, int(640 * sh / sw / 2) * 2)), None); T = np.zeros((360, 640, 3), np.uint8)
+        if img is not None: h = min(360, img.shape[0]); y = (360 - h) // 2; T[y:y + h] = img[(img.shape[0] - h) // 2:][:h]
+        out.append(T)
+    return out
+
 def good(q): return q["sharp"] * fit(q) * (.4 + q.get("rate", 60) / 100) * (1 if q.get("clean", True) else .3)      # sharp, well framed and strong (tools/scene_indexer.py)
 
-def two_acts(pool, seen, most=9):
-    """(Act 1 shots, Act 2 shots, height of the title). The vision director's picks where they are sharp and well framed, filled up by measurement. Act 1 never shares a shot with Act 2."""
+def two_acts(pool, seen, most=9, couple=False, gone=(), sequencer=None):
+    """(Act 1 shots, Act 2 shots, height of the title). The vision director's picks where they are sharp and well framed, filled up by measurement. Act 1 never shares a shot with Act 2.
+    sequencer(before the drop, after it): puts the chosen shots into the order of a story (plan()); it returns both lists, and may leave shots out."""
     pick = lambda key: [pool[n - 1] for n in (seen or {}).get(key, []) if n <= len(pool)]
     crowd = (seen or {}).get("people", []); star = characters.lead(crowd, (seen or {}).get("act2", [])); mine = {id(pool[n - 1]) for n in star["shots"] if n <= len(pool)} if star else set(); else_ = {id(pool[n - 1]) for q in crowd if q is not star for n in q["shots"] if n <= len(pool)} if star else set()
     text = {id(q) for q in pick("text_shots")} | {id(q) for q in pool if (q["tall"] or 0) > CLOSE} | {id(q) for q in pick("too_close") if not q["tall"]}; clean = [q for q in pool if id(q) not in text]
     two = [q for q in {id(q): q for q in pick("act2") + pick("spare") + pick("world")}.values() if q["power"] and id(q) not in text]; one = [q for q in pick("act1") if id(q) not in text and q["hold"] + q["t"] - q["from"] >= 1.0]
-    best = sorted((q for q in clean if q["power"]), key=lambda q: (id(q) in else_, -good(q)))
+    if star and couple:                                                    # a love story has two of them: the partner is the other one who is seen most
+        near = max((q for q in crowd if q is not star), key=lambda q: len(q["shots"]), default=None); else_ -= {id(pool[n - 1]) for n in near["shots"] if n <= len(pool)} if near else set()
+    else_ |= {id(pool[i]) for i in gone}; clean = [q for q in clean if id(q) not in else_]; one = [q for q in one if id(q) not in else_]; two = [q for q in two if id(q) not in else_]      # one character (or one couple) from the first to the last shot (user, 2026-12-31)
+    best = sorted((q for q in clean if q["power"]), key=lambda q: -good(q))
     if not seen: quiet = sorted((q for q in clean if q["tall"]), key=lambda q: q["moves"] - 3 * q["hold"])[:3]; one = sorted(quiet, key=lambda q: (q["part"], q["t"]))
     for q in best:
         if len(two) >= most: break
@@ -479,11 +496,15 @@ def two_acts(pool, seen, most=9):
     for q in sorted(rest, key=lambda q: (id(q) in else_, not q.get("clean", True), fit(q) < 1, -(q.get("rate", 60) // 15), q["moves"])):      # the stronger one first (scene_indexer)
         if len(one) >= 8: break
         one.append(q)
+    if sequencer and len(one) < OPEN_SHOTS + 2:                             # one lead leaves fewer shots: those close in time to a shot of Act 2 may build up as well, when they are not the same shot
+        near = [q for q in clean if not any(q is o for o in [*two, *one, *world]) and (q["chin"] or 0) < .77 and q["hold"] + q["t"] - q["from"] >= 1.0 and min((abs(q["t"] - o["t"]) for o in two if o["part"] == q["part"]), default=99) > 1]
+        one += sorted(near, key=lambda q: (not q.get("clean", True), fit(q) < 1, -(q.get("rate", 60) // 15), q["moves"]))[:8 - len(one)]
     named = {id(pool[n - 1]): a for n, a in (seen or {}).get("angles", {}).items() if n <= len(pool)}; 
     def label(q):                                                          # "eyes" is measured: the model says it about any near face
         a, near = named.get(id(q)), (q["tall"] or 0) >= .55
         return "eyes" if near and a in (None, "face", "eyes") else "face" if a == "eyes" else a
-    one = angles(one, label)
+    if sequencer: one, two = sequencer(one, two)
+    else: one = angles(one, label)
     slim = lambda q, whole=False: {"source": q["source"], "t": q["from"] if whole else q["t"], "hold": round(q["hold"] + (q["t"] - q["from"] if whole else 0), 3), **({"moves": round(q["moves"], 2)} if whole else {})}
     return [slim(q, True) for q in one], [slim(q) for q in two], round(float(np.clip(max((q["chin"] or 0) for q in one) + .05 if one else 0, TITLE_Y, .77)), 3)      # the title goes under the lowest chin
 
@@ -523,11 +544,13 @@ def timed(shots, music):
     if music == "auto": return shots
     t = json.loads(MANIFEST.read_text(encoding="utf-8"))["tracks"].get(music)
     if not t: return shots
-    cuts, _ = cut_times(ROOT / music, t["drop_timestamp"], t["bpm"]); return settle(shots, [min(b - a + .1, CUT_MAX) if i < len(shots) - 1 else CUT_MAX + TAIL for i, (a, b) in enumerate(zip(cuts, cuts[1:]))]) + shots[len(cuts) - 1:]
+    cuts, _ = cut_times(ROOT / music, t["drop_timestamp"], t["bpm"]); room = len(cuts) - 1
+    if room < len(shots): shots = [*shots[:room - 1], shots[-1]]          # the closing shot stays the last one when the song has room for fewer
+    return settle(shots, [min(b - a + .1, CUT_MAX) if i < len(shots) - 1 else CUT_MAX + TAIL for i, (a, b) in enumerate(zip(cuts, cuts[1:]))]) + shots[len(cuts) - 1:]
 
 def plan(url, cfg, channel, title=None, world=None):
     """world: the kind of edit when it is not the account's own ("nearr" is romance, "lumacue" power and revenge). Downloads up to two short sections and writes the plan. Returns (plan file, None) or (None, why it was passed over)."""
-    import hud, scene_indexer, slices, vod_miner, visual_director
+    import hud, quality_gate, scene_indexer, slices, vod_miner, visual_director
     world = world or channel
     from auto_director import crop_bars
     for wait in (150, 300):                                                # it sometimes does not answer the first time
@@ -537,6 +560,8 @@ def plan(url, cfg, channel, title=None, world=None):
     info = json.loads(out); dur = float(info.get("duration") or 0); vid = info["id"]; c = cfg["channels"][channel]; length = float(cfg.get("section_seconds", 30))
     if dur > cfg.get("max_minutes", 20) * 60: return None, "too long: full episodes are never fetched"
     if (info.get("height") or 0) < 1080 and (info.get("width") or 0) < 1900: return None, "no 1080p version"      # a wide film is 1920x960
+    weak = quality_gate.source(info) or quality_gate.proof(info)            # before a single byte of footage (user, 2026-12-31)
+    if weak: return None, weak
     files = []; pack = bool(PACK.search(info.get("title") or "")); n = min(4, max(1, int(dur // length))) if pack else 2
     best = scene_indexer.sections(url, info, length, n) if pack and dur > (n + .5) * length else []      # the whole pack is looked over in a small copy first
     if best: parts = best
@@ -547,6 +572,7 @@ def plan(url, cfg, channel, title=None, world=None):
         if marked: f.unlink(missing_ok=True); print(f"  section at {a:.0f}s skipped: {marked}", flush=True); continue
         files.append(crop_bars(f))
     if not files: return None, "every section carries a mark (a mark is never cropped away)"
+    if pack: FETCHED.append({"files": [str(f) for f in files], "vid": vid, "title": info.get("title") or "", "credit": info.get("uploader") or "", "url": url})      # fetch_vault keeps its single shots for later
     if not pack:                                                           # one scene: each section must hold a strong, complete moment
         judged = []; why = []
         for f in files:
@@ -557,6 +583,21 @@ def plan(url, cfg, channel, title=None, world=None):
             judged.append(f)
         if not judged: return None, "; ".join(why)
         files = judged
+    return compose(files, info, url, cfg, channel, title, world)
+
+FETCHED = []                                                               # the packs this run downloaded
+def from_library(cfg, channel, world=None, used=()):
+    """An edit from single shots that wait in the vault, for a day (or a machine) on which YouTube does not answer. Returns (plan file, why not, number of the pack)."""
+    import shot_slicer
+    for pack in shot_slicer.library(f"channel_{channel}"):
+        if pack["id"] in used or len(pack.get("shots", [])) < 9: continue
+        info = {"id": pack["id"], "title": pack.get("title") or "", "uploader": pack.get("credit") or ""}; q, why = compose(shot_slicer.bring(pack), info, pack.get("url") or "", cfg, channel, None, world or channel); return q, why, pack["id"]
+    return None, "no pack in the vault that was not used", None
+
+def compose(files, info, url, cfg, channel, title=None, world=None):
+    """The edit itself, from footage that is on this disk. Returns (plan file, None) or (None, why it was passed over)."""
+    import scene_indexer, visual_director
+    world = world or channel; vid = info["id"]; c = cfg["channels"][channel]
     pool = shot_pool(files); show = characters.show_of(info.get("title", ""), c.get("match", []))
     if len(pool) < 9: return None, f"only {len(pool)} different camera angles"
     if zoomed(pool): return None, "the footage is already zoomed in on faces"
@@ -567,16 +608,33 @@ def plan(url, cfg, channel, title=None, world=None):
     if v and v["burned_text"] and len(v["text_shots"]) > .25 * len(pool): return None, "subtitles or a mark on screen"
     if v and v.get("zoomed"): return None, "the footage is already zoomed in on faces"
     if v and not v["passed"]: return None, visual_director.verdict(v)
-    setup, shots, title_y = two_acts(pool, v)
+    crowd = (v or {}).get("people", []); star = characters.lead(crowd, (v or {}).get("act2", []))
+    if v and not star: return None, "no single character carries it (one story, one person)"
+    pair = max((q for q in crowd if q is not star), key=lambda q: len(q["shots"]), default=None) if star and world == "nearr" else None
+    gone = visual_director.strangers(tiles(pool), star["look"] + (f", or the lead's partner: {pair['look']} (either of the two, or both, counts as the lead)" if pair else ""), sorted(star["shots"] + (pair["shots"] if pair else []))) if star else set()      # the last word on every shot
+    if gone is None: return None, "the protagonist check got no answer, and nothing is made without it"
+    if gone and not CI: print(f"  the character gate: {len(gone)} of {len(pool)} shots without the lead left out", flush=True)
+    told = {}
+    def story(one, two):                                                   # the vision model decides what opens, what builds, what the drop lands on and what stays last (user, 2026-12-31)
+        if len(one) < OPEN_SHOTS or len(two) < 6: told["why"] = f"only {len(one)} shots of the lead for the build-up and {len(two)} for the payoff"; return [], []
+        L = [*one, *two]; opens = [i for i, q in enumerate(one, 1) if q["moves"] >= STILL] or [1]; r = visual_director.sequence(tiles(L), "a fast vertical drama edit of about 20 seconds", (star or {}).get("look", ""), range(1, len(one) + 1), range(len(one) + 1, len(L) + 1), (OPEN_SHOTS - 1, 4), (5, 8))
+        if not r: told["why"] = "the story check got no answer, and nothing is made without it"; return [], []
+        if r.get("missing"): told["why"] = r["missing"]; return [], []
+        first = [r["hook"], *r["build"]]
+        if first[0] not in opens: k = next((n for n in first if n in opens), None); first = [k, *(n for n in first if n != k)] if k else first      # a still face never opens the video
+        told.update(r); return [L[n - 1] for n in first], [L[n - 1] for n in (*r["payoff"], r["closing"])]
+    setup, shots, title_y = two_acts(pool, v, couple=world == "nearr", gone=gone, sequencer=story if v else None)
+    if told.get("why") and not setup: return None, told["why"]
+    if told and not CI: print(f"  the story: {told['why'][:150]}", flush=True)
     if len(shots) < 6: return None, f"only {len(shots)} sharp medium shots (tight faces are not used)"
     if len(setup) < OPEN_SHOTS: return None, f"only {len(setup)} different shots for the build-up"
     pick = int(hashlib.md5(vid.encode()).hexdigest(), 16); title = title or (v and v["line"]) or c["titles"][pick % len(c["titles"])]
     vibe = (v or {}).get("vibe"); music = song(c["moods"], pick, world, vibe)
     if not music: return None, "no saved song has the right feeling for it (python sound_harvester.py brings more)"
-    more = spares(pool, setup, shots); shots = timed(shots, music)
-    p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "credit": info.get("uploader") or "", "title": title, "title_y": title_y, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "vibe": vibe, "world": world, "music": music, "source_url": url, "setup": setup, "shots": shots, "spares": more, "out": f"output/kdrama/{channel}_{vid}.mp4"}
+    away = {n for q in crowd if q is not star and q is not pair for n in q["shots"]} | {i + 1 for i in gone}; more = spares([q for n, q in enumerate(pool, 1) if n not in away], setup, shots); shots = timed(shots, music)
+    p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "credit": info.get("uploader") or "", "title": title, **({"lead": star["look"] + (f"; or the partner: {pair['look']}" if pair else "")} if star else {}), "title_y": title_y, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "vibe": vibe, "world": world, "music": music, "source_url": url, "setup": setup, "shots": shots, "spares": more, "out": f"output/kdrama/{channel}_{vid}.mp4"}
     f = ROOT / f"plans/kdrama_{channel}_{vid}.json"; f.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8")
-    crowd = (v or {}).get("people", []); star = characters.lead(crowd, (v or {}).get("act2", [])); characters.remember(vid, show, channel, star and star["look"], [q["look"] for q in crowd if q is not star]); return f, None
+    characters.remember(vid, show, channel, star and star["look"], [q["look"] for q in crowd if q is not star]); return f, None
 
 def route(title, cfg):
     """Which account a show belongs to: revenge and badass to Lumacue, romance to NEARR. None when the title says neither."""

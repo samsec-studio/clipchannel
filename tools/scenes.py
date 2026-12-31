@@ -68,6 +68,22 @@ def impact(f, c, hits, reach=1.2):
     D = np.array([np.abs(x - y).mean() for x, y in zip(F, F[1:])]); cut = np.array([kdrama.is_cut(x[..., 1], y[..., 1]) for x, y in zip(F, F[1:])]); D[cut] = 0
     return round(a + (int(D.argmax()) + 1) / 12, 2) if D.max() > 2.5 * np.median(D) + 1 else c
 
+def long_scene(g, s, e, c, W, shots, length):
+    """(the cutting list of visual_director.four_acts, None) or (None, why not)."""
+    import kdrama, speaker, visual_director as v
+    said = [(a, b, " ".join(w["w"] for w in W if a - .01 <= w["s"] < b)) for a, b in speech.phrases(W)]; got = v.scene_story(g, s, e, c, said, shots)
+    if not got: return None, "no vision model answered, so nobody could build the four acts"
+    clean = lambda a, b: a >= 0 and b <= length and speech.clear(W, a) == a and speech.clear(W, b) == b and kdrama.tight_share(g, a, b)[1] <= .5      # no word cut in half, no face that fills the screen
+    def trim(h):                                                           # into the pauses round the line
+        a, b = h; m = (a + b) / 2; before = [w["e"] for w in W if w["e"] <= m and w["e"] > a - .3 and w["s"] < a]; later = [w["s"] for w in W if w["s"] >= m and w["s"] < b + .3 and w["e"] > b]
+        return round(max([a, *(x + .02 for x in before)]), 2), round(min([b, *(x - .02 for x in later)]), 2)
+    got["hooks"] = [trim(h) for h in got["hooks"]]; listens = [q for r in got["listens"][:12] for q in speaker.silent(g, *r)]      # the model saw one picture of each shot; the lips decide
+    hook = None if got["confronts"] else next((h for h in got["hooks"] if h[1] - h[0] <= v.HOOK_MOST and clean(*h)), None)
+    if not hook and not got["confronts"]: return None, "no hook: nothing in the scene stops a thumb in the first three seconds"
+    last = max((w["e"] for w in W if w["s"] < e), default=e); after = min((w["s"] for w in W if w["s"] >= last), default=length)
+    if e - last < v.REACTION: e = max(e, min(last + v.REACTION, after - .05, length - .05))      # the reaction stays on the screen
+    A = v.four_acts(s, e, c, W, shots, hook, listens); print(f"  four acts: {'flash-forward ' + format(hook[1] - hook[0], '.1f') + ' s' if hook else 'opens on the confrontation'}, {sum('see' in q for q in A)} listeners cut in, one picture stands {v.longest_look(A, shots)} s at most while they talk", flush=True); return A, None
+
 def light(f, a, b):
     """How bright the chosen part is, 0 to 1: the middle of nine pictures."""
     import numpy as np, style
@@ -90,12 +106,14 @@ def sharper(url, a, b, f, off, words):
 
 def plan(url, p, channel, folder="scenes"):
     """Downloads one window and writes the plan. p: the pillar. channel: "channel_doomroast" ... or None. Returns (plan file, None) or (None, why it was passed over)."""
-    import auto_director as director, beat_map, hud, kdrama, mood_matcher, outcome, slices, visual_director, vod_miner
+    import auto_director as director, beat_map, hud, kdrama, mood_matcher, outcome, quality_gate, slices, visual_director, vod_miner
     code, out, err = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=150)
     if code or not out.strip().startswith("{"): return None, outcome.reason(err) or "YouTube did not describe it"
     info = json.loads(out); dur = float(info.get("duration") or 0); vid = info["id"]; title = info.get("title") or ""
     w, h = info.get("width") or 0, info.get("height") or 0
-    if h < 1080 and w < 1900 or w < h: return None, "no wide 1080p version"
+    if w < h: return None, "no wide 1080p version"
+    weak = quality_gate.source(info) or quality_gate.proof(info)            # before a single byte of footage (user, 2026-12-31)
+    if weak: return None, weak
     if dur > p.get("max_minutes", 15) * 60: return None, "too long: whole films and episodes are never fetched"
     window = min(90.0, max(65.0, float(p.get("window", WINDOW)))); a = 0.0 if dur <= window + 5 else director.hot_window(info.get("heatmap"), dur, window)
     f, off = slices.fetch(url, a, min(dur, a + window), vod_miner.yt, 1080)      # 1080p is enough to judge it; only the chosen part is fetched in full size
@@ -111,6 +129,11 @@ def plan(url, p, channel, folder="scenes"):
     shots = kdrama.camera_shots(g); cuts = sorted({round(x, 2) for a0, b0 in shots for x in (a0 - .06, b0 + .08) if x > .1}); c = impact(g, seen["climax_sec"], H) if p["kind"] in ("movie_action", "anime", "sport") else seen["climax_sec"]
     s, e = bounds(seen["setup_start"], c, seen["end_sec"], W, cuts, L, span)
     if e - s < LEAST - 1: return None, f"only {e - s:.0f} s of it can be used"
+    acts = None
+    if p["kind"] in FILM and e - s >= visual_director.LONG_SCENE[0] - 1 and len(speech.phrases(W)) >= 6:      # a long dialogue scene: four acts (user, 2026-12-31)
+        s, e = bounds(s, c, min(seen["end_sec"], c + visual_director.PAYOFF_MOST), W, cuts, L, (LEAST, LONGEST - visual_director.HOOK_MOST - .1)); acts, no = long_scene(g, s, e, c, W, shots, L)
+        if no: return None, no
+        if acts: s, e = acts[1 if acts[0]["act"] == "hook" else 0]["start"], acts[-1]["end"]
     if light(g, s, e) < DARK: return None, "too dark to see on a phone"
     if p["kind"] in FILM:
         if seen.get("zoomed"): return None, "the footage is already zoomed in on faces"
@@ -118,16 +141,24 @@ def plan(url, p, channel, folder="scenes"):
         if opening > .5 or share > TIGHT: return None, f"tight face close-ups {'at the start' if opening > .5 else f'in {share:.0%} of it'}"
     look = p.get("look"); hook = seen["line"]; box = look == "action_cinema"; hits = sorted(((t, v) for t, v in H if s + .5 <= t < e - .5), key=lambda q: -q[1])[:max(3, int((e - s) / 5))]
     track = [[round(off + t, 2), x] for t, x in director.movement_track(g, s, e - s)] if look == "action_cinema" or p["kind"] == "anime" else "auto"; at = off
-    if h > 1080 or w > 1920: g, at = sharper(url, s + off, e + off, g, off, W)
+    if h > 1080 or w > 1920: g, at = sharper(url, min([s, *(q["see"] for q in acts or [] if "see" in q)]) + off, e + off, g, off, W)
     if not box and size(g)[1] < 1080: return None, "the film is too low for a full screen (black bars)"
     if box and not hook: hook = director.brain_hook(title, said)
     pace = min(1.0, .15 + .8 * sum(s < t < e for t in cuts) / max(1.0, e - s))      # many camera cuts want a driving song
     music = p.get("music", "auto"); own = None if music in (None, "off") else mood_matcher.choose(look or "action_cinema", anchor=c - s, total=e - s, kind=p["kind"], vibe=seen.get("vibe"), energy=pace) if music == "auto" else music
     captions = bool(p.get("captions")) and lang == "en"                     # only words the speech model heard in English
     d = {"preset": look, "style": "hype", "scene": p["kind"], "vibe": seen.get("vibe"), "pillar": p["name"], "channel": channel, "niche": "action_cinema" if channel is None else None, "title": hook or p.get("title", ""), "music": own and (Path(own).relative_to(ROOT).as_posix() if Path(own).is_absolute() else own),
-         "gate": "off", "captions": captions, "cta_text": None, "page": None, "reaction_pip": False, "fps": 60 if channel else 30, "source_title": title, "credit": "" if p.get("own_channel") else info.get("uploader") or "", "source_url": url, "out": f"output/{folder}/{vid}.mp4",
+         "gate": "off", "captions": captions, "cta_text": None, "page": None, "reaction_pip": False, "fps": 60 if channel else 30, "source_title": title, **({"own_channel": True} if p.get("own_channel") else {}), "credit": "" if p.get("own_channel") else info.get("uploader") or "", "source_url": url, "out": f"output/{folder}/{vid}.mp4",
          ("header" if box else "hook_banner"): hook, "climax_time": round(c + off, 2), "climax_seg": 0,
          "segments": [{"source": str(g), "offset": at, "start": round(s + off, 2), "end": round(e + off, 2),
                        "focus": track,
                        **({"punch": sorted(round(off + t, 2) for t, _ in hits), "shake": sorted(round(off + t, 2) for t, _ in hits[:3])} if p.get("hits") else {})}]}
+    if acts:
+        one = d["segments"][0]; d["four_acts"] = True; d["segments"] = []; d["climax_seg"] = next(i for i, q in enumerate(acts) if q["act"] != "hook" and q["start"] <= c < q["end"])
+        for i, q in enumerate(acts):                                       # only the end of the flash-forward and a jump over silence are cuts of ours; a listener's picture changes without a sound
+            z = {**one, "start": round(q["start"] + off, 3), "end": round(q["end"] + off, 3), "act": q["act"], "transition": "cut" if i and acts[i - 1]["act"] == "hook" else None}
+            for k in ("punch", "shake"):
+                if k in z: z[k] = [t for t in z[k] if z["start"] <= t < z["end"]] if q["act"] != "hook" else []
+            if "see" in q: z.update(see=round(q["see"] + off, 3), focus="auto")
+            d["segments"].append(z)
     q = ROOT / f"plans/scene_{vid}.json"; q.parent.mkdir(exist_ok=True); q.write_text(json.dumps({k: v for k, v in d.items() if v is not None or k == "music"}, ensure_ascii=False, indent=1), encoding="utf-8"); return q, None

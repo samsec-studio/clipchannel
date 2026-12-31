@@ -72,9 +72,15 @@ def pack(plan_file, channel, caption, kind, title="", credit=""):
     import branding
     plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); wrong = branding.wrong_channel({**plan, "channel": channel})
     if wrong: raise SystemExit(wrong)
+    import quality_gate                                                    # the last look before anything is uploaded (user, 2026-12-31)
+    spans = {}
+    for q in plan.get("segments", []):
+        if q.get("source") and "start" in q: f = Path(q["source"]) if Path(q["source"]).is_absolute() else ROOT / q["source"]; a, b = q["start"] - q.get("offset", 0), q["end"] - q.get("offset", 0); o = spans.get(f, (a, b)); spans[f] = (min(o[0], a), max(o[1], b))
     vid = number(channel, plan); tracks = json.loads(MANIFEST.read_text(encoding="utf-8"))["tracks"] if MANIFEST.exists() else {}
     with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
         d = Path(d); plan = cut_down(plan, d, vid) if plan.get("style") == "kdrama_velocity" else plan; files, names, songs = {}, {}, {}
+        dirty = quality_gate.clean([f for f in media(plan).values() if f.suffix.lower() in VIDEO], marks=not (plan.get("own_channel") or kind == "streamers"), spans=spans)      # only what the edit uses
+        if dirty: raise SystemExit("not clean enough for the vault: " + dirty)
         for said, f in media(plan).items():
             if f.suffix.lower() in SOUND: k = f.relative_to(ROOT).as_posix(); names[said] = k; files[k] = f; songs.update({k: tracks[k]} if k in tracks else {})
             else:
@@ -157,10 +163,14 @@ def render(key):
     if notify.ready(): notify.message(f"{meta['channel'] if meta else 'The vault'}: one clip was made but not kept.\n" + "\n".join(f"• {w}" for w in why))
     return 0
 
+def waiting(channel):
+    """The packages of an account. Its single shots (raw/<channel>/shots/, tools/shot_slicer.py) are footage, not packages."""
+    return [q for q in r2.listing(f"raw/{channel}/") if q[0].endswith(".tar")]
+
 def today():
     """The packages for one run, oldest first: at most keep() for each account."""
     out = []
-    for c in CHANNELS: out += [{"key": k, "channel": c} for k, _, _ in sorted(r2.listing(f"raw/{c}/"), key=lambda q: q[2])[:keep(c)]]
+    for c in CHANNELS: out += [{"key": k, "channel": c} for k, _, _ in sorted(waiting(c), key=lambda q: q[2])[:keep(c)]]
     return out
 
 def prune(now=None):
@@ -186,7 +196,7 @@ def main(a):
         if not rows and notify.ready(): notify.message("The vault is empty, so today's batch made no vault clips.\nOn your PC: python fetch_vault.py --yes")
         return 0
     if a == ["status"]:
-        for c in CHANNELS: print(f"  {c:<18} {len(r2.listing(f'raw/{c}/'))} to draw, {len(r2.listing(f'queue/{c}/'))} approved and waiting, {len(r2.listing(f'posted/{c}/'))} posted; {keep(c)} a day")
+        for c in CHANNELS: print(f"  {c:<18} {len(waiting(c))} to draw, {len(r2.listing(f'queue/{c}/'))} approved and waiting, {len(r2.listing(f'posted/{c}/'))} posted; {keep(c)} a day")
         print(f"  {sum(k.endswith('.mp4') for k, _, _ in r2.listing('clips/'))} finished clips kept. {r2.used() / 1e9:.2f} of 10 GB used."); return 0
     if a[:1] == ["pack"] and len(a) == 2:
         import fetch_vault

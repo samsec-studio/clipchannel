@@ -9,7 +9,7 @@ import caps, look, mixer, speech as talk, story_gate, style
 import hud as overlays
 import branding, cover_maker, promo
 import beat_physics, hook_optimizer, notify, split_hook, sponsor
-from common import CAS, FONTS, SWS, master, rate
+from common import CAS, FONTS, POP, SWS, master, rate
 from caps import key
 from global_twin import phrases, split
 from look import U, W, H
@@ -121,7 +121,7 @@ def main():
         if talky and not (ROOT / f"work/{f.stem}.json").exists(): subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
         info.setdefault(f, (probe(f), transcript(f))); return f, s.get("offset", p.get("offset", 0) if not s.get("source") else 0)
     P = []; sf = info; first = src_of(p["segments"][0])[0]; fps = rate(info[first][0][2]); frames_of = lambda q: max(1, int(round((q["b"] - q["a"]) / q["speed"] * fps)))
-    def piece(kind, seg, s, x, y, speed=1.0, trans=None): f, o = src_of(s); P.append({"kind": kind, "seg": seg, "src": f, "offset": o, "a": x, "b": y, "speed": speed, "trans": trans, "focus": s.get("focus", "auto"), "bias": s.get("face_bias"), "tension": s.get("tension", p.get("tension", .5)), "fps": fps, "mute": s.get("mute", False), "smooth": s.get("smooth", False)})
+    def piece(kind, seg, s, x, y, speed=1.0, trans=None): f, o = src_of(s); P.append({"kind": kind, "seg": seg, "src": f, "offset": o, "a": x, "b": y, "speed": speed, "trans": trans, "focus": s.get("focus", "auto"), "bias": s.get("face_bias"), "tension": s.get("tension", p.get("tension", .5)), "fps": fps, "mute": s.get("mute", False), "see": s.get("see"), "smooth": s.get("smooth", False)})
     for s in p["segments"]: src_of(s)
     p, story = story_gate.enforce(p, src_of, lambda f: info[f][1], R.get("hold_speed", 1.0))
     keep_words(p["segments"], src_of, lambda f, o: [(w["s"] + o, w["e"] + o) for w in info[f][1]])
@@ -286,13 +286,13 @@ def main():
     blur_at.update({x: False for x, _, _ in ranks if x > 0 and x not in blur_at})
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.5f}", "-i", "-", "-i", f"{name}.wav", "-vf", f"ass={name}.ass:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, cwd=work)
     import speaker
-    grade = p.get("tune", {}).get("grade", preset["grade"] if preset else {}); table = None
-    if hyped: table = f"lut3d={style.lut(grade)}" if grade else look.lut()
+    grade = p.get("tune", {}).get("grade"); table = f"lut3d={style.lut(grade)}" if grade else POP      # one look for every preset; "tune" is only for tests
     for k, q in enumerate(P):
-        safe = 0; sw, sh, _ = info[q["src"]][0]; dh = min(sh, 2160) // 2 * 2; own = info[q["src"]][0][2]; own = own if own <= 60.5 else own / 2; dw = int(round(sw * dh / sh / 2) * 2); st = q["a"] - q["offset"]; nxt = P[k + 1] if k + 1 < len(P) else None; f0 = int(round(q["at"] * fps))
+        safe = 0; sw, sh, _ = info[q["src"]][0]; dh = min(sh, 2160) // 2 * 2; own = info[q["src"]][0][2]; own = own if own <= 60.5 else own / 2; dw = int(round(sw * dh / sh / 2) * 2); shown = q["a"] if q.get("see") is None else q["see"]; st = shown - q["offset"];      # see: the picture of another moment (a listener) while the voices run on
+        nxt = P[k + 1] if k + 1 < len(P) else None; f0 = int(round(q["at"] * fps))
         if q["kind"] == "freeze": base = look.frozen(shot); src = (base for _ in range(q["n"])); cx = None
         else:
-            ah = int(960 * sh / sw / 2) * 2; half = 2 if fps > 31 else 1; m = -(-q["n"] // half); cx = speaker.crop_path(frames(q["src"], st, m, fps / half, 960, ah, speed=q["speed"]), m, fps / half, 960, ah, q["focus"], speech[f0:f0 + q["n"]][::half], start=q["a"], speed=q["speed"]); cx = [cx[min(m - 1, i // half)] for i in range(q["n"])]
+            ah = int(960 * sh / sw / 2) * 2; half = 2 if fps > 31 else 1; m = -(-q["n"] // half); cx = speaker.crop_path(frames(q["src"], st, m, fps / half, 960, ah, speed=q["speed"]), m, fps / half, 960, ah, q["focus"], speech[f0:f0 + q["n"]][::half], start=shown, speed=q["speed"]); cx = [cx[min(m - 1, i // half)] for i in range(q["n"])]
             for i in range(1, q["n"] - 1, 2):                              # 60 fps: the camera path is made at 30, fill in between
                 if half == 2 and None not in (cx[i - 1], cx[i + 1]) and abs(cx[i + 1] - cx[i - 1]) < .03: cx[i] = (cx[i - 1] + cx[i + 1]) / 2
             if p.get("ranks"): cx = [c if c is None else c - (p.get("face_bias", .12) if q["bias"] is None else q["bias"]) * min(sw, sh * aspect) / sw for c in cx]       # faces a little to the right, clear of the leaderboard
@@ -301,7 +301,7 @@ def main():
             cut = ""; x0, ww = 0, sw
             if None not in cx:                                             # take only the part of the picture the camera path needs, enlarged once with Lanczos
                 cw = min(sw, sh * aspect); x0 = int(max(0, min(np.clip(c * sw - cw / 2, 0, sw - cw) for c in cx))) // 2 * 2; ww = min(sw - x0, int(max(np.clip(c * sw - cw / 2, 0, sw - cw) for c in cx) + cw + 3 - x0) // 2 * 2); cut = f"crop={ww}:{sh // 2 * 2}:{x0}:0"; dh = view[1]; dw = int(round(ww * view[1] / sh / 2) * 2); cx = [(np.clip(c * sw - cw / 2, 0, sw - cw) + cw / 2 - x0) / ww for c in cx]
-            sharp = p.get("sharpen", True); src = frames(q["src"], st, q["n"], fps, dw, dh, ",".join(x for x in (cut, denoise if sharp else "") if x) or "null", ",".join(x for x in (crisp if sharp else "", lift(q["src"], st, q["b"] - q["a"]) if hyped else "", table or "") if x), q["speed"], (cloud or p.get("preset") == "cinematic_drama" and q["smooth"] and q["speed"] < 1) and info[q["src"]][0][2] * q["speed"] < own * .95 and steady_closeup(q["src"], st, q["b"] - q["a"]), own * q["speed"] < fps * .9)
+            sharp = p.get("sharpen", True); src = frames(q["src"], st, q["n"], fps, dw, dh, ",".join(x for x in (cut, denoise if sharp else "") if x) or "null", ",".join(x for x in (lift(q["src"], st, q["b"] - q["a"]) if hyped else "", table, crisp if sharp else "") if x), q["speed"], (cloud or p.get("preset") == "cinematic_drama" and q["smooth"] and q["speed"] < 1) and info[q["src"]][0][2] * q["speed"] < own * .95 and steady_closeup(q["src"], st, q["b"] - q["a"]), own * q["speed"] < fps * .9)
         for i, fr in enumerate(src):
             t = q["at"] + i / fps; mx, my = look.drift(t); qx, qy = look.shake(t, shakes, fps); z = safe + .01 * i / max(1, q["n"]) if safe else 1.035 + (.03 if hyped else .02) * i / max(1, q["n"]); z = max(z, R.get("base_zoom", 0))
             for x in punch:

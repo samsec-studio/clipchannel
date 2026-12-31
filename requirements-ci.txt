@@ -9,6 +9,12 @@ pillow==13.0.0
 absl-py==2.5.1
 flatbuffers==25.12.19
 certifi
+# scenedetect is installed separately without its extras (it would bring a second OpenCV); these are what it needs
+click
+tqdm
+platformdirs==4.16.0
+# Only for tools/telethon_harvester.py, which does nothing without its three secrets
+telethon==1.46.0
 # YouTube changes often, so these two are always the newest
 yt-dlp
 yt-dlp-ejs

@@ -1,36 +1,287 @@
 {
  "_help": "Where sound_harvester.py gets its sounds by itself. feeds: channels whose new uploads are read every day. playlists: rules \"ncmfyt\" = free to use with the credit in the video's text; rules \"none\" = other people's songs put up again by somebody else, without a licence: they are only used when no song with a licence fits, and can be muted or claimed. vibes: what the list is for (the sound itself is still measured). picks: single videos you chose, {\"url\": link, \"mood\": ..., \"vibes\": [...]}. repositories: collections on GitHub whose licence file says CC0 1.0 (take: which of their sounds; beds: tense music beds, used like songs). effects: packs on YouTube whose own text says CC0, cut into single sounds once. off: true skips one.",
  "feeds": [
-  {"name": "NoCopyrightSounds", "channel_id": "UC_aEa8K-EOJ3D6gOs7HcyNg", "rules": "ncs", "searches": ["phonk", "brazilian funk", "dark trap", "bass", "ambient"], "moods": [["phonk|funk|trap|bass|dubstep|dnb|drum|hardstyle|techno|witch house|complextro|garage|hardwave|jersey", "phonk_hype"], ["ambient|piano|cinematic", "emotional_slowed"]], "never": "lofi|chill|melodic house|\\bmix\\b|christmas|sped up|slowed|top \\d+"},
-  {"name": "BreakingCopyright", "channel_id": "UCUFDNffZtBGisDliMx12fYw", "rules": "description", "searches": ["dark", "phonk", "trap", "emotional piano", "cinematic"], "moods": [["phonk|trap|hip.?hop|drill|bass|cyberpunk|electronic|dubstep", "phonk_hype"], ["sad|emotional|piano|ambient|melanchol|romantic|strings", "emotional_slowed"], ["dark|epic|tension|suspense|cinematic|orchestral|horror", "high_tension"]], "never": "christmas|kids|ukulele|\\bmix\\b|happy|funny|festive|halloween"},
-  {"name": "White Bat Audio", "channel_id": "UC_6hQy4elsyHhCOskZo0U5g", "rules": "whitebat", "searches": ["darksynth", "cyberpunk", "horror synth", "dark tension", "thriller"], "moods": [["dark|cyberpunk|industrial|horror|sci.?fi|metal|midtempo|noir|synthwave|tension|thriller", "high_tension"]], "never": "playlist|\\bmix\\b|chill|80s"},
-  {"name": "Scott Buckley", "channel_id": "UCUuUqWLLsUjheuYkP9AWxTA", "rules": "cc-by", "searches": ["emotional piano CC-BY", "cinematic strings CC-BY", "dark tension CC-BY"], "moods": [["tension|dark|epic|hybrid|trailer|action|suspense|menac|ominous", "high_tension"], ["emotional|piano|neoclassical|ambient|strings|cinematic|orchestral|sad|melanchol|romantic|uplifting", "emotional_slowed"]], "never": "halloween|polka|christmas|festive|stream|album|music from"}
+  {
+   "name": "NoCopyrightSounds",
+   "channel_id": "UC_aEa8K-EOJ3D6gOs7HcyNg",
+   "rules": "ncs",
+   "searches": [
+    "phonk",
+    "brazilian funk",
+    "dark trap",
+    "bass",
+    "ambient"
+   ],
+   "moods": [
+    [
+     "phonk|funk|trap|bass|dubstep|dnb|drum|hardstyle|techno|witch house|complextro|garage|hardwave|jersey",
+     "phonk_hype"
+    ],
+    [
+     "ambient|piano|cinematic",
+     "emotional_slowed"
+    ]
+   ],
+   "never": "lofi|chill|melodic house|\\bmix\\b|christmas|sped up|slowed|top \\d+"
+  },
+  {
+   "name": "BreakingCopyright",
+   "channel_id": "UCUFDNffZtBGisDliMx12fYw",
+   "rules": "description",
+   "searches": [
+    "dark",
+    "phonk",
+    "trap",
+    "emotional piano",
+    "cinematic"
+   ],
+   "moods": [
+    [
+     "phonk|trap|hip.?hop|drill|bass|cyberpunk|electronic|dubstep",
+     "phonk_hype"
+    ],
+    [
+     "sad|emotional|piano|ambient|melanchol|romantic|strings",
+     "emotional_slowed"
+    ],
+    [
+     "dark|epic|tension|suspense|cinematic|orchestral|horror",
+     "high_tension"
+    ]
+   ],
+   "never": "christmas|kids|ukulele|\\bmix\\b|happy|funny|festive|halloween"
+  },
+  {
+   "name": "White Bat Audio",
+   "channel_id": "UC_6hQy4elsyHhCOskZo0U5g",
+   "rules": "whitebat",
+   "searches": [
+    "darksynth",
+    "cyberpunk",
+    "horror synth",
+    "dark tension",
+    "thriller"
+   ],
+   "moods": [
+    [
+     "dark|cyberpunk|industrial|horror|sci.?fi|metal|midtempo|noir|synthwave|tension|thriller",
+     "high_tension"
+    ]
+   ],
+   "never": "playlist|\\bmix\\b|chill|80s"
+  },
+  {
+   "name": "Scott Buckley",
+   "channel_id": "UCUuUqWLLsUjheuYkP9AWxTA",
+   "rules": "cc-by",
+   "searches": [
+    "emotional piano CC-BY",
+    "cinematic strings CC-BY",
+    "dark tension CC-BY"
+   ],
+   "moods": [
+    [
+     "tension|dark|epic|hybrid|trailer|action|suspense|menac|ominous",
+     "high_tension"
+    ],
+    [
+     "emotional|piano|neoclassical|ambient|strings|cinematic|orchestral|sad|melanchol|romantic|uplifting",
+     "emotional_slowed"
+    ]
+   ],
+   "never": "halloween|polka|christmas|festive|stream|album|music from"
+  }
  ],
  "playlists": [
-  {"name": "NCS Slowed + Reverb", "url": "", "rules": "none", "mood": "phonk_hype", "vibes": ["cold_badass_aura", "chaotic_hype"], "off": true, "why": "The link came without its end. NCS also forbids changed versions, and the slowed ones on YouTube are made by fans; the original NCS songs come from the feed."},
-  {"name": "NCMFYT Brazilian Funk", "url": "https://www.youtube.com/playlist?list=PLkicrykINd7dGtxI14746vDSnCRqIKK1l", "rules": "ncmfyt", "channel_id": "UCJuqSUE03Ly6xelZYEY4OqA", "mood": "phonk_hype", "vibes": ["cold_badass_aura", "chaotic_hype"], "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children"},
-  {"name": "NCMFYT Aura Phonk", "url": "https://www.youtube.com/playlist?list=PLkicrykINd7d5nfgUEWrQYKe698HiuWPg", "rules": "ncmfyt", "channel_id": "UCJuqSUE03Ly6xelZYEY4OqA", "mood": "phonk_hype", "vibes": ["cold_badass_aura"], "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children"},
-  {"name": "NCMFYT Dark Electronic", "url": "https://www.youtube.com/playlist?list=PLkicrykINd7dilKtRXd_B2ztD2wsY0As7", "rules": "ncmfyt", "channel_id": "UCJuqSUE03Ly6xelZYEY4OqA", "mood": "high_tension", "vibes": ["dark_high_tension"], "only": "dark|cyberpunk|breakcore|midtempo", "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children|chill|romantic|sad"},
-  {"name": "NCMFYT Sad Music", "url": "https://www.youtube.com/playlist?list=PLkicrykINd7dEA7h5B7_t1YPMLub5AU1Y", "rules": "ncmfyt", "channel_id": "UCJuqSUE03Ly6xelZYEY4OqA", "mood": "emotional_slowed", "vibes": ["heartbreak_emotional"], "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children|car phonk|hexxed|hoax"},
-  {"name": "Mid9PHONK 150 Slowed Phonk", "url": "https://www.youtube.com/playlist?list=PLoHmsrA6cSetLwuHO5vGi-eUGp0Tzl82i", "rules": "none", "mood": "phonk_hype", "vibes": ["dark_high_tension", "cold_badass_aura"], "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children"},
-  {"name": "Little clouds, slowed + reverb", "url": "https://www.youtube.com/playlist?list=PLx-SCpq1Bh18XWGyWFBOXjDKfvi9VwXuz", "rules": "none", "mood": "emotional_slowed", "vibes": ["heartbreak_emotional", "romantic_euphoria"], "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children"}
+  {
+   "name": "NCS Slowed + Reverb",
+   "url": "https://www.youtube.com/playlist?list=PLZYORaPSAQXVqewZjR9d0cV4UkgugZphq",
+   "rules": "none",
+   "mood": "phonk_hype",
+   "vibes": [
+    "cold_badass_aura",
+    "chaotic_hype"
+   ],
+   "why": "Made by a fan channel (HIGH SPEED PROJECT). NCS forbids changed versions of its songs, so these have no licence and only play when no licensed song fits; the original NCS songs come from the feed.",
+   "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children"
+  },
+  {
+   "name": "NCMFYT Brazilian Funk",
+   "url": "https://www.youtube.com/playlist?list=PLkicrykINd7dGtxI14746vDSnCRqIKK1l",
+   "rules": "ncmfyt",
+   "channel_id": "UCJuqSUE03Ly6xelZYEY4OqA",
+   "mood": "phonk_hype",
+   "vibes": [
+    "cold_badass_aura",
+    "chaotic_hype"
+   ],
+   "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children"
+  },
+  {
+   "name": "NCMFYT Aura Phonk",
+   "url": "https://www.youtube.com/playlist?list=PLkicrykINd7d5nfgUEWrQYKe698HiuWPg",
+   "rules": "ncmfyt",
+   "channel_id": "UCJuqSUE03Ly6xelZYEY4OqA",
+   "mood": "phonk_hype",
+   "vibes": [
+    "cold_badass_aura"
+   ],
+   "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children"
+  },
+  {
+   "name": "NCMFYT Dark Electronic",
+   "url": "https://www.youtube.com/playlist?list=PLkicrykINd7dilKtRXd_B2ztD2wsY0As7",
+   "rules": "ncmfyt",
+   "channel_id": "UCJuqSUE03Ly6xelZYEY4OqA",
+   "mood": "high_tension",
+   "vibes": [
+    "dark_high_tension"
+   ],
+   "only": "dark|cyberpunk|breakcore|midtempo",
+   "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children|chill|romantic|sad"
+  },
+  {
+   "name": "NCMFYT Sad Music",
+   "url": "https://www.youtube.com/playlist?list=PLkicrykINd7dEA7h5B7_t1YPMLub5AU1Y",
+   "rules": "ncmfyt",
+   "channel_id": "UCJuqSUE03Ly6xelZYEY4OqA",
+   "mood": "emotional_slowed",
+   "vibes": [
+    "heartbreak_emotional"
+   ],
+   "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children|car phonk|hexxed|hoax"
+  },
+  {
+   "name": "Mid9PHONK 150 Slowed Phonk",
+   "url": "https://www.youtube.com/playlist?list=PLoHmsrA6cSetLwuHO5vGi-eUGp0Tzl82i",
+   "rules": "none",
+   "mood": "phonk_hype",
+   "vibes": [
+    "dark_high_tension",
+    "cold_badass_aura"
+   ],
+   "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children"
+  },
+  {
+   "name": "Little clouds, slowed + reverb",
+   "url": "https://www.youtube.com/playlist?list=PLx-SCpq1Bh18XWGyWFBOXjDKfvi9VwXuz",
+   "rules": "none",
+   "mood": "emotional_slowed",
+   "vibes": [
+    "heartbreak_emotional",
+    "romantic_euphoria"
+   ],
+   "never": "sped up|\\bmix\\b|playlist|nightcore|\\bshorts\\b|children"
+  }
  ],
- "picks": [],
+ "picks": [
+  {
+   "name": "Undertow by Scott Buckley (sad piano, BreakingCopyright)",
+   "url": "https://www.youtube.com/watch?v=3TKghKSDnEM",
+   "from": "BreakingCopyright",
+   "mood": "emotional_slowed",
+   "vibes": [
+    "heartbreak_emotional"
+   ]
+  },
+  {
+   "name": "Sad Emotional Piano, slowed down (DS Productions)",
+   "url": "https://www.youtube.com/watch?v=w3wcTRFQ-zc",
+   "mood": "emotional_slowed",
+   "vibes": [
+    "heartbreak_emotional"
+   ]
+  },
+  {
+   "name": "Worlds by Aylex (dreamy slow piano, Free To Use)",
+   "url": "https://www.youtube.com/watch?v=8HfSzFz96Jk",
+   "mood": "emotional_slowed",
+   "vibes": [
+    "romantic_euphoria",
+    "heartbreak_emotional"
+   ]
+  }
+ ],
  "jamendo": [
-  ["phonk+trap+dark", "phonk_hype"],
-  ["cinematic+tension+dark", "high_tension"],
-  ["emotional+piano+strings", "emotional_slowed"]
+  [
+   "phonk+trap+dark",
+   "phonk_hype"
+  ],
+  [
+   "cinematic+tension+dark",
+   "high_tension"
+  ],
+  [
+   "emotional+piano+strings",
+   "emotional_slowed"
+  ]
  ],
  "repositories": [
-  {"repo": "wyzowl/sfx-kit", "short": "wyz", "layout": "sounds.json", "licence_file": "LICENSE", "take": {"riser": "^riser-|^reverse-whoosh-(?:medium|long)", "impact": "^cinematic-|^boom-|^bass-(?:808|sub)|^impact-(?:deep|heavy)", "whoosh": "^whoosh-"}},
-  {"repo": "soundza/soundkit", "short": "sza", "layout": "registry", "licence_file": "LICENSE-AUDIO", "take": {"riser": "^riser$", "impact": "^impact$", "whoosh": "^whoosh$"}, "beds": ["insistent", "cinematic-synth-pad", "now-thats-automation", "cyberpunk-moonlight-sonata"]},
-  {"repo": "Barty-Bart/motion-graphics", "short": "mg", "layout": "folder", "licence_file": "skills/sound-effects/LICENSES.md", "take": {"riser": "/sfx/riser/fs", "impact": "/sfx/impact/(?:fs|kenney-sci)", "whoosh": "/sfx/(?:whoosh|transition)/fs"}}
+  {
+   "repo": "wyzowl/sfx-kit",
+   "short": "wyz",
+   "layout": "sounds.json",
+   "licence_file": "LICENSE",
+   "take": {
+    "riser": "^riser-|^reverse-whoosh-(?:medium|long)",
+    "impact": "^cinematic-|^boom-|^bass-(?:808|sub)|^impact-(?:deep|heavy)",
+    "whoosh": "^whoosh-"
+   }
+  },
+  {
+   "repo": "soundza/soundkit",
+   "short": "sza",
+   "layout": "registry",
+   "licence_file": "LICENSE-AUDIO",
+   "take": {
+    "riser": "^riser$",
+    "impact": "^impact$",
+    "whoosh": "^whoosh$"
+   },
+   "beds": [
+    "insistent",
+    "cinematic-synth-pad",
+    "now-thats-automation",
+    "cyberpunk-moonlight-sonata"
+   ]
+  },
+  {
+   "repo": "Barty-Bart/motion-graphics",
+   "short": "mg",
+   "layout": "folder",
+   "licence_file": "skills/sound-effects/LICENSES.md",
+   "take": {
+    "riser": "/sfx/riser/fs",
+    "impact": "/sfx/impact/(?:fs|kenney-sci)",
+    "whoosh": "/sfx/(?:whoosh|transition)/fs"
+   }
+  }
  ],
  "effects": [
-  {"id": "NZmaRkrUjBU", "about": "10 risers (SFXMint)", "kind": "riser"},
-  {"id": "aqaJ-Jt2JOA", "about": "10 suspense risers (Sound Effects For All)", "kind": "riser"},
-  {"id": "kFMYJMReHXo", "about": "15 impacts (Sound Effects For All)", "kind": "impact"},
-  {"id": "OIfj9JAb0ps", "about": "10 impacts and hits (Sound Effects For All)", "kind": "impact"},
-  {"id": "c3AQkWMz75Q", "about": "10 whooshes (SFXMint)", "kind": "whoosh"}
+  {
+   "id": "NZmaRkrUjBU",
+   "about": "10 risers (SFXMint)",
+   "kind": "riser"
+  },
+  {
+   "id": "aqaJ-Jt2JOA",
+   "about": "10 suspense risers (Sound Effects For All)",
+   "kind": "riser"
+  },
+  {
+   "id": "kFMYJMReHXo",
+   "about": "15 impacts (Sound Effects For All)",
+   "kind": "impact"
+  },
+  {
+   "id": "OIfj9JAb0ps",
+   "about": "10 impacts and hits (Sound Effects For All)",
+   "kind": "impact"
+  },
+  {
+   "id": "c3AQkWMz75Q",
+   "about": "10 whooshes (SFXMint)",
+   "kind": "whoosh"
+  }
  ]
 }

@@ -43,6 +43,8 @@ YouTube often blocks rented machines with "Sign in to confirm you're not a bot".
 | `IG_COOKIES_TXT` | optional: `credentials/ig_cookies.txt`, a spare Instagram account's cookies (instagram.com only) |
 | `REDDIT_COOKIES_TXT` | optional: `credentials/reddit_cookies.txt`, a spare Reddit account's cookies (reddit.com only) |
 | `REDDIT_APP_JSON` | optional: Reddit's own app login, `{"client_id": "...", "client_secret": "..."}`. Used before Pullpush, which often refuses GitHub's computers |
+| `TG_API_ID`, `TG_API_HASH`, `TG_SESSION_STRING` | optional: scene packs from public Telegram channels. The first two are free at my.telegram.org; put them in `.env`, then `python tools\telethon_harvester.py --login` makes the third. It is a full login to that Telegram account, so use a second account. List the channels in `config/vault_sources.json` (`telegram_channels`) |
+| `RESIDENTIAL_PROXY_URL` | optional: a proxy for YouTube lookups on GitHub (`http://name:password@host:port`). Downloads never use it. YouTube often ties a video link to the address that asked, so test it with a small plan before paying for one |
 
 A cookies file is as good as the password, and a site can ban an account that a program uses, so use spare accounts. Sites often refuse GitHub's computers even with a login.
 

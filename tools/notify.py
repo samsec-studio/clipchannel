@@ -35,9 +35,18 @@ def gh(*args): return subprocess.run(["gh", "release", *args], capture_output=Tr
 def crypt(src, dst, decrypt=False):
     subprocess.run(["openssl", "enc", *(["-d"] if decrypt else ["-salt"]), "-aes-256-cbc", "-pbkdf2", "-pass", "env:ARTIFACT_KEY", "-in", str(src), "-out", str(dst)], check=True, capture_output=True)
 
+def cleared(path):
+    """The lock on the way out (user, 2026-12-31): no video of any channel leaves without a passed protagonist check of this very file."""
+    import sys; root = str(Path(__file__).resolve().parents[1]); sys.path[:0] = [] if root in sys.path else [root]
+    import visual_director
+    r = visual_director.cleared(path)
+    if not r["passed"]: print("not sent: " + r["why"], flush=True)
+    return r["passed"]
+
 def hold(path, post, meta):
     """Puts a clip and its caption in the release until it is approved. Its id (which says nothing about the post), or None when that is not possible here."""
     if not (shutil.which("gh") and shutil.which("openssl") and os.environ.get("ARTIFACT_KEY") and os.environ.get("GH_TOKEN")): return None
+    if not cleared(path): return None
     import hook_lab, mixer; meta = hook_lab.add(path, meta); meta = {**meta, "description": mixer.with_credit(meta.get("description", ""), path), "music_tag": mixer.credit_of(path, short=True)}      # the song's credit goes with it
     vid = hmac.new(os.environ["ARTIFACT_KEY"].encode(), str(post).encode(), "sha256").hexdigest()[:16]
     try:
@@ -53,7 +62,7 @@ def hold(path, post, meta):
 
 def video(path, caption="", approve=None, skip=None):
     """approve: an id from hold() (a NEARR Reddit clip), "one:<id>" for a held clip of any account, or "drip:<id>" for a clip in the vault, puts the approve button under the video. skip: an id from hold() adds a button that leaves the clip out of "Approve & Schedule All"."""
-    if not ready(): return False
+    if not ready() or not cleared(path): return False
     f = Path(path)
     if f.stat().st_size > 49_000_000: f = fit(f)
     if f.stat().st_size > 49_000_000: return message(f"{caption}\n(the video is over Telegram's 50 MB limit for bots)")
@@ -68,7 +77,7 @@ def video(path, caption="", approve=None, skip=None):
 
 def document(path, caption=""):
     """The untouched file (Telegram shows it as a file, not as a compressed preview). Bots may send 50 MB."""
-    if not ready(): return False
+    if not ready() or not cleared(path): return False
     f = Path(path)
     if f.stat().st_size > 49_000_000: f = fit(f)
     b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("disable_content_type_detection", "true")))

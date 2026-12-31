@@ -13,6 +13,7 @@ It does not disguise itself as a browser. The videos belong to the people who ma
 import argparse, base64, http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
+import quality_gate
 from common import LOGINS, saved, site, ytdlp
 AGENT = "windows:clip-scout:1.0 (personal research, post details only)"
 SAVED, LOGIN = ROOT / "temp/reddit", ROOT / "credentials/reddit.json"
@@ -101,7 +102,7 @@ def top_comments(pid, head, n=5):
 
 def subreddits(c, category): return ONLY or c["niches"].get(category, {}).get("subreddits") or c["reddit_subreddits"]
 
-def least(c, category): return c["niches"].get(category, {}).get("min_score") or c["reddit"]["min_score"]      # upvotes a post needs
+def least(c, category): return max(quality_gate.rules()["reddit_score"], c["niches"].get(category, {}).get("min_score") or c["reddit"]["min_score"])      # upvotes a post needs; at least 88% of its votes must be upvotes too (user, 2026-12-31)
 
 def listings(c, head, category="wasted_meme"):
     """Yields (where it came from, a listing in Reddit's shape): the official app login, or else Pullpush's all-time top."""
@@ -137,7 +138,7 @@ def posts(category="wasted_meme"):
             n = 0
             for d in (q["data"] for q in data.get("data", {}).get("children", [])):
                 v = ((d.get("secure_media") or d.get("media") or {}) or {}).get("reddit_video") or {}
-                if d.get("subreddit", "").lower() not in wanted or not d.get("is_video") or d.get("over_18") or d.get("removed_by_category") or not r["min_seconds"] <= v.get("duration", 0) <= r["max_seconds"] or d.get("score", 0) < least(c, category): continue
+                if d.get("subreddit", "").lower() not in wanted or not d.get("is_video") or d.get("over_18") or d.get("removed_by_category") or not r["min_seconds"] <= v.get("duration", 0) <= r["max_seconds"] or d.get("score", 0) < least(c, category) or not quality_gate.popular(d): continue
                 h = max((time.time() - float(d["created_utc"])) / 3600, 1); s, k = d["score"], d.get("num_comments", 0); n += 1; SEEN[d["id"]] = d
                 out[d["id"]] = {"platform": "Reddit", "id": d["id"], "title": d["title"][:140], "url": "https://www.reddit.com" + d["permalink"], "creator": "u/" + d.get("author", "?"), "subreddit": d["subreddit"], "views": s, "likes": s, "comments": k, "shares": d.get("num_crossposts", 0), "duration": v["duration"], "height": v.get("height"), "posted": float(d["created_utc"]), "video": video_of(d)[1], "hours_old": round(h, 1), "views_per_hour": round(s / h, 1), "score": round(s / h * d.get("upvote_ratio", 1) * (1 + 30 * d.get("num_crossposts", 0) / max(s, 1)), 1), "exact": True, "description": "", "cover": d.get("thumbnail"), "niche": category}
             print(f"reddit  {name}: {n} fit", flush=True)

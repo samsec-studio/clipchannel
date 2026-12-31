@@ -87,7 +87,8 @@ def _fetch(url, a, b, out, height):
     F = [f for f in every if f.get("protocol") == "https" and f.get("url") and f.get("ext") in ("mp4", "m4a")]
     V = [f for f in F if f.get("acodec") == "none" and (f.get("vcodec") or "").startswith(("avc1", "av01")) and (f.get("height") or 0) <= height and ((f.get("height") or 0) >= 1080 or (f.get("width") or 0) >= 1900)]; A = [f for f in F if f.get("vcodec") == "none" and "drc" not in f["format_id"]]
     if not V or not A: raise RuntimeError("no direct 1080p mp4")
-    v = max(V, key=lambda f: (f["height"], -(f.get("tbr") or 9e9))); W = [f for f in every if f.get("protocol") == "https" and f.get("url") and f.get("ext") == "webm" and f.get("acodec") == "none" and v["height"] < (f.get("height") or 0) <= height]; v = max(W, key=lambda f: (f["height"], -(f.get("tbr") or 9e9))) if W else v      # a webm only when it is larger than every mp4
+    best = lambda f: (f["height"], (f.get("fps") or 0) > 50, f.get("tbr") or 0); v = max(V, key=best)      # the largest, then 60 pictures a second, then the richest stream (user, 2026-12-31)
+    W = [f for f in every if f.get("protocol") == "https" and f.get("url") and f.get("ext") == "webm" and f.get("acodec") == "none" and v["height"] < (f.get("height") or 0) <= height]; v = max(W, key=best) if W else v      # a webm only when it is larger than every mp4
     au = max(A, key=lambda f: (f.get("language_preference") or 0, f.get("abr") or f.get("tbr") or 0)); d = Path(tempfile.mkdtemp())      # the original language first
     try:
         with cf.ThreadPoolExecutor(2) as ex: (tv, n1), (ta, n2) = ex.map(lambda q: part(q[0], a, b, d / q[1]), [(v, "v." + v["ext"]), (au, "a.m4a")])

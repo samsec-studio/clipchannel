@@ -22,13 +22,15 @@ def master():
     return ["-c:v", "libx264", "-preset", "fast", "-profile:v", "high", "-crf", "17", "-maxrate", "18M", "-bufsize", "36M", "-pix_fmt", "yuv420p"]
 SWS = "lanczos+accurate_rnd+full_chroma_int"           # every resize and colour conversion of a finished video
 CAS = "cas=0.80"                                       # contrast adaptive sharpening of a finished video
+# THE look of every preset (user, 2026-12-31, from the football shots of the first weekly edit, 10/10): deep blacks and bright tops, more colour where there was little, local contrast; CAS follows it. One place: never a second grade beside it.
+POP = "curves=all='0/0 0.10/0.065 0.28/0.235 0.55/0.575 0.80/0.865 1/1',vibrance=intensity=0.32,eq=saturation=1.06,unsharp=13:13:0.20:5:5:0"
 def rate(native):
     """Frames a second of a finished video: 60, or 59.94 when the footage itself runs on that clock."""
     return 60 * 1000 / 1001 if any(abs(native - q * 1000 / 1001) < .004 for q in (24, 30, 60)) else 60.0
 
-def run_tree(cmd, timeout):
+def run_tree(cmd, timeout, env=None):
     """Run a program; if it hangs, stop it and everything it started. Returns (code, output, errors); code None = timed out."""
-    p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, **({} if WINDOWS else {"start_new_session": True})); code = 0
+    p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, env=env, **({} if WINDOWS else {"start_new_session": True})); code = 0
     try: o, e = p.communicate(timeout=timeout); code = p.returncode
     except subprocess.TimeoutExpired:
         if WINDOWS: subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)], capture_output=True)
@@ -65,7 +67,33 @@ def ytdlp(*args, timeout=900, cookies=True):
         r = _ytdlp("--extractor-args", f"youtube:player_client={clients}", *args, timeout=left, cookies=login)
     return r if r[0] == 0 else first
 
+LOOKUP = {"-J", "--dump-json", "--dump-single-json", "--flat-playlist", "--simulate", "--print"}
+def proxied(args):
+    """The environment for a YouTube lookup on GitHub when the secret RESIDENTIAL_PROXY_URL is set, else None. Only questions (a few KB) go that way, never a download.
+    It is handed over as a variable, so that the address and its password are in no command line."""
+    url = os.environ.get("RESIDENTIAL_PROXY_URL", "").strip()
+    if not url or not os.environ.get("GITHUB_ACTIONS") or not re.match(r"(?:https?|socks5h?)://", url) or not LOOKUP & set(map(str, args)) or "-o" in args or "--download-sections" in args: return None
+    if not any(re.search(r"youtube\.com/|youtu\.be/|^ytsearch", str(a)) for a in args): return None
+    return {**os.environ, "HTTP_PROXY": url, "HTTPS_PROXY": url, "ALL_PROXY": url, "NO_PROXY": ""}
+
+def hush(text):
+    """An error message without the proxy's address, name or password."""
+    url = os.environ.get("RESIDENTIAL_PROXY_URL", "").strip()
+    if not url: return text
+    q = urllib.parse.urlsplit(url)
+    for x in sorted({url, q.netloc, q.hostname, q.username, q.password} - {None, ""}, key=len, reverse=True): text = text.replace(x, "***")
+    return text
+
 def _ytdlp(*args, timeout=900, cookies=True):
+    """yt-dlp with the right login; a lookup on GitHub goes through the proxy when there is one, and without it when the proxy fails."""
+    env = proxied(args)
+    if env:
+        code, out, err = _ask(*args, timeout=timeout, cookies=cookies, env=env)
+        if code == 0 or REFUSED.search(err): return code, out, hush(err)
+        warn("the proxy did not work, so YouTube was asked directly")
+    code, out, err = _ask(*args, timeout=timeout, cookies=cookies); return code, out, hush(err)
+
+def _ask(*args, timeout=900, cookies=True, env=None):
     """yt-dlp with the right login. Instagram and Reddit addresses: their file in credentials/, or else (on this PC) the Chrome login. Other addresses: credentials/cookies.txt when cookies=True.
     Each run gets its own copy of a file, because yt-dlp rewrites it and several can run at once."""
     s = next(filter(None, map(site, args)), None); own = LOGINS.get(s); f = own or (COOKIES if cookies else None); d = None; ck = []; chrome = False
@@ -74,7 +102,7 @@ def _ytdlp(*args, timeout=900, cookies=True):
     elif own and not os.environ.get("GITHUB_ACTIONS"): chrome = True; ck = ["--cookies-from-browser", "chrome"]
     elif s == "instagram.com": why = f"Instagram skipped: no login. Add credentials/{own.name}."; warn(why); return 1, "", why
     try:
-        code, out, err = run_tree([*cmd, *ck, *map(str, args)], timeout)
+        code, out, err = run_tree([*cmd, *ck, *map(str, args)], timeout, env)
         if chrome and code != 0 and NO_CHROME.search(err):
             warn(f"the Chrome login could not be read for {s} (close Chrome, or add credentials/{own.name})" + (": skipped" if s == "instagram.com" else ": asking without a login"))
             if s != "instagram.com": return run_tree([*cmd, *map(str, args)], timeout)

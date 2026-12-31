@@ -28,5 +28,5 @@ runs:
         sudo apt-get install -y -qq --no-install-recommends ffmpeg libass9 libegl1 libgles2
         ffmpeg -hide_banner -filters | grep -wE "ass|cas|hqdn3d|lut3d|zoompan"
         pip install -q -r requirements-ci.txt
-        pip install -q --no-deps mediapipe==1.5.0
+        pip install -q --no-deps mediapipe==1.5.0 scenedetect==0.7.4
         python asset_vault.py

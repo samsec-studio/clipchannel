@@ -1,0 +1,58 @@
+name: Fetch footage for the vault
+# The PC does this every day (fetch_vault.py). Here it is a second way, off until the repository variable CLOUD_FETCH is "on" or somebody starts it by hand:
+# YouTube often refuses GitHub's machines. Then the Telegram channels and the single shots already in the vault are used.
+on:
+  schedule:
+    - cron: "41 1 * * *"      # 02:41 WAT, before the daily render at 05:00
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: fetch-vault
+  cancel-in-progress: false
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+jobs:
+  fetch:
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.CLOUD_FETCH == 'on' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/cache/restore@v4          # what was used already
+        with:
+          path: state
+          key: fetch-state-none
+          restore-keys: fetch-state-
+      - name: Write the logins
+        env:
+          YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+        run: python tools/ci_secrets.py
+      - name: Find, check and store footage
+        env:
+          RESIDENTIAL_PROXY_URL: ${{ secrets.RESIDENTIAL_PROXY_URL }}
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION_STRING: ${{ secrets.TG_SESSION_STRING }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          mkdir -p temp logs plans work state
+          python sound_harvester.py --pull > /dev/null 2>&1 || true
+          if python fetch_vault.py --yes --force > logs/fetch.txt 2>&1; then tail -n 1 logs/fetch.txt | grep -E "^[0-9]+ packages added\.$" || true; else echo "::warning::nothing could be fetched"; fi
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: state
+          key: fetch-state-${{ github.run_id }}
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp output work plans/*.json logs .env

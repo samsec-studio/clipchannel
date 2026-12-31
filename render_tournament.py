@@ -155,6 +155,8 @@ def couples(keep, lane="couples"):
             subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
             video = ROOT / f"output/{plan.stem}.mp4"
             if not qa_check.check(video, quiet=True)["passed"]: tried.append("failed the picture and sound check"); print("passed over: " + tried[-1]); continue
+            who = visual_director.cleared(video)
+            if not who["passed"]: tried.append(who["why"]); print("passed over: " + tried[-1]); continue
         except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x: tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be made ({type(x).__name__})")); print("passed over: " + tried[-1]); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"

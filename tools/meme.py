@@ -13,12 +13,11 @@ import cv2
 import caps, look, mixer, speech, story_gate
 from global_twin import phrases, split
 import branding, cover_maker, sponsor
-from common import CAS, FONT, FONTS, ROOT, SWS, WINDOWS, master
+from common import CAS, FONT, FONTS, POP, ROOT, SWS, WINDOWS, master
 from look import U, W, H
 
 PAD_X = 56 * U
-GRADE = "eq=contrast=1.08:saturation=1.12,hqdn3d=1.2:1.2:5:5"
-ROMANCE = "eq=contrast=1.05:saturation=1.08:gamma=1.03,colorbalance=rh=0.03:gh=0.01:bh=-0.02,hqdn3d=1.2:1.2:5:5"      # couples (user, 2026-12-30)
+CLEAN = "hqdn3d=1.2:1.2:5:5"                           # a light clean-up; the colours are those of every preset (POP)
 CAPTION_TOP, CAPTION_GAP = int(.08 * H), int(50 * U)                     # never above this; its distance to the video
 VIDEO_TOP, VIDEO_END = int(.24 * H), int(.78 * H)              # where the video may be
 def font_file():
@@ -94,7 +93,6 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     if not 6 <= total <= 20: print(f"note: {total:.1f}s; this layout works best between 8 and 18 seconds")
     at = 0; chains = []; inputs = []; audio = []; heights = []; fps = 60; words = []
     png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
-    grade = ROMANCE if branding.channel_of(p) == "channel_nearr" else GRADE
     sizes = [json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0] for f, _ in files]
     lines, box = header(p["caption"], png, min(middle - int(min(VH, W * q["height"] / q["width"])) // 2 for q in sizes), branding.handle(p))     # the highest video edge
     for i, (s, (f, off)) in enumerate(zip(segs, files)):
@@ -103,7 +101,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         a = s["start"] - off; n = int(round((s["end"] - s["start"]) * fps)); d = n / fps
         words += [{"w": p.get("fix", {}).get(w["w"], w["w"]), "piece": i, "lim": at + d, "s": at + max(0, w["s"] - a), "e": min(at + d, at + w["e"] - a)} for w in W_[f] if a <= (w["s"] + w["e"]) / 2 < a + d]
         j = len(chains); inputs += ["-ss", f"{a:.3f}", "-t", f"{d + .2:.3f}", "-i", str(f)]
-        chains.append(f"[{j}:v]fps={fps},trim=end_frame={n},setpts=PTS-STARTPTS,{grade},scale={W}:{VH}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags={SWS},{CAS},pad={W}:{H}:(ow-iw)/2:{middle}-ih/2:black,setsar=1[v{j}]")
+        chains.append(f"[{j}:v]fps={fps},trim=end_frame={n},setpts=PTS-STARTPTS,{CLEAN},scale={W}:{VH}:force_original_aspect_ratio=decrease:force_divisible_by=2:flags={SWS},{POP},{CAS},pad={W}:{H}:(ow-iw)/2:{middle}-ih/2:black,setsar=1[v{j}]")
         x = mixer.read(f, a, d); k = int(.006 * mixer.SR); r = np.linspace(0, 1, k)[:, None]
         if len(x) > 2 * k: x[:k] *= r; x[-k:] *= r[::-1]
         audio.append(x[:int(d * mixer.SR)]); audio[-1] = np.pad(audio[-1], ((0, int(d * mixer.SR) - len(audio[-1])), (0, 0))); at += d
