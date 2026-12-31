@@ -3,8 +3,11 @@
  "tries": 5,
  "_quality": "tools/quality_gate.py: nothing below these numbers is downloaded or stored. min_kbps is the best stream YouTube offers at 1080 lines or more; heat_peak is the most replayed part after the opening, or else views_a_day counts.",
  "quality": {"min_height": 1080, "min_kbps": 2500, "heat_peak": 0.75, "views_a_day": 1000, "min_detail": 0.28, "reddit_score": 1000, "reddit_ratio": 0.88},
- "_telegram": "Public Telegram channels that share scene packs (tools/telethon_harvester.py), for example {\"name\": \"somechannel\", \"channel\": \"channel_lumacue\"}. Nothing happens while the list is empty or TG_API_ID, TG_API_HASH and TG_SESSION_STRING are not set.",
- "telegram_channels": [],
+ "_telegram": "Public Telegram channels that share scene packs (tools/telethon_harvester.py), for example {\"name\": \"somechannel\", \"channel\": \"channel_lumacue\"}. \"match\" picks the packs by title, \"kind\" is kdrama or sport. Nothing happens while the list is empty or TG_API_ID, TG_API_HASH and TG_SESSION_STRING are not set.",
+ "telegram_channels": [
+  {"name": "ScenepacksbyBeneG", "channel": "channel_lumacue", "match": "squid ?game"},
+  {"name": "UnrealScenepacks", "channel": "channel_lumacue", "kind": "sport", "match": "messi"}
+ ],
  "pillars": {
   "channel_doomroast": [
    {"name": "action_scenes", "about": "High-tension Hollywood action and thriller scenes", "engine": "scene", "kind": "movie_action", "look": "action_cinema", "seconds": [14, 58], "hits": true, "lang": "en", "never_channels": ["movieclips", "binge society", "boxoffice", "flashback fm", "netflix", "tvn", "sbs", "kbs", "mbc", "jtbc", "prime video", "hbo", "warner", "universal pictures", "sony pictures", "lionsgate", "paramount", "crunchyroll", "viki", "iqiyi", "wetv", "rotten tomatoes", "filmisnow", "joblo", "ufc", "formula 1", "espn"], "queries": ["john wick scene 4k", "the equalizer hardware store scene 4k", "extraction one take scene 4k", "nobody bus fight scene 4k", "sicario border scene 4k", "den of thieves heist scene 4k", "heat shootout scene 4k", "jack reacher fight scene 4k", "taken fight scene 4k", "collateral alley scene 4k"], "match": "john wick|equalizer|extraction|\\bnobody\\b|sicario|den of thieves|\\bheat\\b|reacher|\\btaken\\b|collateral|wrath of man|bourne"},
