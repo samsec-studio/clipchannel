@@ -46,7 +46,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |
           mkdir -p temp logs plans work state
-          python sound_harvester.py --pull > /dev/null 2>&1 || true
+          python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
           if python fetch_vault.py --yes --force > logs/fetch.txt 2>&1; then tail -n 1 logs/fetch.txt | grep -E "^[0-9]+ packages added\.$" || true; else echo "::warning::nothing could be fetched"; fi
       - uses: actions/cache/save@v4
         if: always()

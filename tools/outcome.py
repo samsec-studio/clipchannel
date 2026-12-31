@@ -41,7 +41,7 @@ def listen():
 
 def report(who, reasons, missing=0):
     """The message for a channel that made nothing. reasons: one line for every clip that was tried."""
-    lines = [f"{who}: 0 clips this run, nothing was posted."]
+    lines = [f"⚠️ {who}: 0 clean clips passed. Nothing was drawn as a replacement and nothing was posted."]
     if reasons: lines += ["What happened:"] + [f"• {n}x {r}" if n > 1 else f"• {r}" for r, n in collections.Counter(reasons).most_common(8)]
     if missing: lines.append(f"• {missing} job{'s' if missing > 1 else ''} stopped without a report (look for a red job on GitHub)")
     if reasons and all(r.startswith(tuple(FETCH)) for r in reasons): lines.append("The videos could not be fetched, so the score was never reached.")

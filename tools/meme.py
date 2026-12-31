@@ -1,7 +1,8 @@
 """wasted_meme layout: ONE clip on a pure black 1440x2560 screen (1080p source or better).
 White bold lowercase caption 67 px above the video's top edge (never above 8%), the whole video centred between 24% and 78% in its own shape
 (nothing is cropped or zoomed, so faces and the source's own marks stay), and the handle small and grey in the bottom black area.
-No subtitles (unless "force_subtitles"), a light contrast and sharpness grade, no shakes, flashes or music.
+No subtitles (unless "force_subtitles"), a light contrast and sharpness grade, no shakes or flashes. A quiet verified song lies under the original sound, its drop on the punch
+(user, 2026-12-31: no video goes out with its raw sound alone). Only Doomroast has this look (tools/routing.py).
 Everything is drawn by ffmpeg in one pass. make_clip.py calls this when a plan has "style": "wasted_meme".
 Plan: {"style": "wasted_meme", "caption": "...", "source": "...mp4", "offset": 0, "segments": [{"start": 1.0, "end": 14.5}],
        "punch": 8.2, "sfx": [{"t": 8.4, "sound": "vine_boom"}]}      times are on the stream's clock; sounds play only when listed
@@ -117,6 +118,12 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         if s is None: continue
         if c["sound"] not in lib: raise SystemExit(f"Unknown sound '{c['sound']}'. Available: {', '.join(sorted(lib))}")
         o = lib[c["sound"]][0]; t = sum(q["end"] - q["start"] for q in segs[:segs.index(s)]) + c["t"] - s["start"]; x = mixer.read(mixer.AUDIO / o["file"]); x *= mixer.db(c.get("db", -9)) / max(1e-4, np.abs(x).max()); i = max(0, int((t - o["hit"]) * mixer.SR)); x = x[:max(0, len(sound) - i)]; sound[i:i + len(x)] += x; log.append(f"{t:.1f}s {c['sound']}")
+    import mood_matcher, vibe_matcher
+    at_ = next((sum(q["end"] - q["start"] for q in segs[:i]) + punch - s["start"] for i, s in enumerate(segs) if punch is not None and s["start"] <= punch < s["end"]), .6 * total); song = p.get("music", "auto"); kind = "jaw_meme" if p.get("judge") == "jaw_meme" else "wasted_meme"
+    if song in (None, "off", "auto"): song = vibe_matcher.match(kind, p.get("vibe"), at_, total); song = song and str(ROOT / song)
+    if not song: raise SystemExit("Not rendered: " + vibe_matcher.NO_SONG + ".")
+    music = mixer.pick(at_, total, song); beat = music[1]; hits = mixer.hit_grid(*music, total + 1); near = float(hits[np.abs(hits - at_).argmin()]) - at_ if len(hits) else 0.0; music = (music[0], beat, music[2] + (near if abs(near) < .25 else 0))      # the hit of the song that is nearest to the punch lands on it
+    bed = mixer.song_layer(music, total, mixer.talking(words, len(sound)), (-27, -21)); lift_ = -14 - mixer.lufs(sound); sound = sound * mixer.db(np.clip(lift_, -20, 16)); fx = mixer.effects([(at_, "riser_1s", -24), (at_, "sub_drop", -17)] if punch is not None else [], total)[:len(sound)]; sound = sound + mixer.sidechain(bed, sound, 3.0) + np.pad(fx, ((0, len(sound) - len(fx)), (0, 0))); track = Path(music[0]).resolve()
     wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, *p.get("ends", (True, True)))
     n = len(chains); extra = []; more = []                              # pictures laid over everything: (file, overlay position)
     logo = sponsor.logo()
@@ -133,7 +140,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         if punch is not None and s["start"] <= punch < s["end"]: peak = before + punch - s["start"]
         before += s["end"] - s["start"]
     clip_title = p.get("title") or cover_maker.title("clip", " ".join(w["w"] for w in words), sum(map(ord, plan_name)))
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), "ui": [{"name": "header", "from": 0, "to": total, "box": box}], "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "preset": "wasted_meme", "peak": round(peak, 2), "title": clip_title}), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), "ui": [{"name": "header", "from": 0, "to": total, "box": box}], "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "preset": "wasted_meme", "music": track.relative_to(ROOT).as_posix() if track.is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title}), encoding="utf-8")
     if p.get("cover", True):                                              # the cover is the peak frame as it is: it already carries the caption
         cover = out.with_name(out.stem + "_cover.jpg"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, min(peak, total - .1)):.3f}", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(cover)], check=True); print(f"title: {clip_title}\ncover: {cover}")
     print(f"{total:.1f}s, caption {lines} lines on black, sound {loud:.1f} LUFS, {', '.join(log) or 'no sound effects'}, subtitles {'on' if ass else 'off'}\nDONE {out} in {time.time() - t0:.0f}s", flush=True)

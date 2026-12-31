@@ -8,7 +8,7 @@ Every file passes the same gate as YouTube footage (tools/quality_gate.py) and i
 import json, re, subprocess, sys, tempfile, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-import notify, quality_gate
+import notify, quality_gate, routing
 KEYS = ("TG_API_ID", "TG_API_HASH", "TG_SESSION_STRING"); SEEN = ROOT / "state/telegram_seen.json"
 GRADED = re.compile(r"(?i)(?<!no )(?<!without )(?:\bwith (?:4k )?cc\b|(?<!no )(?<!without )(?<!with )(?<!4k )\bcc\b)")      # "with cc": a colour grade of the uploader; the same pack mostly stands there without it
 NEWEST, A_RUN, LARGEST, LONGEST = 100, 1, 2.1e9, 20 * 60                    # messages looked at in each channel, files a run, bytes, seconds (never a film or an episode)
@@ -19,7 +19,7 @@ ACCOUNTS = ("channel_lumacue", "channel_nearr")                            # dra
 def missing(): return [k for k in KEYS if not notify.setting(k)]
 def channels():
     L = json.loads((ROOT / "config/vault_sources.json").read_text(encoding="utf-8")).get("telegram_channels", [])
-    return [q for q in L if isinstance(q, dict) and re.fullmatch(r"@?\w{4,32}", str(q.get("name"))) and q.get("channel") in ACCOUNTS]
+    return [q for q in L if isinstance(q, dict) and re.fullmatch(r"@?\w{4,32}", str(q.get("name"))) and q.get("channel", ACCOUNTS[0]) in ACCOUNTS]
 def seen(): return json.loads(SEEN.read_text(encoding="utf-8")) if SEEN.exists() else []
 def note(key): SEEN.parent.mkdir(exist_ok=True); SEEN.write_text(json.dumps([*seen(), key][-3000:]), encoding="utf-8")
 
@@ -30,12 +30,17 @@ def fits(f):
     if (f.width or 0) < (f.height or 0): return "somebody's finished tall edit"
     if not 8 <= (f.duration or 0) <= LONGEST: return "too short or too long"
     if (f.size or 0) > LARGEST: return "too large"
-    kbps = (f.size or 0) * 8 / 1000 / f.duration; return "" if kbps >= quality_gate.rules()["min_kbps"] else f"only {kbps:.0f} kbit/s"
+    kbps = (f.size or 0) * 8 / 1000 / f.duration; return quality_gate.poor({"width": f.width, "height": f.height, "kbps": round(kbps)})
+
+def niches(): return json.loads((ROOT / "config/vault_sources.json").read_text(encoding="utf-8")).get("telegram_niches", [])
+def home(text):
+    """(account, kind of footage) of a pack by its title, or None when it is about nothing of ours."""
+    return next(((n["channel"], n["kind"]) for n in niches() if n.get("channel") in ACCOUNTS and re.search(n["match"], text or "", re.I) and not routing.off_niche(text, n["channel"])), None)
 
 def wanted(q, m):
-    """A channel can hold everything: "match" in the config says which packs are ours, and the uploader's own colours are never wanted."""
+    """A channel can hold everything: telegram_niches in the config says which packs are ours, "match" of the channel can narrow that, and the uploader's own colours are never wanted."""
     text = m.message or ""
-    if q.get("match") and not re.search(q["match"], text, re.I): return "another subject"
+    if q.get("match") and not re.search(q["match"], text, re.I) or not home(text): return "another subject"
     return "somebody's own colours are on it" if GRADED.search(text) else ""
 
 def grab(c, m, to):
@@ -82,9 +87,9 @@ def run(yes=True, most=A_RUN):
                 with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
                     f = Path(d) / f"{key}{m.file.ext.lower()}"; grabbed = grab(c, m, f)      # our own file name: the sender's is not used
                     if not grabbed: continue
-                    why = hud.logo(f) or quality_gate.clean([f]); note(key)
+                    why = quality_gate.clean([f], check_file=True) or hud.logo(f); note(key)
                     if why: print("  telegram: passed over, " + why, flush=True); continue
-                    title = " ".join(re.sub(r"https?://\S+|[@#]\w+", "", m.message or "").split())[:120]; got += bool(shot_slicer.store([f], q["channel"], key, title, f"@{name} on Telegram", f"https://t.me/{name}/{m.id}", q.get("kind", "kdrama")))
+                    title = " ".join(re.sub(r"https?://\S+|[@#]\w+", "", m.message or "").split())[:120]; got += bool(shot_slicer.store([f], home(m.message)[0], key, title, f"@{name} on Telegram", f"https://t.me/{name}/{m.id}", home(m.message)[1]))
     finally: c.disconnect()
     print(f"telegram: {got} packs stored", flush=True); return got
 

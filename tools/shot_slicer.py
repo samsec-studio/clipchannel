@@ -46,6 +46,8 @@ def store(files, channel, vid, title="", credit="", url="", kind="kdrama"):
     if not re.fullmatch(r"channel_[a-z]+", channel) or not re.fullmatch(r"[\w-]{4,40}", vid): return 0
     base = f"raw/{channel}/shots/{vid}/"
     if r2.exists(base + "index.json"): return 0
+    files = [f for f in files if not quality_gate.local(f)]
+    if not files: return 0
     if sum(s for k, s, _ in r2.listing("raw/") if "/shots/" in k) > ROOM: print("  the shot library is full", flush=True); return 0
     (ROOT / "temp").mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
@@ -62,24 +64,25 @@ def store(files, channel, vid, title="", credit="", url="", kind="kdrama"):
         kept = sorted([q for i, q in enumerate(kept) if i not in marked][:MOST], key=lambda q: (str(q["file"]), q["from"]))
         if len(kept) < 6: print(f"  only {len(kept)} clean, strong shots, so none were stored", flush=True); return 0
         for n, q in enumerate(kept): r2.put(f"{base}{n:02d}.mp4", q["file"])
-        r2.put_json(base + "index.json", {"id": vid, "channel": channel, "kind": kind, "title": title[:150], "credit": credit, "url": url, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        r2.put_json(base + "index.json", {"id": vid, "channel": channel, "kind": kind, "title": title[:150], "credit": credit, "url": url, "source": quality_gate.facts(files), "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "shots": [{"file": f"{n:02d}.mp4", "seconds": round(q["to"] - q["from"], 2), **{k: q[k] for k in ("rate", "feeling", "action", "frame") if k in q}} for n, q in enumerate(kept)]})      # last, so that a broken upload is never used
     print(f"  {len(kept)} single shots kept in the vault", flush=True); return len(kept)
 
 def library(channel, kind="kdrama"):
-    """The packs in the vault, oldest first."""
+    """The packs in the vault, oldest first. kind: one, or several."""
     import r2
     keys = [(at, k) for k, _, at in r2.listing(f"raw/{channel}/shots/") if re.fullmatch(rf"raw/{channel}/shots/[\w-]+/index\.json", k)]; got = [r2.get_json(k) for _, k in sorted(keys)]
-    return [q for q in got if isinstance(q, dict) and q.get("kind") == kind and re.fullmatch(r"[\w-]{4,40}", str(q.get("id")))]
+    return [q for q in got if isinstance(q, dict) and q.get("kind") in ((kind,) if isinstance(kind, str) else kind) and re.fullmatch(r"[\w-]{4,40}", str(q.get("id")))]
 
 def bring(pack, folder=None):
     """The shots of one pack on this machine."""
-    import r2
+    import quality_gate, r2
     to = Path(folder or ROOT / "temp/slices"); to.mkdir(parents=True, exist_ok=True); out = []
     for q in pack["shots"][:MOST]:
         if not re.fullmatch(r"\d\d\.mp4", str(q.get("file"))): continue
         f = to / f"lib_{pack['id']}_{q['file'][:2]}.mp4"
         if not f.exists(): r2.get(f"raw/{pack['channel']}/shots/{pack['id']}/{q['file']}", f)
+        if pack.get("source"): quality_gate.note_source(f, pack["source"])     # measured on the pack itself
         out.append(f)
     return out
 

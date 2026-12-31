@@ -3,6 +3,7 @@ import json, re, subprocess
 from pathlib import Path
 import numpy as np
 import beat_map
+from routing import ClipRejectedError
 
 ROOT = Path(__file__).resolve().parent.parent; AUDIO = ROOT / "assets/audio"; SR = 48000
 db = lambda x: 10 ** (x / 20)
@@ -21,12 +22,9 @@ def pick(anchor, total, want="auto"):
     """Track whose main drop can land on the anchor time. Returns (path, beat info, track time at clip time 0)."""
     if want and want != "auto":
         p = Path(want) if Path(want).is_absolute() else ROOT / want
-        if not p.exists(): p = AUDIO / "music_tension" / Path(want).name
+        if not p.is_file(): raise ClipRejectedError(f"Not rendered: the song {Path(want).name} is not here (python sound_harvester.py --verify).")      # never another one instead
         opts = [p]
-    else:
-        for folder in ("trending", "harvested/phonk_hype", "harvested/high_tension", "music_tension"):                      # your own current tracks first, else the free ones
-            opts = [q for q in sorted((AUDIO / folder).glob("*")) if q.suffix in (".mp3", ".ogg", ".wav", ".m4a")]
-            if opts: break
+    else: raise ClipRejectedError("Not rendered: no verified song was chosen.")
     best = None
     for p in opts:
         b = beat_map.beats(p); drops = [d["t"] for d in b["drops"]]
@@ -70,7 +68,40 @@ def envelope(active, up, down):
     for i, a in enumerate(active): v += (a - v) * (1 - np.exp(-.01 / (up if a > v else down))); y[i] = v
     return y
 
-def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, music_db=(-26, -16)):
+def song_layer(music, total, talk, music_db, cutout=None, music_drop=None):
+    """The song of a clip as its own layer: (path, beats, seconds of the song at 0). talk: 0 to 1 for every sample, how much is being said; the song stands at music_db[0] under words and music_db[1] between them."""
+    N = len(talk); path, b, m0 = music; m = read(path); bar = 240 / b["bpm"]; L = int(max(1, len(m) / SR // bar) * bar * SR) if len(m) / SR > bar else len(m)
+    idx = np.arange(N) + int(round(m0 * SR)); inside = (idx >= 0) & (idx < len(m)); m = m[np.where(inside, np.clip(idx, 0, len(m) - 1), idx % L)]
+    m *= db(music_db[1] - lufs(m)) * db((music_db[0] - music_db[1]) * talk)[:, None]
+    import dsp; m = dsp.outro(m, min(1.6, total / 5))
+    if cutout: a, c = int(cutout[0] * SR), int(cutout[1] * SR); q = int(.02 * SR); m[a:c] = 0; m[max(0, a - q):a] *= np.linspace(1, 0, len(m[max(0, a - q):a]))[:, None]
+    if music_drop is not None: j = int(music_drop * SR); q = min(SR // 8, N - j); m[j:j + q] *= np.linspace(1, .12, q)[:, None]; m[j + q:] *= .12
+    return m
+
+def talking(words, N):
+    """0 to 1 for every sample: is somebody saying a word? Short breaths are not gaps."""
+    n = int(N / SR * 100) + 1; act = np.zeros(n)
+    for w in words: act[max(0, int(w["s"] * 100) - 8):int(w["e"] * 100) + 12] = 1
+    gap = np.flatnonzero(np.diff(np.concatenate([[1], act, [1]])))
+    for a, b in zip(gap[::2], gap[1::2]):
+        if b - a < 35: act[a:b] = 1
+    return np.interp(np.arange(N) / SR * 100, np.arange(n), envelope(act, .04, .22))
+
+CAP = -24.0                                                                # LUFS: the footage's own sound under a music-driven edit is never louder (user, 2026-12-31)
+def under(song, crowd, below=13.0, duck=5.0, drop=None):
+    """Commentary and crowd noise for a music-driven edit: `below` LU quieter than the song, and pushed down `duck` dB more by every hit of it, so that they never drown the beat (user, 2026-12-31). Silent for a moment on the drop."""
+    n = len(song); crowd = np.pad(crowd[:n], ((0, max(0, n - len(crowd))), (0, 0)))
+    if np.abs(crowd).max() < 1e-4: return crowd.astype(np.float32)
+    x = crowd * db(np.clip(min(CAP, lufs(song) - below) - lufs(crowd), -60, 30)); return hush(sidechain(np.clip(x, -.5, .5).astype(np.float32), song, duck), drop)
+
+def hush(x, drop, before=.12, after=1.0):
+    """Nothing of the footage's own sound while the drop lands: the beat stands alone."""
+    if drop is None: return x
+    t = np.arange(len(x)) / SR - drop; return x * np.clip(np.maximum((-before - t) / .08, (t - after) / .35), 0, 1).astype(np.float32)[:, None]
+
+def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, music_db=(-26, -16), led=False, hit=None):
+    """led: the song leads (Lumacue and NEARR): words stay clear over it, everything else of the footage (crowd, wind, applause) steps back to -24 LUFS and is silent on the drop (hit)."""
+    if not music: raise ClipRejectedError("Not rendered: no verified song, and no video goes out with its raw sound alone.")
     N = int(total * SR); voice = np.zeros((N, 2), np.float32); f = int(.006 * SR); r = np.linspace(0, 1, f)[:, None]; groups = {}
     for p in pieces:
         if p["kind"] == "freeze" or p.get("mute"): continue
@@ -82,24 +113,19 @@ def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, mu
         for i, v in g: voice[i:i + len(v)] += v * k
     n = int(total * 100) + 1; act = np.zeros(n)
     for w in words: act[max(0, int(w["s"] * 100) - 8):int(w["e"] * 100) + 12] = 1
-    if not words:
+    if not words and not led:
         e = np.sqrt((voice[:N // 480 * 480].reshape(-1, 960) ** 2).mean(1)); act[:len(e)] = e[:n] > .06
     gap = np.flatnonzero(np.diff(np.concatenate([[1], act, [1]])));                   # short breaths are not gaps
     for a, b in zip(gap[::2], gap[1::2]):
         if b - a < 35: act[a:b] = 1
-    talk = np.interp(np.arange(N) / SR * 100, np.arange(n), envelope(act, .04, .22)); out = voice.copy()
-    if music:
-        path, b, m0 = music; m = read(path); bar = 240 / b["bpm"]; L = int(max(1, len(m) / SR // bar) * bar * SR) if len(m) / SR > bar else len(m)
-        idx = np.arange(N) + int(round(m0 * SR)); inside = (idx >= 0) & (idx < len(m)); m = m[np.where(inside, np.clip(idx, 0, len(m) - 1), idx % L)]
-        m *= db(music_db[1] - lufs(m)) * db((music_db[0] - music_db[1]) * talk)[:, None]; 
-        import dsp; m = dsp.outro(m, min(1.6, total / 5))
-        if cutout: a, c = int(cutout[0] * SR), int(cutout[1] * SR); q = int(.02 * SR); m[a:c] = 0; m[max(0, a - q):a] *= np.linspace(1, 0, len(m[max(0, a - q):a]))[:, None]
-        if music_drop is not None: j = int(music_drop * SR); q = min(SR // 8, N - j); m[j:j + q] *= np.linspace(1, .12, q)[:, None]; m[j + q:] *= .12
-        out += m
+    talk = np.interp(np.arange(N) / SR * 100, np.arange(n), envelope(act, .04, .22)) if not led else talking(words, N) if words else np.zeros(N); out = voice * db(-3 - 7 * (1 - talk))[:, None] if led else voice.copy()
+    if led and hit is not None and not talk[int(max(0, hit - .1) * SR):int((hit + 1) * SR)].any(): out = hush(out, hit)
+    out += song_layer(music, total, talk, music_db, cutout, music_drop)
     lib = json.loads((AUDIO / "library.json").read_text(encoding="utf-8")); used = {}; log = []
-    for at, name, level in sorted(cues):
-        if name not in lib: raise SystemExit(f"Unknown sound '{name}'. Available: {', '.join(sorted(lib))}")
-        o = lib[name][used.get(name, 0) % len(lib[name])]; used[name] = used.get(name, 0) + 1
+    for at, name, level in sorted(cues, key=lambda q: q[0]):
+        if isinstance(name, dict): o = name                                # one effect of dsp.snap, chosen already
+        elif name not in lib: raise SystemExit(f"Unknown sound '{name}'. Available: {', '.join(sorted(lib))}")
+        else: o = lib[name][used.get(name, 0) % len(lib[name])]; used[name] = used.get(name, 0) + 1
         x = read(AUDIO / o["file"]); x *= db(level) / max(1e-4, np.abs(x).max()); hit = o["hit"]
         if name == "riser_1s": k = int((hit - .8) * SR); x = x[k:]; x[:f] *= r; hit = .8     # starts exactly 0.8 s before its peak
         i = int(round((at - hit) * SR))

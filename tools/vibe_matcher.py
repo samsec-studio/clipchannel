@@ -17,7 +17,7 @@ VIBES = {"dark_high_tension": "dark pulses, risers, suspense, danger, a thriller
          "romantic_euphoria": "in love, warm, dreamy, a big happy feeling", "chaotic_hype": "loud, wild, fast phonk or funk, chaos and laughter"}
 DARK, COLD, SAD, LOVE, WILD = VIBES
 ALLOWED = {      # the kind of video -> the vibes it may have, the usual one first
-    "nearr": (LOVE, SAD), "romance": (SAD, LOVE), "kdrama": (LOVE, SAD), "couples_meme": (LOVE, SAD), "cinematic_drama": (SAD, LOVE),
+    "nearr": (LOVE, SAD), "romance": (SAD, LOVE), "couples": (LOVE, SAD), "wasted_meme": (WILD, COLD, DARK), "jaw_meme": (COLD, DARK, WILD), "kdrama": (LOVE, SAD), "couples_meme": (LOVE, SAD), "cinematic_drama": (SAD, LOVE),
     "lumacue": (COLD, WILD), "kdrama_action": (COLD, WILD), "football_aura": (COLD, WILD), "sport": (COLD, WILD), "anime": (COLD, WILD), "cinema_landscape_90": (COLD, WILD),
     "movie_action": (DARK,), "action_cinema": (DARK,), "cinema": (DARK, COLD, SAD), "streamer_hype": (WILD, COLD), "stream": (WILD, COLD), "skit": (WILD, COLD)}
 EXACT = ("cinema",)                                       # so different inside that only the vibe that was seen may play
@@ -111,22 +111,29 @@ def songs():
     if not MANIFEST.exists(): return {}
     return {k: t for k, t in json.loads(MANIFEST.read_text(encoding="utf-8"))["tracks"].items() if t["mood"] != "sfx_pack" and (ROOT / k).exists()}
 
+def cleared():
+    """The ids of the songs of config/sounds.json that have a licence and a credit line: the only ones an edit may take by itself (user, 2026-12-31)."""
+    try: T = json.loads((ROOT / "config/sounds.json").read_text(encoding="utf-8")).get("tracks", {})
+    except (OSError, ValueError): return set()
+    return {i for i, q in T.items() if q.get("licence")}
+
+NO_SONG = "no verified song of the right feeling is here, and no video goes out without one (python sound_harvester.py)"
 def fits(t, allowed):
     """How well a song fits the allowed vibes: the first one counts in full. 0 when it is another vibe."""
     v = vibes_of(t); top = max(v.values()); return max((v[k] - .15 * i for i, k in enumerate(allowed) if v[k] >= ENOUGH and v[k] >= top - .15), default=0.0)
 
 def match(kind, vibe=None, anchor=None, total=None, energy=None, only=None):
     """The path (in the project) of the song for a video, or None: then no song of the right vibe is here. anchor: when its peak comes; energy: 0 calm to 1 wild; only: a test a song must pass.
-    Songs with a licence come first (config/sounds.json, safe_first); the good ones take turns."""
+    Only verified songs (cleared()); the good ones take turns."""
     import mood_matcher
-    A = wanted(kind, vibe); T = {k: t for k, t in songs().items() if A and fits(t, A) and (not only or only(k, t))}
+    ok_ = cleared(); A = wanted(kind, vibe); T = {k: t for k, t in songs().items() if A and t.get("licence") and t.get("id") in ok_ and fits(t, A) and (not only or only(k, t))}
     if not T: return None
     def points(k):
         t = T[k]; d = t["drop_timestamp"]; r = 3 * fits(t, A) + (.6 if (t.get("version") == "slowed") == (A[0] in (SAD, LOVE)) else 0) * bool(t.get("licence"))
         if anchor is not None: r -= (0 if d >= anchor else min(2, (anchor - d) / 10)) + (2 if total and t["duration"] - d < total - anchor else 0)
         if energy is not None and t.get("print"): r -= abs(energy - drive(t))
         return r
-    free = [k for k in T if T[k].get("licence")] if mood_matcher.safe_first() else []; L = sorted(free or T, key=points, reverse=True); return mood_matcher.turn([k for k in L if points(k) >= points(L[0]) - .5][:6])
+    L = sorted(T, key=points, reverse=True); return mood_matcher.turn([k for k in L if points(k) >= points(L[0]) - .5][:6])
 
 def drive(t): return min(1.0, max(0.0, ((t.get("print") or {}).get("drive", .18) - .08) / .2))
 def ok(path, kind, vibe=None):

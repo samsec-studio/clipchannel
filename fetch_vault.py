@@ -34,7 +34,7 @@ if UNSEEN and __name__ == "__main__":
     class Hidden(subprocess.Popen):                                        # FFmpeg and yt-dlp would each open a black window
         def __init__(s, *a, creationflags=0, **k): super().__init__(*a, creationflags=creationflags | getattr(subprocess, "CREATE_NO_WINDOW", 0), **k)
     subprocess.Popen = Hidden
-import outcome, r2, vault
+import outcome, quality_gate, r2, vault
 SLOW = (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, KeyError, SystemExit)
 TAGS = {"channel_lumacue": "#kdrama #kdramaedit #edit #fyp", "channel_nearr": "#kdrama #couple #kdramaedit #fyp", "football": "#football #footballedits #aura #fyp", "sport": "#sports #aura #edit #fyp",
         "movie_action": "#movie #moviescenes #action #fyp", "skit": "#funny #comedy #skit #fyp", "romance": "#romance #love #lovestory #fyp", "cinema": "#cinema #moviescenes #aura #fyp", "anime": "#anime #animeedit #fyp"}
@@ -45,8 +45,8 @@ def remember(name, vid): f = ROOT / f"state/{name}.json"; f.parent.mkdir(exist_o
 def words(plan):
     """(what kind of clip, title, caption for Instagram, whose footage) of a finished plan."""
     if plan.get("style") == "kdrama_velocity":
-        t = plan["title"].rstrip(": "); who = plan.get("credit", ""); return "kdrama", t, "\n\n".join(x for x in (t.capitalize(), f"Footage collected by {who}" if who else "", TAGS[plan["channel"]]) if x), who
-    if plan.get("preset") == "football_aura": t = plan.get("hook_banner") or "Aura"; return "football_aura", t, f"{t.capitalize()}\n\n{TAGS[plan.get('scene') or 'football']}", ""
+        t = plan["title"].rstrip(": "); who = plan.get("credit", ""); TAG = TAGS.get(plan.get("world_kind"), TAGS[plan["channel"]]); return "kdrama", t, "\n\n".join(x for x in (t.capitalize(), f"Footage collected by {who}" if who else "", TAG) if x), who
+    if plan.get("style") == "cinema_landscape_90": t = plan.get("title") or "AURA"; who = plan.get("credit", ""); return "football_aura", t, "\n\n".join(x for x in (f"{t.title()} 🥶 Turn your phone 📱", f"Footage collected by {who}" if who else "", TAGS[plan.get("scene") or "football"]) if x), who
     if plan.get("scene"):
         t = plan.get("title") or "Wait for it"; who = plan.get("credit", ""); return "streamers" if plan["scene"] == "skit" else "scene", t, "\n\n".join(x for x in (t[:1].upper() + t[1:], f"Footage collected by {who}" if who else "", TAGS[plan["scene"]]) if x), who
     return "streamers", plan.get("title", ""), plan.get("description") or plan.get("title", ""), ""
@@ -90,11 +90,15 @@ def online(wait=1800):
         time.sleep(20)
     return True
 
+WHY = []                                                                   # why candidates were passed over, for the message when an account gets nothing
+def skipped(why): WHY.append(str(why)[:140]); print("  skipped: " + str(why), flush=True)
+
 def tried(make):
     """(plan, why not) of one video. A try that failed while the internet was gone is made again when it is back."""
     for _ in range(2):
         if not online(): return None, "could not be used: no internet"
         try: p, why = make()
+        except quality_gate.TooPoor as x: return None, str(x)
         except SLOW as x: p, why = None, outcome.reason(x) or f"could not be used ({type(x).__name__}: {str(x)[:90]})"
         if p or connected(): break
     return p, why
@@ -116,7 +120,7 @@ def drama(channel, n, p=None):
         if tries >= most: break                                            # the next pillar gets its chance, after a look into the shot library
         tries += 1; q, why = tried(lambda: kdrama.plan(f"https://www.youtube.com/watch?v={v['id']}", cfg, channel, world=world))
         if not q and for_good(why): remember(name, v["id"])
-        if not q: print("  skipped: " + why, flush=True); continue
+        if not q: skipped(why); continue
         remember(name, v["id"]); made += 1; yield q
     while made < n:                                                        # YouTube gave nothing: an edit from single shots that wait in the vault
         q, why, pack = kdrama.from_library(cfg, channel, world, memory(f"library_used_{channel}"))
@@ -142,11 +146,11 @@ def scene(channel, n, p):
         if v["id"] in memory(name): continue
         tries += 1; q, why = tried(lambda: scenes.plan(f"https://www.youtube.com/watch?v={v['id']}", p, channel))
         if q or for_good(why): remember(name, v["id"])
-        if not q: print("  skipped: " + why, flush=True); continue
+        if not q: skipped(why); continue
         made += 1; yield q
 
 def aura(n, p=None):
-    """Real sport with its commentary: football, or what the pillar names."""
+    """One athlete as the full widescreen edit: football, or what the pillar names."""
     import auto_director as director
     cfg = {**json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))["football_aura"], **{k: v for k, v in (p or {}).items() if k in ("queries", "match", "never", "judge", "seconds", "max_seconds")}}; made = 0; found, _ = director.aura_found(cfg)
     for v in ([] if "queries" in (p or {}) else fed()) + found[:sources().get("tries", 5) * 2]:
@@ -154,8 +158,14 @@ def aura(n, p=None):
         if v["id"] in memory("football_aura_used"): continue
         p, why = tried(lambda: director.aura_plan(f"https://www.youtube.com/watch?v={v['id']}", cfg))
         if p or for_good(why): remember("football_aura_used", v["id"])
-        if not p: print("  skipped: " + why, flush=True); continue
+        if not p: skipped(why); continue
         made += 1; yield p
+    import landscape, shot_slicer
+    for pack in shot_slicer.library("channel_lumacue", "sport") if made < n else ():      # YouTube gave nothing: single shots of one athlete that wait in the vault
+        if pack["id"] in memory("library_used_sport") or not re.search(cfg["match"], pack.get("title") or "", re.I): continue
+        p, why = tried(lambda: landscape.moment(files=shot_slicer.bring(pack), title=pack.get("title") or "", credit=pack.get("credit") or "")); remember("library_used_sport", pack["id"])
+        if not p: skipped(why); continue
+        yield p; return
 
 STREAMS = {}
 def good_stream(m):
@@ -167,7 +177,7 @@ def good_stream(m):
     return STREAMS[m["video"]]
 
 def streamers(n):
-    """The best single moments of the streamers' newest streams, chosen in the same way as in the tournament."""
+    """The best single moments of the streamers' newest streams (no stream graphics over the picture, no mere talk: quality_gate.creator), chosen in the same way as in the tournament."""
     import auto_director as director, promo, slices, time, viral_radar as radar, vod_miner, youtube_scheduler as yts
     cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")); made = 0; h = yts.history()
     S = [s for s in radar.streams() if s["posted"] > time.time() - cfg["newest_days"] * 86400]; nth = {}
@@ -178,10 +188,12 @@ def streamers(n):
         vid = f"{m['video']}_{int(m['start'])}"
         if not online(): return
         weak = good_stream(m)
-        if weak: print("  skipped: " + weak, flush=True); continue
+        if weak: skipped(weak); continue
         try: files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + 45)], vod_miner.yt); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
-        except (*SLOW, director.Unresolved) as x: print(f"  skipped: {outcome.reason(x) or str(x)[:120]}", flush=True); continue
-        if not r: print("  skipped: no complete story in this moment", flush=True); continue
+        except (*SLOW, director.Unresolved) as x: skipped(outcome.reason(x) or str(x)[:120]); continue
+        if not r: skipped("no complete story in this moment"); continue
+        dull = quality_gate.creator([f for f, _ in files], {f: (max(0.0, m["start"] - o), m["end"] - o + 4) for f, o in files})
+        if dull: skipped(dull); continue
         plan, _, meta = r; plan["fps"] = cfg.get("fps", 60); plan.update(title=meta["title"], description=f"{meta['title']}\n\n{meta['description']}")
         p = ROOT / f"plans/auto_vaultplan_{vid}.json"; p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
         h = yts.history(); h.setdefault("used", []).append({"video": m["video"], "start": m["start"], "end": m["end"], "made": f"vault_{vid}"}); yts.save(h); made += 1; yield p
@@ -240,15 +252,17 @@ def main():
         if not a.yes: continue
         short += need
         if need: online()                                                  # the search itself needs it too
-        before = kept; parts = ROOT / "temp/slices"; had = set(parts.glob("*")) if parts.exists() else set()
+        before = kept; WHY.clear(); parts = ROOT / "temp/slices"; had = set(parts.glob("*")) if parts.exists() else set()
         for p in jobs(c, need) if need else ():
             try: kept += bool(send(p))
-            except (*SLOW, r2.R2Error) as x: print(f"  could not be stored: {str(x)[:160]}", flush=True)
+            except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
         shelve(c)
         for f in set(parts.glob("*")) - had:                               # only what this run downloaded; the vault has its own copy
             try: f.unlink(missing_ok=True)
             except OSError: pass                                           # another program is using it: it stays
-        if need and kept == before: print("  nothing good enough was found this time")
+        if need and kept == before:
+            print("  nothing good enough was found this time"); import notify
+            if not have and notify.ready(): notify.message(outcome.report(vault.handle(c), WHY))      # no simpler video instead: the owner hears of it
     if a.yes:
         import telethon_harvester
         try: telethon_harvester.run()                                      # public Telegram channels with scene packs; does nothing without its three keys

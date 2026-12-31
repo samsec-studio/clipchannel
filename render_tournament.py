@@ -3,8 +3,7 @@
    python render_tournament.py pick --keep 2                          ranks every .json there and delivers the winners
    python render_tournament.py all --niche streamers                  all six one after another on this PC (slow)
    python render_tournament.py all --niche football --review          the same, but the winners only go to Telegram: never posted, never queued
-   python render_tournament.py couples --keep 2                       couples memes from Reddit, to Telegram only, with the creator's name and link
-   python render_tournament.py chaos --keep 2                         the same for Doomroast: fails, chaos and instant karma; no approval button
+   python render_tournament.py chaos --keep 2                         Reddit fails, chaos and instant karma for Doomroast, to Telegram only, with the creator's name and link; no approval button
 The score is about picture and sound: the quality check, sharpness, movement, cuts on the beat, loudness. It cannot tell which moment is funnier."""
 import argparse, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
@@ -50,6 +49,9 @@ def render(niche, slot):
     except director.Unresolved as x: skip(name, str(x)); return
     except (SystemExit, RuntimeError, OSError, subprocess.CalledProcessError) as x: skip(name, outcome.reason(f"{x}\n{heard.text() if heard else ''}") or f"the stream was not available ({type(x).__name__})"); return
     if not r: skip(name, "no complete story in this moment"); return
+    import quality_gate
+    dull = quality_gate.creator([f for f, _ in files], {f: (max(0.0, m["start"] - o), m["end"] - o + 4) for f, o in files})
+    if dull: skip(name, dull); return
     plan, used, meta = r; plan["fps"] = cfg.get("fps", 60); p = ROOT / f"plans/auto_tournament_{name}.json"; p.parent.mkdir(exist_ok=True); p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
     c = subprocess.run([sys.executable, "tools/make_clip.py", str(p), "--no-qa"], cwd=ROOT, capture_output=CI)
     for f, _ in files: Path(f).unlink(missing_ok=True)
@@ -60,11 +62,11 @@ def render(niche, slot):
     import visual_director                                             # the finished clip, as a viewer gets it
     eye = visual_director.judge(out, words_in(plan), "stream", title=meta["title"])
     if eye: print(f"{name}: seen {eye['score']}/100, the middle of {eye['scores']}" + (f" ({eye['why']})" if eye["why"] else ""))
-    why = [visual_director.verdict(eye)] if eye and not eye["passed"] else []
+    why = [] if eye and eye["passed"] else [visual_director.verdict(eye) if eye else "no vision model answered, so nobody could look at it"]
     if not report["passed"]: why.append("failed the picture and sound check")
     why += seen["problems"][:2]
     if yts.length(out) > yts.MAX_SECONDS + .05: why.append(f"longer than {yts.MAX_SECONDS} seconds")
-    good = report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and (not eye or eye["passed"]); channel = os.environ.get("CHANNEL") or "channel_doomroast"; import hook_lab
+    good = report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and bool(eye and eye["passed"]); channel = os.environ.get("CHANNEL") or "channel_doomroast"; import hook_lab
     words = hook_lab.add(out, {"title": meta["title"], "channel": channel, "kind": niche}) if good else {}      # here, because the job that picks the winner has no picture tools
     out.with_suffix(".json").write_text(json.dumps({"name": name, "words": {k: words[k] for k in ("youtube_title", "instagram", "tiktok", "comment") if k in words}, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": good, "why": why, "vision": eye["score"] if eye else None, "beat_sync": sync, "motion": round(moved, 2),
         "moment": {"video": m["video"], "start": m["start"], "end": m["end"]}, "who": director.names(used), "title": meta["title"], "description": meta["description"], "tags": meta["tags"]}, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -124,16 +126,16 @@ def reel(best, video):
     except (RuntimeError, OSError, KeyError, ValueError, subprocess.CalledProcessError) as x:
         why = str(x) if isinstance(x, RuntimeError) else type(x).__name__; print(f"Instagram: not posted ({why})"); notify.message(f"Instagram did not post ({channel}): {why[:300]}")
 
-LANES = {"couples": ("couples_meme", "@nearr.couples", "couples"), "chaos": ("wasted_meme", "@doomroast.clips", "Doomroast")}      # what to look for, whose account, its name in the log
+LANES = {"chaos": ("wasted_meme", "@doomroast.clips", "Doomroast")}      # what to look for, whose account, its name in the log
 
 def turns(lane, day=None):
     """The Reddit pillars of the lane's account (config/vault_sources.json), today's first: another one leads every day."""
     import fetch_vault
-    P = [p for p in fetch_vault.pillars({"couples": "channel_nearr", "chaos": "channel_doomroast"}[lane]) if p["engine"] == "reddit"]; day = int(time.time() // 86400) if day is None else day
+    P = [p for p in fetch_vault.pillars("channel_doomroast") if p["engine"] == "reddit"]; day = int(time.time() // 86400) if day is None else day
     return [P[(day + i) % len(P)] for i in range(len(P))] or [{}]
 
-def couples(keep, lane="couples"):
-    """Popular Reddit posts made into memes and sent to Telegram with the creator's name and link: couples for NEARR, chaos for Doomroast.
+def reddit(keep, lane="chaos"):
+    """Popular Reddit posts sent to Telegram with the creator's name and link: chaos for Doomroast in the meme look. NEARR takes nothing from Reddit since 2026-12-31.
     They are other people's videos, so nothing here uploads or queues them. Public logs get no titles, names or links."""
     import qa_check, reddit_scout
     import auto_director, visual_director                 # loaded before the output is muted: they set up the real one
@@ -151,7 +153,7 @@ def couples(keep, lane="couples"):
             with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True, judge=post.get("judge"))
             used.append(post["id"])
             if not plan:
-                eye = ROOT / f"state/vision/reddit_{post['id']}.json"; tried.append(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else "nobody could look at it" if lane == "chaos" else "not from a couples subreddit"); print("passed over: " + tried[-1]); continue
+                eye = ROOT / f"state/vision/reddit_{post['id']}.json"; tried.append(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else reddit_scout.REFUSED[post["id"]] if post["id"] in reddit_scout.REFUSED else "nobody could look at it"); print("passed over: " + tried[-1]); continue
             subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
             video = ROOT / f"output/{plan.stem}.mp4"
             if not qa_check.check(video, quiet=True)["passed"]: tried.append("failed the picture and sound check"); print("passed over: " + tried[-1]); continue
@@ -160,11 +162,10 @@ def couples(keep, lane="couples"):
         except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x: tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be made ({type(x).__name__})")); print("passed over: " + tried[-1]); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
-        held = notify.hold(video, post["id"], {"title": caption, "description": f"{caption}\n\n{credit}\n\n#shorts"}) if lane == "couples" else None      # for the approval button
-        sent = notify.ready() and notify.video(video, f"{handle}\n{caption}\nFOR REVIEW, not posted\n\n{credit}", approve=held, skip=held)
+        sent = notify.ready() and notify.video(video, f"{handle}\n{caption}\nFOR REVIEW, not posted\n\n{credit}")
         made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
-    print(f"{made} {name} memes made")
+    print(f"{made} {name} clips made")
     if not made: outcome.note("; ".join(dict.fromkeys(tried))[:300])
     if not made and notify.ready(): notify.message(outcome.report(f"{handle} (Reddit)", tried))
 
@@ -173,7 +174,7 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("do", choices=["render", "pick", "all", *LANES]); ap.add_argument("--niche", default="streamers"); ap.add_argument("--slot", type=int, default=0); ap.add_argument("--keep", type=int, default=2); ap.add_argument("--review", action="store_true"); a = ap.parse_args()
     if a.do == "render": render(a.niche, a.slot)
     elif a.do == "pick": pick(a.keep, review=a.review)
-    elif a.do in LANES: couples(a.keep, a.do)
+    elif a.do in LANES: reddit(a.keep, a.do)
     else:
         for k in range(COUNT): subprocess.run([sys.executable, __file__, "render", "--niche", a.niche, "--slot", str(k)], cwd=ROOT)
         pick(a.keep, a.niche, a.review)

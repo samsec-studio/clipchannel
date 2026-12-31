@@ -314,9 +314,9 @@ def render(p, plan_name, t0=None, preview=False):
     moods = p.get("moods", ["high_tension", "phonk_hype", "emotional_slowed"]); T = json.loads(MANIFEST.read_text(encoding="utf-8"))["tracks"]
     if p.get("music", "auto") != "auto": key = p["music"]
     else:
-        got = tracks(moods)
-        if not got: raise SystemExit("No saved song has 7.5 s left after its drop. Run: python sound_harvester.py --yes")
-        key = got[0][0]
+        import vibe_matcher
+        key = song(moods, 0, p.get("world") or "nearr", p.get("vibe"))         # only a verified song of the right feeling
+        if not key: raise SystemExit(vibe_matcher.NO_SONG)
     t = T[key]; cuts, strong = cut_times(path(key), t["drop_timestamp"], t["bpm"], p.get("most", 9)); drop = cuts[0]
     if len(cuts) - 1 < 6: raise SystemExit(f"{Path(key).name} leaves room for only {len(cuts) - 1} shots after its drop; pick another song.")
     setup = p["setup"] if isinstance(p["setup"], list) else [{"source": p["setup"]["source"], "t": p["setup"]["start"], "hold": 9}]      # an older plan had one long scene
@@ -565,7 +565,7 @@ def plan(url, cfg, channel, title=None, world=None):
     info = json.loads(out); dur = float(info.get("duration") or 0); vid = info["id"]; c = cfg["channels"][channel]; length = float(cfg.get("section_seconds", 30))
     if dur > cfg.get("max_minutes", 20) * 60: return None, "too long: full episodes are never fetched"
     if (info.get("height") or 0) < 1080 and (info.get("width") or 0) < 1900: return None, "no 1080p version"      # a wide film is 1920x960
-    weak = quality_gate.source(info) or quality_gate.proof(info)            # before a single byte of footage (user, 2026-12-31)
+    import routing; weak = routing.off_niche(info.get("title"), f"channel_{channel}") or quality_gate.source(info) or quality_gate.proof(info, channel=f"channel_{channel}")            # before a single byte of footage (user, 2026-12-31)
     if weak: return None, weak
     files = []; pack = bool(PACK.search(info.get("title") or "")); n = min(4, max(1, int(dur // length))) if pack else 2
     best = scene_indexer.sections(url, info, length, n) if pack and dur > (n + .5) * length else []      # the whole pack is looked over in a small copy first
@@ -573,7 +573,7 @@ def plan(url, cfg, channel, title=None, world=None):
     elif pack and dur <= 5 * length or pack and not info.get("heatmap"): parts = [round(max(0.0, 5 + i * (dur - 5 - length) / max(1, n - 1)), 1) for i in range(n)]      # a pack holds many scenes: look all over it
     else: parts = windows(info, length, n)
     for a in sorted(parts):
-        f, _ = slices.fetch(url, a, min(dur, a + length), vod_miner.yt, MOST_HEIGHT); marked = hud.logo(f)
+        f, _ = slices.fetch(url, a, min(dur, a + length), vod_miner.yt, MOST_HEIGHT); marked = quality_gate.clean([f], marks=False, check_file=True) or hud.logo(f)
         if marked: f.unlink(missing_ok=True); print(f"  section at {a:.0f}s skipped: {marked}", flush=True); continue
         files.append(crop_bars(f))
     if not files: return None, "every section carries a mark (a mark is never cropped away)"
@@ -594,9 +594,11 @@ FETCHED = []                                                               # the
 def from_library(cfg, channel, world=None, used=()):
     """An edit from single shots that wait in the vault, for a day (or a machine) on which YouTube does not answer. Returns (plan file, why not, number of the pack)."""
     import shot_slicer
-    for pack in shot_slicer.library(f"channel_{channel}"):
+    for pack in shot_slicer.library(f"channel_{channel}", ("kdrama", "movie", "anime")):
         if pack["id"] in used or len(pack.get("shots", [])) < 9: continue
-        info = {"id": pack["id"], "title": pack.get("title") or "", "uploader": pack.get("credit") or ""}; q, why = compose(shot_slicer.bring(pack), info, pack.get("url") or "", cfg, channel, None, world or channel); return q, why, pack["id"]
+        info = {"id": pack["id"], "title": pack.get("title") or "", "uploader": pack.get("credit") or ""}; q, why = compose(shot_slicer.bring(pack), info, pack.get("url") or "", cfg, channel, None, world or channel)
+        if q: d = json.loads(q.read_text(encoding="utf-8")); q.write_text(json.dumps({**d, "world_kind": {"movie": "cinema", "anime": "anime"}.get(pack.get("kind"))}, ensure_ascii=False, indent=1), encoding="utf-8")
+        return q, why, pack["id"]
     return None, "no pack in the vault that was not used", None
 
 def compose(files, info, url, cfg, channel, title=None, world=None):

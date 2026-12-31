@@ -1,10 +1,11 @@
 """The weekly widescreen masterpiece for Lumacue: preset cinema_landscape_90 (user, 2026-12-31).
-ONE subject a week (one player, one character, one film hero), never a mix: every cut builds up the same icon, in other matches, scenes and moments. The subjects take turns in the order
+ONE subject a week (one player), never a mix: every cut builds up the same icon, in other matches, scenes and moments. The subjects take turns in the order
 of config/sources.json. A full 16:9 picture (2560x1440), never cropped, turned 90 degrees into 1440x2560 at 60 fps: people turn the phone. A cut every 0.45 to 0.75 s on a kick or snare
 (or on the beat where there is none), smoothed to 60 fps with optical flow (a drawn frame that is held twice counts once), the look of every preset (common.POP) and a small glowing name
 in the bottom corner of the wide picture, the one place TikTok's own buttons leave free.
 Shots come from the most replayed parts of each source, are split at their camera cuts and rated by the vision model; it also throws out a logo, a score box, somebody else than the subject
-and the same picture twice. A film wider than 16:9 keeps its black bars: nothing is cut off. The song has a hard drop and the vibe of a badass edit.
+and the same picture twice. Nothing with black bars is used: the canvas is filled to the last line. The song has a hard drop and the vibe of a badass edit.
+football_aura is drawn here too (moment()): one video of one athlete, cuts every 0.5 to 1 s, the crowd of the same video at least 13 LU below the song.
 YouTube refuses GitHub's machines, so this PC prepares the shots and stores them in the private vault (weekly/); every Saturday at 04:00 UTC GitHub draws them and sends the file
 to Telegram, to be uploaded by hand. Nothing is posted.
    python auto_director.py --style cinema_landscape_90                 what it would look at
@@ -15,20 +16,22 @@ import concurrent.futures as cf, hashlib, io, json, os, re, subprocess, sys, tar
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import cv2, numpy as np
-import beat_map, branding, mixer, outcome, quality_gate
+import zlib
+import beat_map, branding, dsp, mixer, outcome, quality_gate, routing, vibe_matcher
 import visual_director
 from visual_director import board, numbers, strangers
 from common import CAS, FONT, POP, SWS, master, ytdlp
 
 STYLE = "cinema_landscape_90"; W, H, FPS = 2560, 1440, 60; CI = bool(os.environ.get("GITHUB_ACTIONS"))
 SHORTEST, LONGEST, BESIDE = .45, .75, .15; BUILD, MOST_SECONDS, LEAST_SHOTS, MOST_SHOTS = 6.0, 21.0, 20, 38      # seconds before the drop, and of the whole edit
-SECTION = 24; WIDEST = 2.45; GOOD = 60                                       # seconds fetched of a source at a time; the widest film (it keeps its bars); the least a shot must score
-FIT = f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags={SWS},pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black"      # the whole picture, whatever its shape
+SECTION = 24; WIDEST = 1.80; GOOD = 60                                       # seconds fetched of a source at a time; the widest picture (zero black bars since 2026-12-31: anything wider than 16:9 is passed over); the least a shot must score
+FIT = f"scale={W}:{H}:force_original_aspect_ratio=increase:flags={SWS},crop={W}:{H}"      # the canvas is filled to the last line
+PACE = {"weekly": (SHORTEST, LONGEST, LEAST_SHOTS), "moment": (.5, .98, 14)}      # seconds between two cuts, and the shots it needs: the weekly edit from several videos, football_aura from one
 CAPTION = "WEEKLY TIKTOK MASTERPIECE (Upload via tiktok.com Desktop with High-Quality Uploads ON)"
 def cfg(): return json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))[STYLE]
 
 # ---------------------------------------------------------------- the song and its cuts
-def cuts(path, drop, end):
+def cuts(path, drop, end, SHORTEST=SHORTEST, LONGEST=LONGEST):
     """Cut times on the song's clock: from BUILD seconds before the drop, every 0.45 to 0.75 s, the drop itself always one of them; the last value is the end. The whole stretch is planned at once, so that
     as many cuts as possible stand on a hard kick or snare; where the song has none for a moment, the cut takes the beat (see beside())."""
     B = beat_map.beats(path); step = 60 / max(60.0, B["bpm"]); beat = B["beat_times"]; step = next((step * k for k in (1, 2, .5) if SHORTEST <= step * k <= LONGEST), .6)
@@ -55,11 +58,11 @@ def beside(path, C):
     """The share of the cuts that no kick or snare stands under (the end not counted)."""
     return sum(beat_map.off_beat(path, [t]) > .05 for t in C[:-1]) / max(1, len(C) - 1)
 
-def tune(only=None):
+def tune(only=None, pace="weekly"):
     """(key in the manifest, its entry) of the song: the feeling of a badass edit, a hit for every cut, room round the drop."""
     import vibe_matcher
     def fits(k, t):
-        d = t["drop_timestamp"]; return d >= BUILD and t["duration"] - d >= MOST_SECONDS - BUILD - 2 and beside(ROOT / k, cuts(ROOT / k, d, min(t["duration"] - .3, d + MOST_SECONDS - BUILD))) <= BESIDE
+        d = t["drop_timestamp"]; return d >= BUILD and t["duration"] - d >= MOST_SECONDS - BUILD - 2 and beside(ROOT / k, cuts(ROOT / k, d, min(t["duration"] - .3, d + MOST_SECONDS - BUILD), *PACE[pace][:2])) <= BESIDE
     k = only or vibe_matcher.match(STYLE, only=fits); return (k, vibe_matcher.songs()[k]) if k else (None, None)
 
 # ---------------------------------------------------------------- finding shots
@@ -77,16 +80,16 @@ def tag(sheet, count, subject):
         except (KeyError, TypeError, ValueError, OverflowError): continue
     return {n: v for n, v in out.items() if 1 <= n <= count}
 
-def shots_of(f, subject, scene):
+def shots_of(f, subject, scene, longest=LONGEST):
     """The clean, strong camera shots of one part: [{"source", "t", "hold", "scene", "rate", "tile"}]; scene is the video they come from."""
     import scene_indexer
-    S = [q for q in scene_indexer.split(f) if q["to"] - q["from"] >= LONGEST + .05][:scene_indexer.SHEET]
+    S = [q for q in scene_indexer.split(f) if q["to"] - q["from"] >= longest + .05][:scene_indexer.SHEET]
     if not S: return []
     with tempfile.TemporaryDirectory() as d: said = tag(scene_indexer.picture([q["tile"] for q in S], Path(d) / "s.jpg"), len(S), subject)
     out = []
     for i, q in enumerate(S, 1):
         rate, clean = said.get(i, (0, False))
-        if clean and rate >= GOOD: t = min(max(q["from"], q["at"] - .15), q["to"] - LONGEST); out.append({"source": str(f), "t": round(t, 3), "hold": round(q["to"] - t, 3), "scene": scene, "rate": rate, "tile": cv2.resize(cv2.cvtColor(q["tile"], cv2.COLOR_BGR2GRAY), (32, 18), interpolation=cv2.INTER_AREA).astype(np.float32)})
+        if clean and rate >= GOOD: t = min(max(q["from"], q["at"] - .15), q["to"] - longest); out.append({"source": str(f), "t": round(t, 3), "hold": round(q["to"] - t, 3), "scene": scene, "rate": rate, "tile": cv2.resize(cv2.cvtColor(q["tile"], cv2.COLOR_BGR2GRAY), (32, 18), interpolation=cv2.INTER_AREA).astype(np.float32)})
     return out
 
 def still(q, w):
@@ -138,8 +141,8 @@ def order(pool, count):
 
 STATE = ROOT / "state/weekly_subjects.json"
 def subjects():
-    """The subjects of config/sources.json, the one that waited longest first (a new one before all others)."""
-    last = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}; return sorted(cfg()["subjects"], key=lambda s: last.get(s["name"], ""))
+    """The subjects of config/sources.json that are not switched off ("off": true), the one that waited longest first (a new one before all others)."""
+    last = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}; return sorted((s for s in cfg()["subjects"] if not s.get("off")), key=lambda s: last.get(s["name"], ""))
 
 def made(subject):
     last = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}; last[subject["name"]] = time.strftime("%Y-%m-%d %H:%M"); STATE.parent.mkdir(exist_ok=True); STATE.write_text(json.dumps(last, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -164,13 +167,16 @@ def gather(subject):
         tries += 1; url = f"https://www.youtube.com/watch?v={v['id']}"; S = []; why = None
         try:
             code, out, _ = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=200, cookies=CI); info = json.loads(out) or {}; dur = float(info.get("duration") or 0)
-            weak = quality_gate.source(info) or quality_gate.proof(info)
+            weak = quality_gate.source(info) or quality_gate.proof(info, channel="channel_lumacue")
             if weak: say(f"passed over, {weak}"); used.append(v["id"]); continue
             if (info.get("height") or 0) < 720 or (info.get("width") or 0) < 1900 or not 1.7 <= info["width"] / info["height"] <= WIDEST: say("passed over, not a sharp wide picture"); used.append(v["id"]); continue
-            for a in kdrama.windows(info, SECTION, 2 if dur > 2.5 * SECTION else 1):
-                g, _ = slices.fetch(url, a, min(dur, a + SECTION), vod_miner.yt, 1440); marked_ = hud.logo(g)
+            why = why or routing.off_niche(info.get("title"), "channel_lumacue") or None
+            for a in () if why else kdrama.windows(info, SECTION, 2 if dur > 2.5 * SECTION else 1):
+                g, _ = slices.fetch(url, a, min(dur, a + SECTION), vod_miner.yt, 1440); marked_ = quality_gate.clean([g], marks=False, check_file=True) or hud.logo(g)
                 if marked_: why = marked_; break                             # a logo that stays: the whole video has it
-                S += shots_of(director.crop_bars(g), subject, v["id"])
+                g = director.crop_bars(g); w_, h_ = shape(g)
+                if w_ / h_ > WIDEST: why = "wider than 16:9, so it would leave black bars"; break
+                S += shots_of(g, subject, v["id"])
             if not why and len(S) < 2: why = f"{len(S)} strong clean shots"
         except (RuntimeError, OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, subprocess.SubprocessError, SystemExit) as x: say(f"could not be used ({type(x).__name__})"); continue
         used.append(v["id"])
@@ -182,13 +188,13 @@ def rest_take(rest, n):
     """The next n shots that have no fixed place in the story."""
     got = rest[:max(0, n)]; del rest[:max(0, n)]; return got
 
-def plan(pool, who=(), subject=None):
+def plan(pool, who=(), subject=None, pace="weekly"):
     """(plan, None) or (None, why not). The strongest shots stand at the start, on the drop and at the end."""
-    key, t = tune()
+    lo, hi, LEAST_SHOTS = PACE[pace]; key, t = tune(pace=pace)
     if not key: return None, "no saved song has the right feeling and a hit for every cut"
     drop = t["drop_timestamp"]; end = min(t["duration"] - .3, drop + MOST_SECONDS - BUILD); L = order(pool, MOST_SHOTS)
     if len(L) < LEAST_SHOTS: return None, f"only {len(L)} strong clean shots (it needs {LEAST_SHOTS})"
-    C = cuts(ROOT / key, drop, end)
+    C = cuts(ROOT / key, drop, end, lo, hi)
     if len(C) - 1 > len(L): C = C[:len(L) + 1]                               # fewer shots: a shorter edit, never a shot twice
     d = next(i for i, x in enumerate(C) if abs(x - drop) < .02) if C[-2] >= drop else None
     if d is None: return None, "too few shots to reach the drop"
@@ -260,10 +266,13 @@ def render(p):
             if not CI: print(f"  shot {k + 1} of {len(p['shots'])}, {time.time() - t0:.0f}s", flush=True)
     enc.stdin.close()
     if enc.wait(): raise RuntimeError("ffmpeg failed")
-    import dsp
-    x = mixer.read(song, float(C[0]), total); x = np.pad(x, ((0, max(0, int(total * mixer.SR) - len(x))), (0, 0)))[:int(total * mixer.SR)]; x = dsp.outro(x, 1.2); wav = work / f"{out.stem}.wav"; loud = mixer.finish(x, wav, tail=False)
+    x = mixer.read(song, float(C[0]), total); x = np.pad(x, ((0, max(0, int(total * mixer.SR) - len(x))), (0, 0)))[:int(total * mixer.SR)]; x = dsp.outro(x, 1.2); drop = float(p.get("drop", C[len(C) // 2]) - C[0]); level = mixer.lufs(x); bed = p.get("bed"); crowd = 0.0
+    if bed:                                                                # the stadium or the commentary of the same video, its loudest moment on the drop, far under the song (user, 2026-12-31)
+        a = bed["hit"] - drop; y = mixer.read(path(bed["source"]), max(0.0, a), total - max(0.0, -a)); y = np.concatenate([np.zeros((int(max(0.0, -a) * mixer.SR), 2), np.float32), y])[:len(x)]; n = min(len(y), int(.4 * mixer.SR)); y[-n:] *= np.linspace(1, 0, n, dtype=np.float32)[:, None]; crowd = mixer.under(x, y, drop=drop)
+    hard = {round(t - float(C[0]), 3) for t, v in beat_map.snares(song) if C[0] < t < C[-1]}; strong = [float(c - C[0]) for c in C[1:-1] if any(abs(c - C[0] - h) < .03 for h in hard)]; fx = mixer.effects(dsp.snap(drop, strong, (), zlib.crc32(out.stem.encode())), total)[:len(x)] * mixer.db(-3)      # a riser into the drop, one hit on it, a low push on three hard cuts
+    under_ = mixer.lufs(crowd) if bed and np.abs(crowd).max() > 1e-4 else None; x = mixer.sidechain(x, fx, 4.0) + fx + crowd; wav = work / f"{out.stem}.wav"; loud = mixer.finish(x, wav, tail=False)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-shortest", str(out)], check=True); silent.unlink(); wav.unlink()
-    lengths = np.diff(edges) / FPS; late = beside(song, C); (work / f"{out.stem}.qa.json").write_text(json.dumps({"music": p["music"], "off_beat": round(late, 3), "cuts": (edges[1:-1] / FPS).round(3).tolist(), "preset": STYLE, "subject": p.get("subject")}), encoding="utf-8")
+    lengths = np.diff(edges) / FPS; late = beside(song, C); (work / f"{out.stem}.qa.json").write_text(json.dumps({"music": p["music"], "off_beat": round(late, 3), "cuts": (edges[1:-1] / FPS).round(3).tolist(), "preset": STYLE, "subject": p.get("subject"), "drop": round(drop, 3), "crowd_below_song": None if under_ is None else round(level - under_, 1), "title": p.get("title", "")}), encoding="utf-8")
     print(f"{total:.1f}s, {len(p['shots'])} shots of {lengths.min():.2f}-{lengths.max():.2f}s from {len({q.get('scene') for q in p['shots']})} videos, {100 - 100 * late:.0f}% of the cuts on a kick or snare (the rest on the beat), sound {loud:.1f} LUFS, drawn in {time.time() - t0:.0f}s", flush=True); return out
 
 # ---------------------------------------------------------------- the last look
@@ -276,6 +285,10 @@ def sheet(video, out):
     import scene_indexer; return scene_indexer.picture([cv2.resize(x, (320, 180), interpolation=cv2.INTER_AREA) for x in T], out), T
 
 def mixer_length(f): return float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout)
+
+def edges(T):
+    """Is there a black bar in most of these wide pictures? The canvas has to be filled."""
+    dark = lambda x: np.percentile(x, 97) < 14; return sum(dark(x[:5]) and dark(x[-5:]) or dark(x[:, :5]) and dark(x[:, -5:]) for x in T if x.mean() > 12) > .6 * max(1, sum(x.mean() > 12 for x in T))
 
 def problems(video):
     """Why this file may not be sent."""
@@ -290,6 +303,8 @@ def problems(video):
     if not CI: print(f"  the finished edit: {S}, marked shots: {bad or 'none'}")
     if S and S[(len(S) - 1) // 2] < visual_director.MIN_SCORE: why.append(f"{S[(len(S) - 1) // 2]}/100 in the last look")
     if not lead["passed"]: why.append(lead["why"])
+    if edges(T): why.append("black bars")
+    if q.get("crowd_below_song") is not None and q["crowd_below_song"] < 9: why.append("the crowd is too loud beside the song")
     if len(bad) > 2: why.append(f"{len(bad)} shots with a mark on them")
     return why
 
@@ -297,6 +312,48 @@ def send(video, credit="", subject=None):
     """The file itself to Telegram, not a copy made for it."""
     import notify
     song = mixer.credit_of(video); return notify.ready() and notify.document(video, f"{CAPTION}\n\n@lumacue.edits\nTurn your phone 📱↻ {(subject or {}).get('name', '')} 🥶\n{(subject or {}).get('tags', '#edit')} #edit #fyp" + (f"\n\n{song}" if song else "\n\nThe song has no licence: TikTok may mute it. You can pick the same sound inside TikTok instead.") + (f"\n\nfootage collected by: {credit}" if credit else ""))
+
+# ---------------------------------------------------------------- football_aura: the same wide edit from ONE video of one athlete (user, 2026-12-31)
+def loudest(files):
+    """{"source", "hit"}: the loudest second (a roar, a shout) of the footage, for the drop."""
+    best = None
+    for f in files:
+        x = mixer.read(f); n = mixer.SR; e = np.array([np.sqrt((x[i:i + n] ** 2).mean()) for i in range(0, max(1, len(x) - n), n // 4)])
+        if len(e) and (best is None or e.max() > best[0]): best = (float(e.max()), {"source": str(f), "hit": round(int(e.argmax()) / 4 + .5, 2)})
+    return best[1] if best and best[0] > 1e-3 else None
+
+def moment(url=None, cfg_=None, files=None, title="", credit="", subject=None):
+    """One football, UFC or F1 edit: the strongest camera shots of one video, one athlete, cut on the hits of a phonk or funk song, the crowd far below it. (plan file, None) or (None, why it was passed over).
+    files: parts that are on this PC already (title and credit then come from the caller)."""
+    import auto_director as director, hud, kdrama, scene_indexer, slices, vod_miner
+    say = cfg_ or {}; got = []; url = url or ""
+    if not files:
+        code, o, e = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=150, cookies=CI)
+        if code: return None, outcome.reason(e) or "YouTube did not describe it"
+        info = json.loads(o); dur = float(info.get("duration") or 0); title = info.get("title") or ""; credit = info.get("uploader") or ""; vid = info["id"]
+        if (info.get("width") or 0) < (info.get("height") or 0) or (info.get("width") or 0) / max(1, info.get("height") or 1) > WIDEST: return None, "not a 16:9 picture, so it would leave black bars"
+        weak = routing.off_niche(title, "channel_lumacue") or quality_gate.source(info) or quality_gate.proof(info, channel="channel_lumacue")
+        if weak: return None, weak
+        files = []
+        for a in kdrama.windows(info, SECTION, min(4, max(1, int(dur // (1.3 * SECTION))))): files.append(slices.fetch(url, a, min(dur, a + SECTION), vod_miner.yt, 1440)[0])
+    else: vid = routing.source_id(files[0])
+    for f in files:
+        weak = quality_gate.clean([f], marks=False, check_file=True) or hud.logo(f)
+        if weak: return None, weak
+        g = director.crop_bars(f); w, h = shape(g)
+        if w / h > WIDEST: return None, "wider than 16:9, so it would leave black bars"
+        got.append(g)
+    known = subject or next((s for s in cfg()["subjects"] if not s.get("off") and re.search(s.get("match") or re.escape(s["name"]), title, re.I) and not re.search(s.get("never") or r"(?!)", title, re.I)), None)
+    tiles = [q["tile"] for g in got for q in scene_indexer.split(g)]; lead = visual_director.lead_of(tiles[:: max(1, -(-len(tiles) // 30))], title, "channel_lumacue")
+    if not lead: return None, "no vision model answered, so nobody could say who it is about"
+    if lead.get("why"): return None, lead["why"]
+    look = known["look"] if known else lead["look"]; one = {"name": known["name"] if known else "", "look": look, "tags": (known or {}).get("tags", "#sports #aura")}
+    pool = [q for g in got for q in shots_of(g, one, vid, PACE["moment"][1])]; pool = close_look(pool, one)
+    p, why = plan(pool, [credit] if credit else [], one, "moment")
+    if not p: return None, why
+    kdrama.FETCHED.append({"files": [str(f) for f in files], "vid": vid, "title": title, "credit": credit, "url": url, "kind": "sport"})
+    p.update(title=one["name"].upper() or "AURA", source_title=title, source_url=url, scene=say.get("judge", "football"), vibe=vibe_matcher.best(vibe_matcher.songs()[p["music"]]), out=f"output/aura/{vid}.mp4", bed=loudest(files))
+    q = ROOT / f"plans/aura_{vid}.json"; q.parent.mkdir(exist_ok=True); q.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8"); return q, None
 
 # ---------------------------------------------------------------- the weekly package
 def pack(p):

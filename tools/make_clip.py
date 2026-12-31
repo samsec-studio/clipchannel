@@ -7,7 +7,7 @@ import cv2, numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import caps, look, mixer, speech as talk, story_gate, style
 import hud as overlays
-import branding, cover_maker, promo
+import branding, cover_maker, promo, routing
 import beat_physics, hook_optimizer, notify, split_hook, sponsor
 from common import CAS, FONTS, POP, SWS, master, rate
 from caps import key
@@ -102,7 +102,9 @@ def main():
     raw = json.loads(path(a.plan).read_text(encoding="utf-8")); name = path(a.plan).stem
     if a.style: raw.update({"preset": a.style} if a.style in style.START else {"style": a.style})
     if raw.get("style") == "wasted_trilogy" and not raw.get("allow_trilogy"): sys.exit('wasted_trilogy is off: one meme per video ("style": "wasted_meme").')
+    raw = routing.route(raw)                                                # Lumacue and NEARR: the NO MERCY layout, whatever the plan says (user, 2026-12-31)
     if why := branding.wrong_channel(raw): sys.exit("Not rendered: " + why + ".")
+    if raw.get("style") == routing.WIDE: import landscape; landscape.render(raw); return
     if raw.get("style") == "kdrama_velocity":
         import kdrama; out = kdrama.render(raw, name, t0, a.preview)
         if not a.no_qa: import qa_check; qa_check.check(out)
@@ -162,9 +164,13 @@ def main():
     # ---- music and beat alignment: the drop lands on the climax, and cuts move onto beats
     music = None; snaps = 0; hold = .9
     want = p.get("music"); anchor = (co + (hold if at_climax else 0)) if co is not None else total * .6
-    if want == "auto" and p.get("preset"):
-        import mood_matcher, vibe_matcher
-        want = mood_matcher.choose(p["preset"], quiet=False, anchor=anchor, total=total, kind=p.get("scene") or p["preset"], vibe=p.get("vibe")) or (None if vibe_matcher.wanted(p.get("scene") or p["preset"]) and vibe_matcher.songs() else "auto")      # no song of the right feeling: none at all
+    clean = p.get("layout") == routing.LAYOUT
+    import vibe_matcher
+    if want in (None, "off"): want = "auto"            # no video goes out with its raw sound alone (user, 2026-12-31)
+    if want == "auto":
+        import mood_matcher
+        want = mood_matcher.choose(p.get("preset") or "streamer_hype", quiet=False, anchor=anchor, total=total, kind=p.get("scene") or p.get("preset") or "streamer_hype", vibe=p.get("vibe"))
+        if not want: sys.exit("Not rendered: " + vibe_matcher.NO_SONG + ".")      # no song of the right feeling: no video, never a wrong one
     if want:
         music = mixer.pick(anchor, total, want); beat = music[1]
         if p.get("beat_snap", True):
@@ -261,9 +267,10 @@ def main():
         if co is not None: cues.append((co, "riser_1s", -15)); cues += [] if at_climax else [(co, "sub_drop", -8), (co, "boom", -11)]
         if freeze: cues += [(freeze["at"], "riser_1s", -13), (freeze["at"], "boom", -8)]
         cues += [(x, "boom" if r == 1 else "ding", -12 if r == 1 else -16) for x, r, _ in ranks]
+    if clean: import dsp, zlib; cues = [(x, n, d - 4) for x, n, d in dsp.snap(co if co is not None else .6 * total, (), (), zlib.crc32(name.encode()))]      # one quiet riser into the drop and one hit on it, nothing else
     cues = [q for q in cues if q[0] < total]; P = [q for q in P if q["at"] < total]
     for q in P: q["n"] = min(q["n"], int(round((total - q["at"]) * fps)))
-    drop = to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, tuple(R.get("music_db", (-26, -16)))); loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75))
+    drop = to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16))), clean, co); loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75))
     (work / f"{path(p.get('out', f'output/{name}.mp4')).stem}.words.json").write_text(json.dumps(phrases(words), ensure_ascii=False), encoding="utf-8")      # for global_twin.py
     if p.get("subtitle_twin"): words = split(p["subtitle_twin"])          # translated subtitles; cuts and effects stay as they were
     behind = [look.BehindText(p["hook"], freeze["at"] + freeze["n"] / fps if freeze else 0, 2.6)] if p.get("text_behind_subject") and p.get("hook") else []; h0 = freeze["at"] + freeze["n"] / fps if freeze else 0
@@ -273,6 +280,11 @@ def main():
 
     # ---- picture
     mark = None if p.get("page") else branding.mark({**raw, **p}); mark_y = branding.load()["y"] * H; mark_x = branding.place(mark, W)
+    card = typed = None; card_end = 0.0
+    if clean:                                                              # the short title at y 64% until the drop, the typed name at y 84%
+        import kdrama
+        mark = None; card_end = min(total, max(2.5, min(8.0, co if co is not None else 6.0))); s0 = p["segments"][0]; f0_, o0 = src_of(s0); chin = kdrama.track(f0_, max(0.0, s0["start"] - o0), min(card_end, s0["end"] - s0["start"]))[2]
+        card = kdrama.title_layer(p["title"], float(p.get("title_y") or np.clip((chin or 0) + .05, kdrama.TITLE_Y, .77))); word = branding.channels()[branding.channel_of(p)]["wordmark"].upper(); typed = kdrama.marks(word)
     if box or top_text: mark_x, mark_y = W / 2, .80 * H                     # the top belongs to the hook
     peak_final = None; peak = co if co is not None and co < total else .6 * total; peak_img = None
     clip_title = p.get("title") or cover_maker.title("ranking" if p.get("ranks") else "clip", " ".join(w["w"] for w in words), sum(map(ord, name)))
@@ -330,6 +342,10 @@ def main():
             img = look.flash(img, t, flashes, fps)
             for x in exposures:                                             # short white burst, like an over-exposed frame
                 if 0 <= t - x < .12: k = .75 * (1 - (t - x) / .12); img = cv2.addWeighted(img, 1 - k, np.full_like(img, 255), k, 0)
+            if clean:
+                img = img.copy(); n_ = min(len(word), int(max(0, t - .3) / .11)); m_ = typed[n_, n_ < len(word) or int(t * 2) % 2 == 0]
+                if m_: kdrama.over(img, m_)
+                if t < card_end: kdrama.over(img, card, min(1.0, t / .4))
             if box: img = img.copy(); img[:y0] = 0; img[y1:] = 0           # effects stay inside the frame; the margins stay pure black
             if top_text or mark is not None or logo or pip is not None or hud or badge and t >= badge.at or debate and t >= debate.at or any(s.at <= t < s.end for s in stickers): img = img.copy()
             if hud: hud.draw(img, t)
@@ -346,6 +362,7 @@ def main():
     if enc.wait(): sys.exit("ffmpeg failed")
     ui = []                                                                # where the other graphics are, so the checker can see whether captions touch them
     if top_text: ui.append({"name": "hook", "from": 0, "to": total, "box": top_text[2]})
+    if card: ui.append({"name": "title", "from": 0, "to": round(card_end, 2), "box": [card[1] / W, card[2] / H, (card[1] + card[0].shape[1]) / W, (card[2] + card[0].shape[0]) / H]})
     if header: ui.append({"name": "header", "from": 0, "to": total, "box": [(header.x + 26 * U) / W, (header.y - 55 * U) / H, (header.x + header.g.im.shape[1] - 26 * U) / W, (header.y + 55 * U) / H]})
     if board: ui.append({"name": "leaderboard", "from": 0, "to": total, "box": [0, board.TOP / H, (board.X + board.h + board.GAP + max(g.im.shape[1] for g in board.pill.values()) - 48 * U) / W, board.END / H]})
     if badge: ui.append({"name": "badge", "from": badge.at, "to": total, "box": [.5 - badge.im.shape[1] / W / 2, (badge.y - 60 * U) / H, .5 + badge.im.shape[1] / W / 2, (badge.y + 60 * U) / H]})
@@ -356,7 +373,7 @@ def main():
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "film": natural, "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title}, ensure_ascii=False), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "layout": p.get("layout"), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title}, ensure_ascii=False), encoding="utf-8")
     if peak_final is not None: cover = out.with_name(out.stem + "_cover.jpg"); cover.write_bytes(cv2.imencode(".jpg", peak_final, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes())    # it already carries its words
     else: cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")

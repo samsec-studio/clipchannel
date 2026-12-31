@@ -410,7 +410,7 @@ def pull(songs=True):
     """The other way round: what the vault has and this machine does not. Only into the folders for sounds."""
     import r2
     if not r2.ready(): return 0
-    D = manifest(); todo = [(f"audio-library/sfx/{k}/{q['file']}", EFFECTS / k / q["file"]) for k, L in sounds().get("effects", {}).items() for q in L if re.fullmatch(r"\w+", k) and re.fullmatch(r"[\w-]+\.wav", q["file"]) and q["licence"] != "made here" and (songs or q.get("studio"))]
+    D = manifest(); todo = [(f"audio-library/sfx/{k}/{q['file']}", EFFECTS / k / q["file"]) for k, L in sounds().get("effects", {}).items() for q in L if re.fullmatch(r"\w+", k) and re.fullmatch(r"[\w-]+\.wav", q["file"]) and (songs or q.get("studio"))]
     for k, t in ((r2.get_json("audio-library/library.json") or {}).get("tracks") or {}).items() if songs else ():
         if re.fullmatch(r"assets/audio/(?:harvested/\w+|trending)/[\w.-]+\.mp3", k): D["tracks"].setdefault(k, t); todo.append((place(k, t), ROOT / k))
     def one(q):
@@ -422,6 +422,22 @@ def pull(songs=True):
     if songs: MANIFEST.write_text(json.dumps(D, ensure_ascii=False), encoding="utf-8")
     print(f"vault: {n} sound files brought here"); return n
 
+def verify():
+    """Is every song and every effect that config/sounds.json names on this machine and in the vault? Brings or sends what is missing. Returns what is still missing."""
+    import r2
+    pull(); push(); D = manifest()["tracks"]; there = {k for k, _, _ in r2.listing("audio-library/")}; bad = []; n = 0
+    for i, s in sounds().get("tracks", {}).items():
+        for v in s.get("versions", {}):
+            k = next((k for k, t in D.items() if t.get("id") == i and ((t.get("version") or "clean") == v or len(s["versions"]) == 1) and (ROOT / k).is_file()), None); n += 1
+            if not k: bad.append(f"song {i} ({v}): not on this machine")
+            elif place(k, D[k]) not in there: bad.append(f"song {i} ({v}): not in the vault")
+    for kind, L in sounds().get("effects", {}).items():
+        for q in L:
+            n += 1
+            if not (EFFECTS / kind / q["file"]).is_file(): bad.append(f"effect {kind}/{q['file']}: not on this machine")
+            elif f"audio-library/sfx/{kind}/{q['file']}" not in there: bad.append(f"effect {kind}/{q['file']}: not in the vault")
+    print(f"sounds: {n - len(bad)} of {n} are here and in the vault" + "".join(f"\n  {b}" for b in bad[:20])); return bad
+
 def auto(count=6, yes=True, mood=None):
     """Everything at once: effects, songs with a licence, a few from the playlists without one, the vibes, the copy in the vault."""
     import vibe_matcher
@@ -432,7 +448,7 @@ def auto(count=6, yes=True, mood=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--yes", action="store_true"); ap.add_argument("--count", type=int); ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--pull", action="store_true"); ap.add_argument("--push", action="store_true"); ap.add_argument("--mood", choices=[*MOODS, *PRESETS])
+    ap.add_argument("--yes", action="store_true"); ap.add_argument("--count", type=int); ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--pull", action="store_true"); ap.add_argument("--push", action="store_true"); ap.add_argument("--verify", action="store_true", help="every listed sound here and in the vault? Fetches what is missing, and ends with an error when something stays missing"); ap.add_argument("--mood", choices=[*MOODS, *PRESETS])
     ap.add_argument("--url", help="take the sound of this one post"); ap.add_argument("--name", default="", help="its name: used for the file and as a fallback search"); ap.add_argument("--list", help="a JSON list of {url, mood, name}")
     ap.add_argument("--cookies-from-browser", default="", help="only if a link needs a login, e.g. chrome")
     ap.add_argument("--safe", action="store_true", help="only music that may be used with a credit, from config/sound_sources.json")
@@ -442,6 +458,7 @@ def main():
         import dsp; return dsp._library(yes=True)
     if a.pull: pull(); return 0
     if a.push: push(); return 0
+    if a.verify: return 1 if verify() else 0
     if not (a.yes or a.safe or a.url or a.list) and a.mood not in ("sfx_pack", *PRESETS): return auto(a.count or 6, not a.dry_run, a.mood)
     a.count = a.count or 10
     if a.safe: return safe(a.count, a.yes, a.mood)

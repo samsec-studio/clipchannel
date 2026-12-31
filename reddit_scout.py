@@ -8,17 +8,18 @@ Three ways to get the lists, tried in this order:
   2. Pullpush (api.pullpush.io), a public archive of Reddit run by others. No login or cookies. It gives real scores, lengths and video
      links, but it runs months behind (newest post 13 Oct when tried on 29 Dec 2026) and is often slow. So: all-time top, not today's.
   3. result pages you saved as temp/reddit/<anything>.json from your own browser, when the other two give nothing
-It does not disguise itself as a browser. The videos belong to the people who made them: nothing found here is posted by itself. The couples cloud job
-(render_tournament.py couples) makes memes of them and sends those to your Telegram with the creator's name and link, for you to decide."""
+It does not disguise itself as a browser. The videos belong to the people who made them: nothing found here is posted by itself. The cloud job
+(render_tournament.py chaos) makes memes of them for Doomroast and sends those to your Telegram with the creator's name and link, for you to decide."""
 import argparse, base64, http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
-import quality_gate
+import quality_gate, routing
 from common import LOGINS, saved, site, ytdlp
 AGENT = "windows:clip-scout:1.0 (personal research, post details only)"
 SAVED, LOGIN = ROOT / "temp/reddit", ROOT / "credentials/reddit.json"
 PULLPUSH = "https://api.pullpush.io/reddit/search/submission/?"
 ONLY = []                                  # the subreddits of the pillar whose turn it is (config/vault_sources.json); empty: those of the niche
+REFUSED = {}                               # post -> why its footage was refused, for the report
 SEEN = {}                                  # details of the posts already listed, so that no post is asked for twice
 
 def config(): return json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))
@@ -138,7 +139,7 @@ def posts(category="wasted_meme"):
             n = 0
             for d in (q["data"] for q in data.get("data", {}).get("children", [])):
                 v = ((d.get("secure_media") or d.get("media") or {}) or {}).get("reddit_video") or {}
-                if d.get("subreddit", "").lower() not in wanted or not d.get("is_video") or d.get("over_18") or d.get("removed_by_category") or not r["min_seconds"] <= v.get("duration", 0) <= r["max_seconds"] or d.get("score", 0) < least(c, category) or not quality_gate.popular(d): continue
+                if d.get("subreddit", "").lower() not in wanted or not d.get("is_video") or d.get("over_18") or d.get("removed_by_category") or not r["min_seconds"] <= v.get("duration", 0) <= r["max_seconds"] or d.get("score", 0) < least(c, category) or not quality_gate.popular(d) or routing.off_niche(d.get("title"), "channel_doomroast"): continue
                 h = max((time.time() - float(d["created_utc"])) / 3600, 1); s, k = d["score"], d.get("num_comments", 0); n += 1; SEEN[d["id"]] = d
                 out[d["id"]] = {"platform": "Reddit", "id": d["id"], "title": d["title"][:140], "url": "https://www.reddit.com" + d["permalink"], "creator": "u/" + d.get("author", "?"), "subreddit": d["subreddit"], "views": s, "likes": s, "comments": k, "shares": d.get("num_crossposts", 0), "duration": v["duration"], "height": v.get("height"), "posted": float(d["created_utc"]), "video": video_of(d)[1], "hours_old": round(h, 1), "views_per_hour": round(s / h, 1), "score": round(s / h * d.get("upvote_ratio", 1) * (1 + 30 * d.get("num_crossposts", 0) / max(s, 1)), 1), "exact": True, "description": "", "cover": d.get("thumbnail"), "niche": category}
             print(f"reddit  {name}: {n} fit", flush=True)
@@ -153,8 +154,9 @@ def get(url, permission, category="wasted_meme"):
     print(f"Saved the video and {plan.name}. Read the caption (it is only a draft), then: python tools/make_clip.py plans/{plan.name}")
 
 def plan_of(url, category, permission, strict=False, judge=None):
-    """Downloads one post and writes its meme plan. strict (the couples job): None for a clip that is dull or not about a couple. judge: the pillar's own question for the vision model."""
+    """Downloads one post and writes its plan, for Doomroast only: NEARR and Lumacue take nothing from Reddit (user, 2026-12-31). strict (the cloud job): None for a clip that is poor, dull or off the subject. judge: the pillar's own question for the vision model."""
     import subprocess
+    if category == "couples_meme": sys.exit("NEARR takes nothing from Reddit any more.")
     m = re.search(r"/comments/(\w+)", url)
     if not m: sys.exit("That is not a Reddit post address.")
     try: post = SEEN.get(m[1]) or next(iter(pullpush(ids=m[1])), None)
@@ -168,17 +170,20 @@ def plan_of(url, category, permission, strict=False, judge=None):
     if not src.exists(): sys.exit("The download did not work: " + (e.strip().splitlines() or ["?"])[-1][:300])
     info = src.with_suffix(".info.json"); i = json.loads(info.read_text(encoding="utf-8")) if info.exists() else {}
     if (i.get("age_limit") or 0) >= 18: src.unlink(); info.unlink(missing_ok=True); sys.exit("That post is marked adults only, so I deleted the download.")
+    poor = quality_gate.clean([src], check_file=True, least=quality_gate.rules()["reddit_kbps"])                       # size, bit rate, sharpness, writing on the picture: before anything else is asked
+    if poor and strict: src.unlink(); info.unlink(missing_ok=True); print(f"passed over: {poor}"); REFUSED[m[1]] = poor; return None
+    if poor: print(f"Note: {poor}.")
     title, who = (post["title"], "u/" + post.get("author", "?")) if post else (i.get("title", ""), i.get("uploader"))
     subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(src)], cwd=ROOT, capture_output=True)
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)], capture_output=True, text=True).stdout or 0)
-    comments = top_comments(m[1], login()); import auto_director; pick, drafts = auto_director.best_caption(title, comments, "couples" if category == "couples_meme" else None)
+    comments = top_comments(m[1], login()); import auto_director; pick, drafts = auto_director.best_caption(title, comments, None)
     import visual_director
-    seen = visual_director.judge(src, title, judge or category, title=title, channel="channel_nearr" if category == "couples_meme" else "channel_doomroast")
+    seen = visual_director.judge(src, title, judge or category, title=title, channel="channel_doomroast")
     if seen and seen["line"]: pick, drafts = seen["line"], [{"text": seen["line"]}, *drafts]
-    sub = ((post or {}).get("subreddit") or url.split("/r/")[-1].split("/")[0]).lower()
-    if strict and (not seen["passed"] if seen else not re.search("couple|relationship", sub)): src.unlink(); info.unlink(missing_ok=True); return None      # no vision model: couples subreddits only
+    if strict and not (seen and seen["passed"]): src.unlink(); info.unlink(missing_ok=True); return None      # nobody looked: not taken
     if seen and not seen["passed"]: print(f"Note: little happens on screen ({seen['score']}/100). You may want another clip.")
-    plan = ROOT / f"plans/meme_reddit_{m[1]}.json"; plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "keep_whole": True, "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_title": title, "top_comments": comments, "source_url": url, "credit": who, "permission": permission, "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    plan = ROOT / f"plans/meme_reddit_{m[1]}.json"
+    plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "judge": judge, "vibe": (seen or {}).get("vibe"), "keep_whole": True, "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_title": title, "top_comments": comments, "source_url": url, "credit": who, "permission": permission, "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
     return plan
 
 if __name__ == "__main__":

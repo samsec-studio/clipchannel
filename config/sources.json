@@ -93,10 +93,7 @@
     "relationship memes relatable #shorts"
    ],
    "subreddits": [
-    "MadeMeSmile",
-    "relationshipmemes",
-    "couplememes",
-    "wholesomememes"
+    
    ]
   }
  },
@@ -191,29 +188,16 @@
   ]
  },
  "football_aura": {
-  "_help": "Real match footage with commentary for Lumacue (the captions need spoken words). From a longer video only the most replayed stretch is taken. Clips with a score box or logo in a corner are passed over. Sent to Telegram only.",
+  "_help": "Real match footage of ONE player for Lumacue, drawn as the full widescreen edit (tools/landscape.py moment(), look cinema_landscape_90): no captions, no commentary needed, cuts on the beat of a phonk or funk song. Clips with a score box, logo or black bars are passed over. Sent to Telegram only.",
   "section_seconds": 70,
   "seconds": [
    14,
    26
   ],
   "max_seconds": 900,
-  "queries": [
-   "cristiano ronaldo goal 4k 60fps free clip",
-   "cristiano ronaldo free kick 4k 60fps free clip",
-   "messi goal 4k 60fps free clip commentary",
-   "neymar goal 4k 60fps free clip commentary",
-   "mbappe goal 4k 60fps free clip commentary",
-   "lamine yamal goal 4k 60fps free clip commentary",
-   "ronaldinho goal 4k free clip commentary",
-   "zidane goal 4k 60fps free clip commentary",
-   "football skills 4k 60fps free clips commentary",
-   "best goals 4k free to use clips commentary",
-   "ronaldo legendary moments 4k commentary",
-   "messi legendary goals 4k commentary"
-  ],
+  "queries": ["ronaldo clips for edits 4k no watermark", "ronaldo free clips 4k", "messi clips for edits 4k no watermark", "messi free clips 4k", "neymar clips for edits 4k no watermark", "neymar free clips 4k", "lamine yamal clips for edits 4k", "mbappe clips for edits 4k no watermark", "ronaldinho clips for edits 4k", "zidane clips for edits 4k", "haaland clips for edits 4k no watermark", "vinicius clips for edits 4k"],
   "match": "ronaldo|messi|neymar|mbapp|yamal|ronaldinho|zidane|haaland|bellingham|vinicius|rooney|kaka",
-  "never": "\\bedit\\b|reaction|efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|training|podcast|audio|interview|arabic|spanish|transition"
+  "never": "(?<!for )\\bedit\\b|reaction|efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|training|podcast|audio|interview|arabic|spanish|transition"
  },
  "kdrama_velocity": {
   "_help": "Scene packs and twixtor packs first (many clean scenes, no subtitles), then single scenes, official uploads last. Never full episodes. Only short sections are downloaded. A section with a mark in a corner or subtitles is skipped.",
@@ -361,7 +345,7 @@
     ]
    },
    {
-    "name": "Sung Jinwoo",
+    "name": "Sung Jinwoo", "off": true,
     "look": "Sung Jinwoo of the anime Solo Leveling: a slim man with black hair and glowing blue or purple eyes, in a dark coat or dark clothes, with his black and purple shadow soldiers",
     "tags": "#sololeveling #sungjinwoo #anime",
     "prefer": "twixtor|scene ?pack|4k",
@@ -392,7 +376,7 @@
     ]
    },
    {
-    "name": "John Wick",
+    "name": "John Wick", "off": true,
     "look": "John Wick of the films: a man with long dark hair to the chin and a short beard, in a black suit",
     "tags": "#johnwick #cinema",
     "prefer": "scene ?pack|4k",
@@ -424,7 +408,7 @@
     ]
    },
    {
-    "name": "Satoru Gojo",
+    "name": "Satoru Gojo", "off": true,
     "look": "Satoru Gojo of the anime Jujutsu Kaisen: a tall man with white hair, a black blindfold, dark glasses or bright blue eyes, in a dark uniform",
     "tags": "#gojo #jujutsukaisen #anime",
     "prefer": "twixtor|scene ?pack|4k",
@@ -438,7 +422,7 @@
     ]
    },
    {
-    "name": "Batman",
+    "name": "Batman", "off": true,
     "look": "Batman of the live-action films: a man in the black armoured suit with cowl and cape, or on his black motorbike or in his black car",
     "tags": "#batman #thedarkknight #cinema",
     "prefer": "scene ?pack|imax|4k",

@@ -5,7 +5,7 @@ and bounds() moves both to a camera cut or a breath, so no line is cut in half. 
 import concurrent.futures as cf, json, re, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-import speech
+import routing, speech
 from common import ytdlp
 
 FILM = ("movie_action", "romance", "cinema")       # real films and dramas: never zoomed, and never mostly tight faces (user, 2026-12-30)
@@ -99,28 +99,34 @@ def size(f): return tuple(int(x) for x in subprocess.run(["ffprobe", "-v", "erro
 
 def sharper(url, a, b, f, off, words):
     """The chosen part (seconds of the video) in up to 4K, with its words moved to the new clock. The file we have, when that does not work."""
-    import auto_director as director, slices, vod_miner
+    import auto_director as director, quality_gate, slices, vod_miner
     try: g, at = slices.fetch(url, a, b, vod_miner.yt, 2160)
-    except (RuntimeError, OSError, subprocess.CalledProcessError, SystemExit): return f, off
+    except quality_gate.TooPoor: raise
+    except (RuntimeError, OSError, subprocess.CalledProcessError, SystemExit):
+        if quality_gate.local(f): raise                                    # the small copy is no way out when its own stream is too thin
+        return f, off
     g = director.crop_bars(g); W = [{**w, "s": round(w["s"] + off - at, 3), "e": round(w["e"] + off - at, 3)} for w in words]; W = [w for w in W if w["s"] >= 0 and w["s"] + at < b + 2]
     (ROOT / f"work/{g.stem}.json").write_text(json.dumps({"segments": [{"start": W[0]["s"], "end": W[-1]["e"], "text": " ".join(w["w"] for w in W), "words": W}] if W else []}, ensure_ascii=False), encoding="utf-8"); return g, at
 
 def plan(url, p, channel, folder="scenes"):
     """Downloads one window and writes the plan. p: the pillar. channel: "channel_doomroast" ... or None. Returns (plan file, None) or (None, why it was passed over)."""
-    import auto_director as director, beat_map, hud, kdrama, mood_matcher, outcome, quality_gate, slices, visual_director, vod_miner
+    import auto_director as director, beat_map, hud, kdrama, mood_matcher, outcome, quality_gate, slices, vibe_matcher, visual_director, vod_miner
     code, out, err = ytdlp("-J", "--no-playlist", "--no-warnings", url, timeout=150)
     if code or not out.strip().startswith("{"): return None, outcome.reason(err) or "YouTube did not describe it"
     info = json.loads(out); dur = float(info.get("duration") or 0); vid = info["id"]; title = info.get("title") or ""
-    w, h = info.get("width") or 0, info.get("height") or 0
+    w, h = info.get("width") or 0, info.get("height") or 0; neat = channel in routing.CLEAN
+    if off := routing.off_niche(title, channel): return None, off
     if w < h: return None, "no wide 1080p version"
-    weak = quality_gate.source(info) or quality_gate.proof(info)            # before a single byte of footage (user, 2026-12-31)
+    weak = quality_gate.source(info) or quality_gate.proof(info, channel=channel)            # before a single byte of footage (user, 2026-12-31)
     if weak: return None, weak
     if dur > p.get("max_minutes", 15) * 60: return None, "too long: whole films and episodes are never fetched"
     window = min(90.0, max(65.0, float(p.get("window", WINDOW)))); a = 0.0 if dur <= window + 5 else director.hot_window(info.get("heatmap"), dur, window)
-    f, off = slices.fetch(url, a, min(dur, a + window), vod_miner.yt, 1080)      # 1080p is enough to judge it; only the chosen part is fetched in full size
+    f, off = slices.fetch(url, a, min(dur, a + window), vod_miner.yt, 1080, strict=False)      # 1080p is enough to judge it; only the chosen part is fetched in full size
     marked = None if p.get("own_channel") else hud.logo(f)                  # a creator's own upload has the creator's own graphics
     if marked: f.unlink(missing_ok=True); return None, marked + " (a mark is never cropped away)"
-    g = director.crop_bars(f); L = visual_director.length(g); W, lang = words_of(g, p.get("lang")); said = " ".join(q["w"] for q in W)
+    g = director.crop_bars(f); weak = quality_gate.clean([f], marks=False)
+    if weak: return None, weak
+    L = visual_director.length(g); W, lang = words_of(g, p.get("lang")); said = " ".join(q["w"] for q in W)
     if director.blocked(said): return None, "a blocked word in what is said"
     H = beat_map.hits(g); span = tuple(p.get("seconds", (LEAST, LONGEST)))
     seen = visual_director.judge(g, said if lang == "en" or p.get("lang") else "", p["kind"], title=title, hits=[t for t, _ in H][:12], span=span, channel=channel)
@@ -146,8 +152,9 @@ def plan(url, p, channel, folder="scenes"):
     if not box and size(g)[1] < 1080: return None, "the film is too low for a full screen (black bars)"
     if box and not hook: hook = director.brain_hook(title, said)
     pace = min(1.0, .15 + .8 * sum(s < t < e for t in cuts) / max(1.0, e - s))      # many camera cuts want a driving song
-    music = p.get("music", "auto"); own = None if music in (None, "off") else mood_matcher.choose(look or "action_cinema", anchor=c - s, total=e - s, kind=p["kind"], vibe=seen.get("vibe"), energy=pace) if music == "auto" else music
-    captions = bool(p.get("captions")) and lang == "en"                     # only words the speech model heard in English
+    music = "auto" if p.get("music") in (None, "off") else p["music"]; own = None if music in (None, "off") else mood_matcher.choose(look or "action_cinema", anchor=c - s, total=e - s, kind=p["kind"], vibe=seen.get("vibe"), energy=pace) if music == "auto" else music
+    if not own: return None, vibe_matcher.NO_SONG
+    captions = not neat and bool(p.get("captions")) and lang == "en"                     # only words the speech model heard in English
     d = {"preset": look, "style": "hype", "scene": p["kind"], "vibe": seen.get("vibe"), "pillar": p["name"], "channel": channel, "niche": "action_cinema" if channel is None else None, "title": hook or p.get("title", ""), "music": own and (Path(own).relative_to(ROOT).as_posix() if Path(own).is_absolute() else own),
          "gate": "off", "captions": captions, "cta_text": None, "page": None, "reaction_pip": False, "fps": 60 if channel else 30, "source_title": title, **({"own_channel": True} if p.get("own_channel") else {}), "credit": "" if p.get("own_channel") else info.get("uploader") or "", "source_url": url, "out": f"output/{folder}/{vid}.mp4",
          ("header" if box else "hook_banner"): hook, "climax_time": round(c + off, 2), "climax_seg": 0,
@@ -162,4 +169,5 @@ def plan(url, p, channel, folder="scenes"):
                 if k in z: z[k] = [t for t in z[k] if z["start"] <= t < z["end"]] if q["act"] != "hook" else []
             if "see" in q: z.update(see=round(q["see"] + off, 3), focus="auto")
             d["segments"].append(z)
+    if neat: d = routing.route({**d, "layout": None}); d["title"] = routing.title(hook, seen.get("vibe"))      # Lumacue and NEARR: the NO MERCY layout
     q = ROOT / f"plans/scene_{vid}.json"; q.parent.mkdir(exist_ok=True); q.write_text(json.dumps({k: v for k, v in d.items() if v is not None or k == "music"}, ensure_ascii=False, indent=1), encoding="utf-8"); return q, None

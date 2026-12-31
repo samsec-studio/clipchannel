@@ -101,6 +101,30 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state
+  tally:                            # which account got nothing? The owner is told; nothing simpler is ever drawn instead
+    name: Tell the owner about empty accounts
+    needs: [vault, draw]
+    if: ${{ !cancelled() && needs.vault.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Count the clips that passed
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PACKAGES: ${{ needs.vault.outputs.packages || '[]' }}
+        run: |
+          if [ -n "$R2_ENDPOINT_URL" ]; then python tools/vault.py tally; fi
   candidates:                       # Doomroast: six moments from the streamers' streams, rendered side by side. Lumacue never gets these
     name: ${{ matrix.channel }} candidate ${{ matrix.slot }}
     if: ${{ inputs.youtube_here }}
@@ -138,7 +162,7 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
-        run: python sound_harvester.py --pull || true; python sound_harvester.py --list config/sounds.json || true
+        run: python sound_harvester.py --verify
       - name: Render and measure one candidate
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -280,7 +304,7 @@ jobs:
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
-        run: python sound_harvester.py --pull || true; python sound_harvester.py --list config/sounds.json || true
+        run: python sound_harvester.py --verify
       - name: Build one edit and send it to Telegram
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -308,14 +332,13 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state
-  couples:                          # other people's videos: to Telegram only with credit, never uploaded and never left as an artifact
+  reddit:                           # Doomroast only. Other people's videos: to Telegram only with credit, never uploaded and never left as an artifact
     name: Reddit ${{ matrix.lane }} ${{ matrix.who }}
     if: ${{ github.event_name != 'schedule' || vars.DAILY_BATCH != 'off' }}
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { lane: couples, who: channel_nearr }
           - { lane: chaos, who: channel_doomroast }
     runs-on: ubuntu-latest
     timeout-minutes: 150
@@ -336,7 +359,14 @@ jobs:
           REDDIT_COOKIES_TXT: ${{ secrets.REDDIT_COOKIES_TXT }}
           REDDIT_APP_JSON: ${{ secrets.REDDIT_APP_JSON }}
         run: python tools/ci_secrets.py
-      - name: Make memes from Reddit posts and send them to Telegram
+      - name: Bring the songs and effects from the private vault
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+        run: python sound_harvester.py --verify      # fetches what is missing; without its sounds no clip is made
+      - name: Make clips from Reddit posts and send them to Telegram
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -366,7 +396,7 @@ jobs:
         run: rm -rf credentials temp work output state source
   summary:                          # one Telegram card for every clip of this run that waits for a tap, with a single "Approve & Schedule All" button
     name: Daily batch card
-    needs: [draw, pick, edits, couples]
+    needs: [draw, pick, edits, reddit]
     if: ${{ !cancelled() && (github.event_name != 'schedule' || vars.DAILY_BATCH != 'off') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
