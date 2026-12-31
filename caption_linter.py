@@ -8,7 +8,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 from common import FONT
 EMOJI = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-MIN_WORDS, MAX_WORDS, MAX_LINES, MAX_EMOJI = 8, 11, 2, 1
+MIN_WORDS, MAX_WORDS, MAX_LINES, MAX_EMOJI = 5, 9, 2, 1                      # 5 to 9 words since 2026-12-31 (user)
 
 def swipe(): return json.loads((ROOT / "config/caption_swipe_file.json").read_text(encoding="utf-8"))
 def emojis(t): return len(EMOJI.findall(re.sub(r"\u200d" + EMOJI.pattern + "|\ufe0f|[\U0001F3FB-\U0001F3FF]", "", t)))
@@ -31,6 +31,8 @@ def problems(t, cfg=None):
     if lines(t) > MAX_LINES: out.append(f"more than {MAX_LINES} lines")
     low = " " + re.sub(r"[^a-z0-9' ]+", " ", t.lower()) + " "
     out += [f'robot wording: "{b}"' for b in cfg["banned"] if f" {b} " in low]
+    from hook_lab import FILLER
+    if m := FILLER.search(t): out.append(f'worn-out wording: "{m[0].lower()}"')
     caps = [w for w in (re.sub(r"[^A-Za-z0-9]", "", w) for w in W) if w != w.lower()]
     if caps: out.append(f"capital letters: {', '.join(caps[:4])}")
     if emojis(t) and not EMOJI.search(t.rstrip(" \ufe0f")[-1:]): out.append("the emoji goes at the end")
@@ -56,7 +58,7 @@ def candidates(title, comments=(), category=None, cfg=None):
     blocked = [re.compile(l, re.I) for l in (ROOT / "config/blocked_words.txt").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
     def make(style, text, source):
         p = problems(text, cfg) + (["blocked word"] if any(b.search(text) for b in blocked) else []); n = len(words(text))
-        score = 2 * bool(topic & set(re.findall(r"[a-z0-9]{3,}", text.lower()))) + 3 * (source == "top comment") + 1 * (source == "from the title") + .5 * bool(re.match(r"(pov|me|when|bro)\b", text)) + .5 * ("you" in text.split()) - .15 * abs(n - 8)
+        score = 2 * bool(topic & set(re.findall(r"[a-z0-9]{3,}", text.lower()))) + 3 * (source == "top comment") + 1 * (source == "from the title") + .5 * bool(re.match(r"(pov|me|when|bro)\b", text)) + .5 * ("you" in text.split()) - .15 * abs(n - 7)
         return {"style": style, "text": text, "source": source, "problems": p, "score": round(score, 2)}
     def shapes(cats, starts=None, avoid=()):
         T = [t for k in cats for t in C[k]["templates"] if not starts or re.match(starts, t)]

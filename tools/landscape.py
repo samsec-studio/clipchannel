@@ -323,13 +323,18 @@ def flow(a, b):
     X, Y = np.meshgrid(np.arange(960, dtype=np.float32), np.arange(540, dtype=np.float32)); back = cv2.remap(r, X + f[..., 0], Y + f[..., 1], cv2.INTER_LINEAR); off = np.linalg.norm(f + back, axis=2); sure = cv2.GaussianBlur((off < 1.5 + .05 * np.linalg.norm(f, axis=2)).astype(np.float32), (0, 0), 4)
     up = lambda q: cv2.resize(q, (W, H), interpolation=cv2.INTER_LINEAR); k = W / 960; return up(f) * k, up(r) * k, up(sure)
 
-def smooth(src, start, n, hold):
-    """n pictures at 60 fps from one shot."""
+MICRO = .07                                                                # how far the picture comes nearer during the deed (user, 2026-12-31)
+def nearer(img, z):
+    """The middle of the picture, a little larger."""
+    h, w = img.shape[:2]; return cv2.warpAffine(img, np.float32([[z, 0, (1 - z) * w / 2], [0, z, (1 - z) * h / 2]]), (w, h), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE)
+
+def smooth(src, start, n, hold, ramp=False):
+    """n pictures at 60 fps from one shot. ramp: it runs in at 1.25x and lands at 0.75x, in the same time."""
     F = frames(src, start, min(hold, n / FPS + .15))
     if not F: raise RuntimeError("a shot could not be read")
     times = [t for t, _ in F]; made = {}
     for i in range(n):
-        t = i / FPS; k = max(0, int(np.searchsorted(times, t + 1e-6)) - 1)
+        t = i / FPS if not ramp else n / FPS * (1.25 * i / n - .25 * (i / n) ** 2); k = max(0, int(np.searchsorted(times, t + 1e-6)) - 1)
         if k + 1 >= len(F) or abs(t - times[k]) < .002: yield F[k][1]; continue
         if k not in made:
             tiny = [cv2.cvtColor(cv2.resize(F[j][1], (160, 90), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2GRAY).astype(np.float32) for j in (k, k + 1)]; other = np.abs(tiny[0] - tiny[1]).mean() > 12 and np.corrcoef(tiny[0].ravel(), tiny[1].ravel())[0, 1] < .3; made = {k: None if other else flow(F[k][1], F[k + 1][1])}
@@ -348,10 +353,10 @@ def watermark():
     text = np.asarray(ink, np.float32) / 255; halo = np.asarray(ink.filter(ImageFilter.GaussianBlur(13)), np.float32) / 255; return np.clip(.72 * text + .55 * halo, 0, .8)[..., None], 56, H - h - 40
 
 def render(p):
-    t0 = time.time(); out = ROOT / p["out"]; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True); path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; C = np.array(p["cuts"]); edges = np.round((C - C[0]) * FPS).astype(int); total = edges[-1] / FPS; song = path(p["music"])
-    silent = work / f"{out.stem}_v.mp4"; mark, mx, my = watermark(); mh, mw = mark.shape[:2]; fade = int(.3 * FPS)
+    t0 = time.time(); out = ROOT / p["out"]; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True); path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; C = np.array(p["cuts"]); edges = np.round((C - C[0]) * FPS).astype(int); edges[-1] -= 3; total = edges[-1] / FPS; song = path(p["music"])
+    silent = work / f"{out.stem}_v.mp4"; mark, mx, my = watermark(); mh, mw = mark.shape[:2]; deed = range(*(p.get("beats") or (0, 0)))      # the shots of the goal, the knockout, the overtake: a speed ramp into them and a slow push-in
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", f"{POP},{CAS},transpose=1", "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE)
-    def shot(k): q = p["shots"][k]; return list(smooth(path(q["source"]), q["t"], int(edges[k + 1] - edges[k]), q["hold"]))
+    def shot(k): q = p["shots"][k]; return list(smooth(path(q["source"]), q["t"], int(edges[k + 1] - edges[k]), q["hold"], k in deed))
     beat = [k for k in range(1, len(C) - 1) if beat_map.off_beat(song, [C[k]]) <= .05]      # the shots that start on a kick or snare
     with cf.ThreadPoolExecutor(2) as pool:                                   # the next shot is prepared while this one is written
         coming = [pool.submit(shot, 0), pool.submit(shot, 1)]; i = 0
@@ -360,17 +365,17 @@ def render(p):
             if k + 2 < len(p["shots"]): coming.append(pool.submit(shot, k + 2))
             for j, img in enumerate(F):
                 if j < 2 and k in beat or j == len(F) - 1 and k + 1 in beat: img = streak(img, j, len(F) - 1 - j, k if j < 2 else k + 1)
+                if k in deed: img = nearer(img, 1 + MICRO * (j + 1) / len(F))
                 img = img.copy(); box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + 255 * mark).astype(np.uint8)
-                if edges[-1] - i <= fade: img = (img * ((edges[-1] - i - 1) / fade)).astype(np.uint8)
                 enc.stdin.write(img.tobytes()); i += 1
             if not CI: print(f"  shot {k + 1} of {len(p['shots'])}, {time.time() - t0:.0f}s", flush=True)
     enc.stdin.close()
     if enc.wait(): raise RuntimeError("ffmpeg failed")
-    x = mixer.read(song, float(C[0]), total); x = np.pad(x, ((0, max(0, int(total * mixer.SR) - len(x))), (0, 0)))[:int(total * mixer.SR)]; x = dsp.outro(x, 1.2); drop = float(p.get("drop", C[len(C) // 2]) - C[0]); level = mixer.lufs(x); bed = p.get("bed"); crowd = 0.0
+    x = mixer.read(song, float(C[0]), total); x = np.pad(x, ((0, max(0, int(total * mixer.SR) - len(x))), (0, 0)))[:int(total * mixer.SR)]; drop = float(p.get("drop", C[len(C) // 2]) - C[0]); level = mixer.lufs(x); bed = p.get("bed"); crowd = 0.0
     if bed:                                                                # the stadium or the commentary of the same video, its loudest moment on the drop, far under the song (user, 2026-12-31)
-        a = bed["hit"] - drop; y = mixer.read(path(bed["source"]), max(0.0, a), total - max(0.0, -a)); y = np.concatenate([np.zeros((int(max(0.0, -a) * mixer.SR), 2), np.float32), y])[:len(x)]; n = min(len(y), int(.4 * mixer.SR)); y[-n:] *= np.linspace(1, 0, n, dtype=np.float32)[:, None]; crowd = mixer.under(x, y, drop=drop)
+        a = bed["hit"] - drop; y = mixer.read(path(bed["source"]), max(0.0, a), total - max(0.0, -a)); y = np.concatenate([np.zeros((int(max(0.0, -a) * mixer.SR), 2), np.float32), y])[:len(x)]; n = min(len(y), int(.02 * mixer.SR)); y[-n:] *= np.linspace(1, 0, n, dtype=np.float32)[:, None]; crowd = mixer.under(x, y, drop=drop)
     hard = {round(t - float(C[0]), 3) for t, v in beat_map.snares(song) if C[0] < t < C[-1]}; strong = [float(c - C[0]) for c in C[1:-1] if any(abs(c - C[0] - h) < .03 for h in hard)]; fx = mixer.effects(dsp.snap(drop, strong, (), zlib.crc32(out.stem.encode())), total)[:len(x)] * mixer.db(-3)      # a riser into the drop, one hit on it, a low push on three hard cuts
-    under_ = mixer.lufs(crowd) if bed and np.abs(crowd).max() > 1e-4 else None; x = mixer.sidechain(x, fx, 4.0) + fx + crowd; wav = work / f"{out.stem}.wav"; loud = mixer.finish(x, wav, tail=False)
+    under_ = mixer.lufs(crowd) if bed and np.abs(crowd).max() > 1e-4 else None; x = mixer.sidechain(x, fx, 4.0) + fx + crowd; wav = work / f"{out.stem}.wav"; loud = mixer.finish(x, wav, loop=True)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", "-movflags", "+faststart", "-shortest", str(out)], check=True); silent.unlink(); wav.unlink()
     lengths = np.diff(edges) / FPS; late = beside(song, C); (work / f"{out.stem}.qa.json").write_text(json.dumps({"music": p["music"], "off_beat": round(late, 3), "cuts": (edges[1:-1] / FPS).round(3).tolist(), "preset": STYLE, "subject": p.get("subject"), "beats": p.get("beats"), "drop": round(drop, 3), "crowd_below_song": None if under_ is None else round(level - under_, 1), "title": p.get("title", "")}), encoding="utf-8")
     print(f"{total:.1f}s, {len(p['shots'])} shots of {lengths.min():.2f}-{lengths.max():.2f}s from {len({q.get('scene') for q in p['shots']})} videos, {100 - 100 * late:.0f}% of the cuts on a kick or snare (the rest on the beat), sound {loud:.1f} LUFS, drawn in {time.time() - t0:.0f}s", flush=True); return out

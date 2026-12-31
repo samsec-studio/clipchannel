@@ -6,11 +6,15 @@
 Black bars, the meme layout, top banners and word-by-word captions are banned on Lumacue and NEARR. There is no switch."""
 import re
 from pathlib import Path
-import branding
+import branding, hook_lab
 
 CLEAN = ("channel_lumacue", "channel_nearr"); WIDE = "cinema_landscape_90"; LAYOUT = "no_mercy"
 MEMES = ("wasted_meme", "wasted_trilogy"); SPORT = ("sport", "football")
 WORDY = ("hook_banner", "header", "banner", "hook", "labels", "stickers", "hook_cold_open", "text_behind_subject", "debate_tag", "cta_text", "music_cutout", "page", "force_subtitles", "subtitle_twin")      # what else could put words or a band on the picture
+LINES = {      # the words on a video of the two calm accounts (user, 2026-12-31)
+    "channel_lumacue": 'exactly "NO MERCY:" for violence, revenge or a fight, or exactly "COLDEST:" for a stare, an entrance, a refusal or silent power; nothing else',
+    "channel_nearr": hook_lab.rule("channel_nearr", "one sentence, all lowercase, no emoji, at most 60 characters")}
+SAYS = {"heartbreak_emotional": "he only understood it after she was gone.", "romantic_euphoria": "neither of them said it, both of them knew."}      # when the model wrote none that keeps the rules
 TITLES = {"dark_high_tension": "NO WAY OUT:", "cold_badass_aura": "NO MERCY:", "heartbreak_emotional": "TOO LATE:", "romantic_euphoria": "ONLY YOU:", "chaotic_hype": "NO MERCY:"}      # when the vision model wrote none that fits
 
 NICHE = {      # what an account is about, in the words the vision model gets
@@ -36,8 +40,10 @@ def off_niche(title, channel):
     """Why a title does not belong to the account, or ""."""
     m = re.search(OFF.get(channel, r"(?!)"), str(title or ""), re.I); return f"not this account's kind of clip ({m[0].lower()})" if m else ""
 
-def title(line, vibe=None):
-    """The words at y 64%: capitals, no emoji, at most four words and 24 characters."""
+def title(line, vibe=None, channel=None):
+    """The words at y 64%. Lumacue: NO MERCY: or COLDEST:. NEARR: one lowercase sentence of 5 to 9 words. Anything else: capitals, no emoji, at most four words and 24 characters."""
+    if channel == "channel_lumacue": return "COLDEST:" if re.search(r"\bcold", str(line or ""), re.I) or vibe == "cold_badass_aura" and not re.search(r"mercy", str(line or ""), re.I) else "NO MERCY:"
+    if channel == "channel_nearr": return hook_lab.good_line(" ".join(re.sub(r"[^\w' .,?!-]", "", str(line or "").replace("’", "'")).lower().split()), 60) or SAYS.get(vibe, "some goodbyes never needed a single word.")
     t = " ".join(re.sub(r"[^\w' .:!?$-]", "", str(line or "")).split()).upper().rstrip(" .:!-")
     return (t + (":" if t[-1:] != "?" else "")) if 3 <= len(t) <= 24 and len(t.split()) <= 4 else TITLES.get(vibe, "TOO LATE:")
 
@@ -48,7 +54,7 @@ def route(plan):
     channel = branding.channel_of(plan)
     if channel not in CLEAN or plan.get("style") in ("kdrama_velocity", WIDE) or sporty(plan) or plan.get("ranks") or any("rank" in s for s in plan.get("segments", [])): return plan
     p = {k: v for k, v in plan.items() if k not in WORDY}; said = plan.get("title") if plan.get("layout") == LAYOUT else plan.get("hook_banner") or plan.get("header") or plan.get("caption") or plan.get("title")
-    p.update(style="hype", preset="cinematic_drama", layout=LAYOUT, channel=channel, title=title(said, plan.get("vibe")), captions=False, reaction_pip=False, music=plan.get("music") if plan.get("music") not in (None, "off") else "auto", gate="off", scene=plan.get("scene") or ("couples" if channel == "channel_nearr" else "romance"))
+    p.update(style="hype", preset="cinematic_drama", layout=LAYOUT, channel=channel, title=title(said, plan.get("vibe"), channel), captions=False, reaction_pip=False, music=plan.get("music") if plan.get("music") not in (None, "off") else "auto", gate="off", scene=plan.get("scene") or ("couples" if channel == "channel_nearr" else "romance"))
     if "segments" in p: p["segments"] = [{**{k: v for k, v in s.items() if k not in WORDY}, "transition": "cut"} for s in p["segments"]]
     return p
 

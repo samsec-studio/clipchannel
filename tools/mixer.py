@@ -68,12 +68,12 @@ def envelope(active, up, down):
     for i, a in enumerate(active): v += (a - v) * (1 - np.exp(-.01 / (up if a > v else down))); y[i] = v
     return y
 
-def song_layer(music, total, talk, music_db, cutout=None, music_drop=None):
+def song_layer(music, total, talk, music_db, cutout=None, music_drop=None, loop=False):
     """The song of a clip as its own layer: (path, beats, seconds of the song at 0). talk: 0 to 1 for every sample, how much is being said; the song stands at music_db[0] under words and music_db[1] between them."""
     N = len(talk); path, b, m0 = music; m = read(path); bar = 240 / b["bpm"]; L = int(max(1, len(m) / SR // bar) * bar * SR) if len(m) / SR > bar else len(m)
     idx = np.arange(N) + int(round(m0 * SR)); inside = (idx >= 0) & (idx < len(m)); m = m[np.where(inside, np.clip(idx, 0, len(m) - 1), idx % L)]
     m *= db(music_db[1] - lufs(m)) * db((music_db[0] - music_db[1]) * talk)[:, None]
-    import dsp; m = dsp.outro(m, min(1.6, total / 5))
+    import dsp; m = m if loop else dsp.outro(m, min(1.6, total / 5))           # a loop is cut off on the beat, anything else rings out
     if cutout: a, c = int(cutout[0] * SR), int(cutout[1] * SR); q = int(.02 * SR); m[a:c] = 0; m[max(0, a - q):a] *= np.linspace(1, 0, len(m[max(0, a - q):a]))[:, None]
     if music_drop is not None: j = int(music_drop * SR); q = min(SR // 8, N - j); m[j:j + q] *= np.linspace(1, .12, q)[:, None]; m[j + q:] *= .12
     return m
@@ -99,7 +99,7 @@ def hush(x, drop, before=.12, after=1.0):
     if drop is None: return x
     t = np.arange(len(x)) / SR - drop; return x * np.clip(np.maximum((-before - t) / .08, (t - after) / .35), 0, 1).astype(np.float32)[:, None]
 
-def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, music_db=(-26, -16), led=False, hit=None):
+def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, music_db=(-26, -16), led=False, hit=None, loop=False):
     """led: the song leads (Lumacue and NEARR): words stay clear over it, everything else of the footage (crowd, wind, applause) steps back to -24 LUFS and is silent on the drop (hit)."""
     if not music: raise ClipRejectedError("Not rendered: no verified song, and no video goes out with its raw sound alone.")
     N = int(total * SR); voice = np.zeros((N, 2), np.float32); f = int(.006 * SR); r = np.linspace(0, 1, f)[:, None]; groups = {}
@@ -120,18 +120,23 @@ def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, mu
         if b - a < 35: act[a:b] = 1
     talk = np.interp(np.arange(N) / SR * 100, np.arange(n), envelope(act, .04, .22)) if not led else talking(words, N) if words else np.zeros(N); out = voice * db(-3 - 7 * (1 - talk))[:, None] if led else voice.copy()
     if led and hit is not None and not talk[int(max(0, hit - .1) * SR):int((hit + 1) * SR)].any(): out = hush(out, hit)
-    out += song_layer(music, total, talk, music_db, cutout, music_drop)
+    out += song_layer(music, total, talk, music_db, cutout, music_drop, loop)
     lib = json.loads((AUDIO / "library.json").read_text(encoding="utf-8")); used = {}; log = []
     for at, name, level in sorted(cues, key=lambda q: q[0]):
         if isinstance(name, dict): o = name                                # one effect of dsp.snap, chosen already
         elif name not in lib: raise SystemExit(f"Unknown sound '{name}'. Available: {', '.join(sorted(lib))}")
         else: o = lib[name][used.get(name, 0) % len(lib[name])]; used[name] = used.get(name, 0) + 1
-        x = read(AUDIO / o["file"]); x *= db(level) / max(1e-4, np.abs(x).max()); hit = o["hit"]
-        if name == "riser_1s": k = int((hit - .8) * SR); x = x[k:]; x[:f] *= r; hit = .8     # starts exactly 0.8 s before its peak
+        x, hit = lead(read(AUDIO / o["file"]), o, name); x *= db(level) / max(1e-4, np.abs(x).max())
         i = int(round((at - hit) * SR))
         if i < 0: x = x[-i:]; i = 0
         x = x[:max(0, N - i)]; out[i:i + len(x)] += x * db(-3 * talk[i:i + len(x)])[:, None]; log.append((round(at, 2), o["file"].split("/")[-1]))
     return out, log
+
+LEAD = .6                                                                  # seconds before the drop at which the riser starts (user, 2026-12-31)
+def lead(x, o, name=""):
+    """A riser cut so that it starts LEAD seconds before its peak: (its sound, where the peak is now). Every other effect as it is."""
+    if name != "riser_1s" and not o.get("riser") or o["hit"] <= LEAD: return x, o["hit"]
+    x = x[int((o["hit"] - LEAD) * SR):].copy(); f = min(len(x), int(.05 * SR)); x[:f] *= np.linspace(0, 1, f)[:, None]; return x, LEAD
 
 def sidechain(bed, key, depth=6.0, up=.004, down=.16):
     """The bed ducks under the key (effects or a voice) and comes back: depth dB at most, up and down in seconds."""
@@ -154,15 +159,16 @@ def effects(cues, total):
     for at, name, level in sorted(cues, key=lambda q: q[0]):
         if isinstance(name, dict): o = name
         else: o = lib[name][used.get(name, 0) % len(lib[name])]; used[name] = used.get(name, 0) + 1
-        x = read(AUDIO / o["file"]); x *= db(level) / max(1e-4, np.abs(x).max()); i = int(round((at - o["hit"]) * SR))
+        x, hit = lead(read(AUDIO / o["file"]), o, name if isinstance(name, str) else ""); x *= db(level) / max(1e-4, np.abs(x).max()); i = int(round((at - hit) * SR))
         if i < 0: x = x[-i:]; i = 0
         x = x[:max(0, N - i)]; f = min(len(x), int(.001 * SR)); x[:f] *= np.linspace(0, 1, f)[:, None]; out[i:i + len(x)] += x
     return out
 
-def finish(x, wav, head=True, tail=True, limit=.75):
+def finish(x, wav, head=True, tail=True, limit=.75, loop=False):
     """Loop fade, static gain plus a peak limiter, repeated until the whole clip measures -14 LUFS. head/tail: off where this is only a part of a longer video."""
     import branding, sponsor
-    x = branding.fade(x, SR, head, tail)
+    if loop: n = min(len(x) // 4, int(.008 * SR)); r = np.linspace(0, 1, n, dtype=np.float32)[:, None]; x = x.copy(); x[:n] *= r; x[-n:] *= r[::-1]      # only so short that the jump back to the start does not click
+    else: x = branding.fade(x, SR, head, tail)
     if tail: x = sponsor.audio(x, SR)
     g = db(np.clip(-14 - lufs(x), -20, 20))
     for _ in range(4):

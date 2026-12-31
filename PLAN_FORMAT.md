@@ -87,7 +87,7 @@ Cuts, punches, shakes and flashes move to the nearest beat when one is within 0.
  "punch": 7168.3, "sfx": [{"t": 7168.55, "sound": "vine_boom"}], "out": "output/meme.mp4"}
 ```
 8-18 seconds, 1080p source or better. A white bar only as tall as the caption, a hairline, then the clip with a 110% crop on the speaker and one 1.08x punch at `"punch"`.
-Caption: 8-11 words, all lowercase, at most one emoji and only at the end, no filler (`caption_linter.py`).
+Caption: 5-9 words, all lowercase, at most one emoji and only at the end, no filler (`caption_linter.py`).
 Quiet before the action (up to 0.4 s) and the tail of the shot before are trimmed, and the clip ends 0.3 s after the punch; `"auto_trim": false` keeps your times.
 `"force_subtitles": true` adds word captions for talk-heavy clips. `"keep_whole": true` shows another person's post uncropped, so their mark stays.
 

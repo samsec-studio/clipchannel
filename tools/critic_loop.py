@@ -12,7 +12,7 @@ import cv2, numpy as np
 GOOD, TILE_W, MOST, COLUMNS = 90, 216, 40, 10             # GOOD: from here on nothing is changed
 LONG = 50                                                 # seconds: on GitHub a longer video is not drawn twice (a second of video takes about a minute there)
 CI = bool(os.environ.get("GITHUB_ACTIONS"))
-KNOWS = {"kdrama_velocity": "a fast two-act drama edit: a slow build-up with a small title, then hard cuts on the drop of the song. No speech is normal, and so are its dark colours, its small watermark, a white bloom of one picture and the fade to black in the last 0.3 seconds. Its hard cuts land on the beat, often while somebody moves: that is the style and no fault",
+KNOWS = {"kdrama_velocity": "a fast two-act drama edit: a slow build-up with a small title, then hard cuts on the drop of the song. No speech is normal, and so are its dark colours, its small watermark, a white bloom of one picture and a sudden end in the middle of a movement, because the video plays in a loop. Its hard cuts land on the beat, often while somebody moves: that is the style and no fault",
          "scene": "one whole scene that fills the screen, with a short title in capitals in the lower third for its first seconds and a small name below it; nothing else is written on it, and a song plays under the voices", "talk": "a moment from a live stream with captions"}
 
 def side(video): f = ROOT / f"work/{Path(video).stem}.qa.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}

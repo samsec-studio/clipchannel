@@ -1,97 +1,100 @@
 {
-  "_help": "Deadpan group-chat captions for the white header: 8-11 words, all lowercase, one emoji at the end. {act} = an action such as 'jump the fence'. Add your own; every one is checked by caption_linter.py.",
-  "banned": [
-    "hilarious",
-    "unexpected",
-    "unbelievable",
-    "epic",
-    "turn of events",
-    "little did he know",
-    "watch till the end",
-    "gone wrong",
-    "you won't believe",
-    "amazing",
-    "shocking",
-    "insane moment",
-    "checking if it",
-    "actually worked",
-    "be like",
-    "when you realize",
-    "that moment when",
-    "wait for it"
-  ],
-  "categories": {
-    "relatable_pov": {
-      "words": "school|work|boss|mom|dad|friend|teacher|exam|date|crush|money|interview|sleep|bathroom|food",
-      "templates": [
-        "me explaining to the boys why that one still counts 🧍",
-        "me acting like nobody saw when everybody clearly saw 💀",
-        "the group project watching me say i got this 😭",
-        "me walking home after saying watch this to everyone 🧍",
-        "my mom asking why i did that and i agree 💀",
-        "me telling the story later like it went really well 😭",
-        "when you commit fully and only then read the question 💀"
-      ]
-    },
-    "bro_observation": {
-      "words": "guy|man|bro|dude|he|kid|boy",
-      "templates": [
-        "bro had all that confidence and none of the proof 💀",
-        "bro asked like the answer was going to be different 😭",
-        "nobody is going to tell bro what just happened there 🧍",
-        "bro really said trust me and then did all that 💀",
-        "you can see the exact second bro gave up on it 😭",
-        "bro is going to remember this one at 3am 💀",
-        "bro did that with the face of a professional 😭"
-      ]
-    },
-    "instant_karma": {
-      "words": "fail|tried|attempt|fall|fell|slip|broke|crash|karma|revenge|prank",
-      "templates": [
-        "the floor has been waiting all day for this moment 💀",
-        "he started celebrating a full second too early for that 😭",
-        "that smile left his face and it is not coming back 🧍",
-        "the laws of physics said no and they meant it 💀",
-        "nobody move until he gets his dignity back off the floor 😭",
-        "it took three seconds to go from legend to lesson 💀",
-        "he would like that whole attempt removed from the record 🧍"
-      ]
-    },
-    "football_aura": {
-      "words": "football|soccer|goal|penalty|keeper|ball|kick|ronaldo|messi|mbapp|yamal|takr|match|skill",
-      "templates": [
-        "bro is already planning the speech for one decent touch 💀",
-        "one good kick and now he has a whole agent 😭",
-        "he celebrated like the ball had actually gone where intended 🧍",
-        "the keeper has seen a lot but not whatever that was 💀",
-        "five a side players after doing it once in training 😭",
-        "bro scored in his head and that is what counts 💀",
-        "the aura was there but the ball did not agree 🥶"
-      ]
-    },
-    "streamer_chaos": {
-      "words": "stream|chat|speed|kai|fanum|live|irl|donation|clip",
-      "templates": [
-        "he asked the chat like the chat has ever helped him 💀",
-        "the cameraman gave up asking why a while ago 🧍",
-        "nobody behind him knows how they ended up here 😭",
-        "he is the only one in the room who thinks so 💀",
-        "the chat watched all of that and chose violence anyway 😭",
-        "just another completely normal day at his very normal job 🧍",
-        "he needed one second opinion and picked the worst one 💀"
-      ]
-    },
-    "couples": {
-      "words": "partner|girlfriend|boyfriend|wife|husband|couple|couples|relationship|marriage",
-      "templates": [
-        "me watching them do the exact thing i warned about 💀",
-        "love is great but someone is sleeping outside tonight 😭",
-        "my partner saying they are not mad with that face 🧍",
-        "two people in love and not one working brain cell 💀",
-        "the exact moment they knew this was the one 😭",
-        "me saying it was romantic and they strongly disagree 🧍",
-        "send this to the one who started it last night 💀"
-      ]
-    }
+ "_help": "Deadpan group-chat captions for the white header: 8-11 words, all lowercase, one emoji at the end. {act} = an action such as 'jump the fence'. Add your own; every one is checked by caption_linter.py.",
+ "banned": [
+  "hilarious",
+  "unexpected",
+  "unbelievable",
+  "epic",
+  "turn of events",
+  "little did he know",
+  "watch till the end",
+  "gone wrong",
+  "you won't believe",
+  "amazing",
+  "shocking",
+  "insane moment",
+  "checking if it",
+  "actually worked",
+  "be like",
+  "when you realize",
+  "that moment when",
+  "wait for it",
+  "incredible",
+  "breathtaking",
+  "witness",
+  "journey",
+  "watch this",
+  "moments"
+ ],
+ "categories": {
+  "relatable_pov": {
+   "words": "school|work|boss|mom|dad|friend|teacher|exam|date|crush|money|interview|sleep|bathroom|food",
+   "templates": [
+    "me acting like nobody saw when everybody clearly saw 💀",
+    "the group project watching me say i got this 😭",
+    "me pretending that was the plan all along 🧍",
+    "the exact second i knew i messed up 💀",
+    "my last brain cell leaving without me 💀",
+    "me acting normal after everybody saw it 😭",
+    "pov: you had one job today 💀"
+   ]
+  },
+  "bro_observation": {
+   "words": "guy|man|bro|dude|he|kid|boy",
+   "templates": [
+    "bro is going to remember this one at 3am 💀",
+    "bro did that with the face of a professional 😭",
+    "bro really thought nobody was recording 💀",
+    "bro had one job and chose violence 💀",
+    "bro left his dignity on that floor 😭",
+    "bro will remember this at 3am 💀",
+    "the confidence left his body in real time."
+   ]
+  },
+  "instant_karma": {
+   "words": "fail|tried|attempt|fall|fell|slip|broke|crash|karma|revenge|prank",
+   "templates": [
+    "the universe answered in under two seconds 💀",
+    "bro got the receipt immediately 💀",
+    "0.2 seconds before his ego evaporated.",
+    "karma did not even let him finish 😭",
+    "my man speedran his own consequences 💀"
+   ]
+  },
+  "football_aura": {
+   "words": "football|soccer|goal|penalty|keeper|ball|kick|ronaldo|messi|mbapp|yamal|takr|match|skill",
+   "templates": [
+    "the keeper is still looking for it 💀",
+    "bro sent him to another postcode 💀",
+    "he knew before the ball did.",
+    "the defender retired on the spot 😭",
+    "my ankles hurt just watching that 💀"
+   ]
+  },
+  "streamer_chaos": {
+   "words": "stream|chat|speed|kai|fanum|live|irl|donation|clip",
+   "templates": [
+    "the cameraman gave up asking why a while ago 🧍",
+    "nobody behind him knows how they ended up here 😭",
+    "bro forgot the camera was on 💀",
+    "the chat will never let this go 😭",
+    "my man lost the plot live 💀",
+    "he said it with his whole chest 💀",
+    "the exact second he regretted going live."
+   ]
+  },
+  "couples": {
+   "words": "partner|girlfriend|boyfriend|wife|husband|couple|couples|relationship|marriage",
+   "templates": [
+    "love is great but someone is sleeping outside tonight 😭",
+    "the exact moment they knew this was the one 😭",
+    "me saying it was romantic and they strongly disagree 🧍",
+    "the exact second she knew he meant it 😭",
+    "me saying i am fine when i am not 😭",
+    "bro is sleeping outside tonight 💀",
+    "he forgot everybody else was in the room 😭",
+    "my standards after seeing this 😭"
+   ]
   }
+ }
 }

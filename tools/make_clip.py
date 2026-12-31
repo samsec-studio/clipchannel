@@ -9,7 +9,7 @@ import caps, look, mixer, speech as talk, story_gate, style
 import hud as overlays
 import branding, cover_maker, promo, routing
 import beat_physics, hook_optimizer, notify, split_hook, sponsor
-from common import CAS, FONTS, POP, SWS, master, rate
+from common import CAS, FONTS, LOOP, POP, SWS, master, rate
 from caps import key
 from global_twin import phrases, split
 from look import U, W, H
@@ -208,7 +208,8 @@ def main():
         for w in info[q["src"]][1]:
             s, e = w["s"] + q["offset"], w["e"] + q["offset"]
             if q["a"] <= (s + e) / 2 < q["b"]: words.append({"w": p.get("fix", {}).get(w["w"], w["w"]), "piece": k, "lim": q["at"] + q["n"] / fps, "s": q["at"] + max(0, s - q["a"]) / q["speed"], "e": min(q["at"] + q["n"] / fps, q["at"] + (e - q["a"]) / q["speed"])})
-    words = [w for w in words if w["s"] < total]
+    words = [w for w in words if w["s"] < total]; loop = not a.seconds and p.get("loop", True)
+    if loop: total -= max(0, int(fps * min(LOOP, total - max(max((w["e"] for w in words), default=0) + 1.0, (co or 0) + 1.0)))) / fps      # it stops in the middle of the movement and the first picture follows (user, 2026-12-31), but never within a second of the last word or the climax
     colors = {key(k): v for k, v in p.get("colors", {}).items()}; hype = {}
     for L in [p.get("hype_words", [])] + [s.get("hype_words", []) for s in p["segments"]]: hype.update({key(k): v for k, v in (L.items() if isinstance(L, dict) else [(x, "red" if i % 2 == 0 else "green") for i, x in enumerate(L)])})
 
@@ -239,6 +240,7 @@ def main():
     natural = p.get("preset") in ("cinematic_drama", "action_cinema") or p.get("scene") in ("movie_action", "romance", "cinema")      # films and dramas fill the frame at 1.00x; 1.03x only for three frames on the music's drop (user, 2026-12-30)
     if natural:
         for q in P: q["trans"] = "whip" if q["trans"] == "zoom" else q["trans"]
+    near = sorted({x for x, _ in events("punch")} | ({co} if co is not None and co < total else set())) if p.get("scene") in ("movie_action", "anime") else []      # the blows of a fight or a chase: the picture comes 7% nearer there and goes back. Talk and love scenes stay at 1.00x
     box = R.get("frame"); y0 = int(box[0] * H) // 2 * 2 if box else 0; y1 = int(box[1] * H) // 2 * 2 if box else H   # a cinema frame on black
     view = (W, y1 - y0); aspect = view[0] / view[1]
     stickers = [look.Sticker(q, x) for x, q in events("stickers")]; labels = events("labels"); freeze = next((q for q in P if q["kind"] == "freeze"), None)
@@ -271,7 +273,7 @@ def main():
     if clean: import dsp, zlib; cues = [(x, n, d - 4) for x, n, d in dsp.snap(co if co is not None else .6 * total, (), (), zlib.crc32(name.encode()))]      # one quiet riser into the drop and one hit on it, nothing else
     cues = [q for q in cues if q[0] < total]; P = [q for q in P if q["at"] < total]
     for q in P: q["n"] = min(q["n"], int(round((total - q["at"]) * fps)))
-    drop = to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16))), clean, co); loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75))
+    drop = to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16))), clean, co, loop); loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75), loop=loop)
     (work / f"{path(p.get('out', f'output/{name}.mp4')).stem}.words.json").write_text(json.dumps(phrases(words), ensure_ascii=False), encoding="utf-8")      # for global_twin.py
     if p.get("subtitle_twin"): words = split(p["subtitle_twin"])          # translated subtitles; cuts and effects stay as they were
     behind = [look.BehindText(p["hook"], freeze["at"] + freeze["n"] / fps if freeze else 0, 2.6)] if p.get("text_behind_subject") and p.get("hook") else []; h0 = freeze["at"] + freeze["n"] / fps if freeze else 0
@@ -327,6 +329,7 @@ def main():
             if natural:                                                     # no drift, no push-in; a shake only as far as the three-frame punch leaves room
                 beat = (t - co) * 30 + 1e-3 if music and co is not None else -1; z = 1 + .03 * (1 - int(beat) / 3) if 0 <= beat < 3 else 1.0; room = z - 1
                 mx, my = float(np.clip(qx, -room * view[0] / 2, room * view[0] / 2)), float(np.clip(qy, -.58 * room * view[1], .42 * room * view[1])); qx = qy = 0
+            if near: z = max(z, 1 + .07 * max(beat_physics.push(t - x) for x in near))
             img = look.warp(fr, 1.0 if natural else 1.04 + .05 * i / q["n"], mx, my) if cx is None and not box else look.reframe(fr, .5 if cx is None else cx[min(i, len(cx) - 1)], z, mx + qx, my + qy, 1, view)
             if cx is not None: shot = img
             if box: canvas = np.zeros((H, W, 3), np.uint8); canvas[y0:y1] = img; img = canvas

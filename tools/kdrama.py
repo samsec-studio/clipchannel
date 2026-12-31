@@ -16,7 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 import numpy as np
 import cv2
-import beat_map, branding, characters, look, mixer, outcome, speech
+import beat_map, branding, characters, look, mixer, outcome, routing, speech
 from common import CAS, FONTS, FONT, POP, ROOT, SWS, master, ytdlp
 from look import U, W, H
 
@@ -28,7 +28,7 @@ MOST_HEIGHT = 2160                                     # held to 1080 lines by q
 TITLE_Y, MARK_Y = .64, .84
 MOST_ZOOM, PUSH = 1.03, .02                            # the picture fills the height at 1.00x: 1.03 only on the drop's three frames, a push of at most 1.02 in Act 1 (user, 2026-12-30)
 CLOSE, WAIST, CROWDED = .42, .32, .6                   # face height as a share of the picture: over CLOSE it is a tight close-up and never used, up to WAIST clothes, hands and room are seen; more tight shots than CROWDED: the footage itself is zoomed in
-TAIL = FADE = .3                                       # seconds: the picture and the song go to black from the last bass hit on (user, 2026-12-30: no long hold on the last face)
+TAIL = -.05                                            # seconds: it stops just before the last bass hit, in the middle of the movement, and the first picture follows (user, 2026-12-31: an endless loop, no fade to black)
 PACE, RAMP, RAMP_PACE, POWER_PACE = .65, 1.2, .45, .7  # speed of Act 1, its last seconds, their speed, speed of Act 2
 OPEN_MOST, STILL_MOST, STILL = 2.2, 1.8, 1.0; OPEN_SHOTS = 3         # seconds one shot of Act 1 may stay, a nearly still one, and what counts as still (user, 2026-12-30: people swipe on a slow opening)
 CUT_MIN, CUT_MAX = .65, 1.10                           # seconds between the cuts of Act 2
@@ -154,12 +154,22 @@ def spaced(d, f, text, cx, y, track):
     for c, w in zip(text, widths): d.text((x, y), c, font=f, fill=(255, 255, 255, 255), anchor="lm"); x += w + track
 
 def title_layer(title, at=TITLE_Y):
-    """One small line of spaced capitals with a light white glow, at chest height."""
+    """One small line of spaced capitals with a light white glow, at chest height; a whole sentence (NEARR) stands in two lines of small letters."""
     from PIL import Image, ImageDraw
+    if len(title.split()) >= 5: return sentence(title, at)
     ink = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(ink); text = title.upper(); size = int(62 * U); wide = lambda: sum(font(["Montserrat-Black.ttf"], size).getlength(c) for c in text) + .16 * size * (len(text) - 1)
     while size > 40 * U and wide() > 800 * U: size -= 2
     spaced(d, font(["Montserrat-Black.ttf"], size), text, W / 2, at * H, .16 * size)
     return glowing(ink, 11 * U, .5, .45)
+
+def sentence(text, at=TITLE_Y):
+    """A line of 5 to 9 words in two rows of about the same width, lowercase, read at one glance."""
+    from PIL import Image, ImageDraw
+    T = text.split(); size = int(56 * U); f = lambda: font(["Montserrat-Black.ttf"], size); k = min(range(1, len(T)), key=lambda i: max(f().getlength(" ".join(T[:i])), f().getlength(" ".join(T[i:])))); rows = [" ".join(T[:k]), " ".join(T[k:])]
+    while size > 38 * U and max(map(f().getlength, rows)) > 820 * U: size -= 2
+    ink = Image.new("RGBA", (W, H), (0, 0, 0, 0)); d = ImageDraw.Draw(ink)
+    for i, row in enumerate(rows): d.text((W / 2, at * H + (i - .5) * 1.28 * size), row, font=f(), fill=(255, 255, 255, 255), anchor="mm")
+    return glowing(ink, 11 * U, .4, .55)
 
 def marks(word):
     """Every state of the typewriter watermark: (letters typed, cursor on) -> layer. The word does not move while it is typed."""
@@ -334,8 +344,6 @@ def render(p, plan_name, t0=None, preview=False):
     def write(img, i):
         now = i / FPS; typed = min(len(word), int(max(0, now - .3) / .11)); m = mark[typed, typed < len(word) or int(now * 2) % 2 == 0]
         if m: over(img, m)
-        left = total - now
-        if left < FADE: img = (img * max(0.0, (left - 1 / FPS) / FADE)).astype(np.uint8)
         enc.stdin.write(np.ascontiguousarray(img).tobytes())
     from concurrent.futures import ThreadPoolExecutor
     ahead = ThreadPoolExecutor(2)                                          # the next pictures are prepared while the last ones are drawn
@@ -371,13 +379,12 @@ def render(p, plan_name, t0=None, preview=False):
     raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path(key)), "-vn", "-af", "bass=g=3:f=90", "-ac", "2", "-ar", str(mixer.SR), "-f", "f32le", "-"], check=True, capture_output=True).stdout
     song = np.frombuffer(raw, np.float32).reshape(-1, 2).copy(); song /= max(1e-4, np.percentile(np.abs(song), 99.5)); song *= .6
     a = int(round(offset * mixer.SR)); lead = max(0, -a); part = song[max(0, a):max(0, a) + N - lead]; sound[lead:lead + len(part)] = part
-    d = int(round(act1 * mixer.SR)); gain = np.ones(N, np.float32); gain[:d] = mixer.db(-4); r = int(.02 * mixer.SR); gain[d - r:d] = np.linspace(gain[0], 1, r); s = int(.25 * mixer.SR); gain[:s] *= np.linspace(0, 1, s)
+    d = int(round(act1 * mixer.SR)); gain = np.ones(N, np.float32); gain[:d] = mixer.db(-4); r = int(.02 * mixer.SR); gain[d - r:d] = np.linspace(gain[0], 1, r); s = int(.02 * mixer.SR); gain[:s] *= np.linspace(0, 1, s)
     sound *= gain[:, None]
     import dsp, zlib
     hard = [act1 + c - cuts[0] for c in cuts[1:-1] if any(abs(c - s) < .02 for s in strong)]; fx = mixer.effects(dsp.snap(act1, hard, starts[1:], zlib.crc32(out.stem.encode())), total)      # quiet air under the slow cuts, a rise into the drop, one hit on it, a low push on the hardest cuts
     sound = mixer.sidechain(sound, fx, 5.0) + fx                              # the song steps back for the hit and comes straight back
-    f = int(FADE * mixer.SR); sound[-f:] *= np.linspace(1, 0, f, dtype=np.float32)[:, None]
-    wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, tail=False)
+    wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, loop=True)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-shortest", str(out)], check=True)
     silent.unlink(); wav.unlink()
     if peak is not None: cv2.imwrite(str(out.with_name(out.stem + "_cover.jpg")), peak, [cv2.IMWRITE_JPEG_QUALITY, 92])
@@ -635,8 +642,7 @@ def compose(files, info, url, cfg, channel, title=None, world=None):
     if told and not CI: print(f"  the story: {told['why'][:150]}", flush=True)
     if len(shots) < 6: return None, f"only {len(shots)} sharp medium shots (tight faces are not used)"
     if len(setup) < OPEN_SHOTS: return None, f"only {len(setup)} different shots for the build-up"
-    pick = int(hashlib.md5(vid.encode()).hexdigest(), 16); title = title or (v and v["line"]) or c["titles"][pick % len(c["titles"])]
-    vibe = (v or {}).get("vibe"); music = song(c["moods"], pick, world, vibe)
+    pick = int(hashlib.md5(vid.encode()).hexdigest(), 16); vibe = (v or {}).get("vibe"); title = title or routing.title((v or {}).get("line"), vibe, f"channel_{channel}"); music = song(c["moods"], pick, world, vibe)
     if not music: return None, "no saved song has the right feeling for it (python sound_harvester.py brings more)"
     away = {n for q in crowd if q is not star and q is not pair for n in q["shots"]} | {i + 1 for i in gone}; more = spares([q for n, q in enumerate(pool, 1) if n not in away], setup, shots); shots = timed(shots, music)
     p = {"style": "kdrama_velocity", "channel": f"channel_{channel}", "source_title": info.get("title", ""), "credit": info.get("uploader") or "", "title": title, **({"lead": star["look"] + (f"; or the partner: {pair['look']}" if pair else "")} if star else {}), "title_y": title_y, "watermark": branding.channels()[f"channel_{channel}"]["wordmark"], "moods": c["moods"], "vibe": vibe, "world": world, "music": music, "source_url": url, "setup": setup, "shots": shots, "spares": more, "out": f"output/kdrama/{channel}_{vid}.mp4"}

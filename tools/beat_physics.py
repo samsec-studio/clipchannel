@@ -9,6 +9,11 @@ def punch(d, hold=1.9, out=.3):
     if d < SNAP + SETTLE: x = (d - SNAP) / SETTLE; return float(1 + OVER * (1 - x) ** 3 * np.cos(1.5 * np.pi * x))
     return 1.0 if d < hold else float((1 - (d - hold) / out) ** 3)
 
+def push(d, rise=.9, hold=.5, back=.6):
+    """A slow push-in on a blow, 0 to 1: it is half way in when the blow lands, and goes back softly."""
+    d += rise / 2; x = d / rise if d < rise else 1.0 if d < rise + hold else 1 - (d - rise - hold) / back
+    x = min(1.0, max(0.0, x)); return float(x * x * (3 - 2 * x))
+
 def ffmpeg_punch(extra, fps):
     """The same snap and settle as a zoompan expression: 1 before, 1 + extra after."""
     t = f"(on/{fps})"; x = f"(({t}-{SNAP:.4f})/{SETTLE:.4f})"

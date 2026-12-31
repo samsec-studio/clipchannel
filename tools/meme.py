@@ -14,7 +14,7 @@ import cv2
 import caps, look, mixer, speech, story_gate
 from global_twin import phrases, split
 import branding, cover_maker, sponsor
-from common import CAS, FONT, FONTS, POP, ROOT, SWS, WINDOWS, master
+from common import CAS, FONT, FONTS, LOOP, POP, ROOT, SWS, WINDOWS, master
 from look import U, W, H
 
 PAD_X = 56 * U
@@ -90,7 +90,10 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     p, story = story_gate.enforce({**p, "gate": p.get("gate", "edges")}, lambda s: (path(s.get("source") or p["source"]), s.get("offset", p.get("offset", 0) if not s.get("source") else 0)), lambda f: W_[f])
     segs = p["segments"]; punch = p.get("punch")
     if p.get("auto_trim", True): segs = trim(segs, [o for _, o in files], [W_[f] for f, _ in files], [f for f, _ in files], punch)
-    total = sum(s["end"] - s["start"] for s in segs)
+    total = sum(s["end"] - s["start"] for s in segs); loop = p.get("ends", (True, True)) == (True, True)
+    if loop:                                                               # it stops in the middle of the movement and starts again (user, 2026-12-31), but never in a word or right on the punch
+        s, (f, o) = segs[-1], files[-1]; said = max([w["e"] + o for w in W_[f] if s["start"] <= w["s"] + o < s["end"]], default=s["start"]); off_ = min(LOOP, s["end"] - max(said + .8, (punch or 0) + 1.0 if punch is not None and s["start"] <= punch < s["end"] else 0, s["start"] + 1))
+        if off_ > .05: segs = [*segs[:-1], {**s, "end": s["end"] - off_}]; total -= off_
     if not 6 <= total <= 20: print(f"note: {total:.1f}s; this layout works best between 8 and 18 seconds")
     at = 0; chains = []; inputs = []; audio = []; heights = []; fps = 60; words = []
     png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
@@ -123,8 +126,8 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     if song in (None, "off", "auto"): song = vibe_matcher.match(kind, p.get("vibe"), at_, total); song = song and str(ROOT / song)
     if not song: raise SystemExit("Not rendered: " + vibe_matcher.NO_SONG + ".")
     music = mixer.pick(at_, total, song); beat = music[1]; hits = mixer.hit_grid(*music, total + 1); near = float(hits[np.abs(hits - at_).argmin()]) - at_ if len(hits) else 0.0; music = (music[0], beat, music[2] + (near if abs(near) < .25 else 0))      # the hit of the song that is nearest to the punch lands on it
-    bed = mixer.song_layer(music, total, mixer.talking(words, len(sound)), (-27, -21)); lift_ = -14 - mixer.lufs(sound); sound = sound * mixer.db(np.clip(lift_, -20, 16)); fx = mixer.effects([(at_, "riser_1s", -24), (at_, "sub_drop", -17)] if punch is not None else [], total)[:len(sound)]; sound = sound + mixer.sidechain(bed, sound, 3.0) + np.pad(fx, ((0, len(sound) - len(fx)), (0, 0))); track = Path(music[0]).resolve()
-    wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, *p.get("ends", (True, True)))
+    bed = mixer.song_layer(music, total, mixer.talking(words, len(sound)), (-27, -21), loop=loop); lift_ = -14 - mixer.lufs(sound); sound = sound * mixer.db(np.clip(lift_, -20, 16)); fx = mixer.effects([(at_, "riser_1s", -24), (at_, "sub_drop", -17)] if punch is not None else [], total)[:len(sound)]; sound = sound + mixer.sidechain(bed, sound, 3.0) + np.pad(fx, ((0, len(sound) - len(fx)), (0, 0))); track = Path(music[0]).resolve()
+    wav = work / f"{out.stem}.wav"; loud = mixer.finish(sound, wav, *p.get("ends", (True, True)), loop=loop)
     n = len(chains); extra = []; more = []                              # pictures laid over everything: (file, overlay position)
     logo = sponsor.logo()
     if logo: q = work / f"{out.stem}_logo.png"; cv2.imwrite(str(q), logo[0]); extra.append((q, f"{int(logo[1])}-w/2:{int(logo[2])}-h/2"))

@@ -21,6 +21,7 @@ def master():
     """The finished video (user, 2026-12-30): 1440x2560 at 60 fps, H.264 High, CRF 17, at most 18 Mbps. Always libx264: the graphics chip cannot hold a quality and a limit together."""
     return ["-c:v", "libx264", "-preset", "fast", "-profile:v", "high", "-crf", "17", "-maxrate", "18M", "-bufsize", "36M", "-pix_fmt", "yuv420p"]
 SWS = "lanczos+accurate_rnd+full_chroma_int"           # every resize and colour conversion of a finished video
+LOOP = .35                                             # seconds cut off the end of a finished video, so that it stops in the middle of a movement and loops (user, 2026-12-31)
 CAS = "cas=0.80"                                       # contrast adaptive sharpening of a finished video
 # THE look of every preset (user, 2026-12-31, from the football shots of the first weekly edit, 10/10): deep blacks and bright tops, more colour where there was little, local contrast; CAS follows it. One place: never a second grade beside it.
 POP = "curves=all='0/0 0.10/0.065 0.28/0.235 0.55/0.575 0.80/0.865 1/1',vibrance=intensity=0.32,eq=saturation=1.06,unsharp=13:13:0.20:5:5:0"

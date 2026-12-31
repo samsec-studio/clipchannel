@@ -200,5 +200,5 @@ def build(f, off, info, p, channel, url, folder):
                 if k in z: z[k] = [t for t in z[k] if z["start"] <= t < z["end"]] if q["act"] != "hook" else []
             if "see" in q: z.update(see=round(q["see"] + off, 3), focus="auto")
             d["segments"].append(z)
-    if neat: d = routing.route({**d, "layout": None}); d["title"] = routing.title(hook, seen.get("vibe"))      # Lumacue and NEARR: the NO MERCY layout
+    if neat: d = routing.route({**d, "layout": None}); d["title"] = routing.title(hook, seen.get("vibe"), channel)      # Lumacue and NEARR: the NO MERCY layout
     q = ROOT / f"plans/scene_{vid}.json"; q.parent.mkdir(exist_ok=True); q.write_text(json.dumps({k: v for k, v in d.items() if v is not None or k == "music"}, ensure_ascii=False, indent=1), encoding="utf-8"); return q, None
