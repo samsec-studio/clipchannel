@@ -63,7 +63,8 @@ def zernio(channel, now):
     out, more = [], ""
     try:
         for _ in range(4):
-            got = tiktok.zernio(f"metrics/posts?accountId={own[1]}&platform=tiktok&fromDate={now - timedelta(days=BACK):%Y-%m-%d}&toDate={now:%Y-%m-%d}&limit=100{more}", own[0])
+            # accountId alone: Zernio refuses "platform" beside it (400 invalid_field_value)
+            got = tiktok.zernio(f"metrics/posts?accountId={own[1]}&fromDate={now - timedelta(days=BACK):%Y-%m-%d}&toDate={now:%Y-%m-%d}&limit=100{more}", own[0])
             for q in got.get("data") or []:
                 m = q.get("metrics") or {}
                 if q.get("publishedAt") and m.get("views") is not None: out.append({"id": str(q.get("postId") or q.get("externalPostId")), "posted": q["publishedAt"], "url": q.get("platformPostUrl") or "", "title": "", "n": numbers({**m, "saved": m.get("saves")})})
