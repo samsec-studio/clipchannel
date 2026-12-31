@@ -11,7 +11,7 @@ def show_of(title, words):
     """The show a video is about: the first of the channel's match words found in its title."""
     return next((w for w in sorted(words, key=len, reverse=True) if w.lower() in str(title).lower()), "")
 
-def clean(text): return " ".join(re.sub(r"[^\w ,'-]", " ", str(text)).split())[:80]
+def clean(text): return " ".join(re.sub(r"[^\w ,'-]", " ", str(text)).split())[:120]
 
 def people(got, count):
     """The model's list of people, checked: [{"look", "shots"}], most shots first. A shot belongs to one person only."""

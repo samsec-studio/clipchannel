@@ -43,8 +43,17 @@ def request(who, key, prompt, image=None, model=None):
         content = prompt if image is None else [{"type": "text", "text": prompt}, {"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + base64.b64encode(image).decode()}}]
         body = {"model": model, "messages": [{"role": "user", "content": content}], "response_format": {"type": "json_object"}}
     req = urllib.request.Request(url, json.dumps(body).encode(), {"Content-Type": "application/json", "User-Agent": "clip-engine/1.0", **head})
-    with urllib.request.urlopen(req, timeout=40) as r: out = json.loads(r.read())
+    with urllib.request.urlopen(req, timeout=40 if image is None else 80) as r: out = json.loads(r.read())
     return out["candidates"][0]["content"]["parts"][0]["text"] if who == "GEMINI" else out["choices"][0]["message"]["content"]
+
+BUSY, WAITS = (500, 502, 503, 504, 529), (4, 12)                            # their servers are busy for a moment: asked again after these seconds
+def patient(who, key, prompt, image=None, model=None):
+    """request(), and again when their server is only busy or the connection drops."""
+    for wait in (*WAITS, None):
+        try: return request(who, key, prompt, image, model)
+        except OSError as x:
+            if wait is None or isinstance(x, urllib.error.HTTPError) and x.code not in BUSY: raise
+            time.sleep(wait)
 
 def llm(prompt, image=None):
     """A dict from the first provider that has a key and answers, or None. With a picture, OpenAI and then Gemini are asked."""
@@ -54,13 +63,13 @@ def llm(prompt, image=None):
         models = [setting(f"{who}_MODEL") or MODELS[who]] + ([SECOND] if who == "OPENAI" else [])
         for i, model in enumerate(models):
             try:
-                got = json.loads(re.sub(r"^```(?:json)?|```$", "", request(who, key, prompt, image, model).strip()).strip())
+                got = json.loads(re.sub(r"^```(?:json)?|```$", "", patient(who, key, prompt, image, model).strip()).strip())
                 if isinstance(got, dict): return got
                 break
             except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError) as x:
                 code = x.code if isinstance(x, urllib.error.HTTPError) else None
                 if code in (400, 403, 404) and i + 1 < len(models): continue        # this account cannot use that model
-                if code or not isinstance(x, OSError): DOWN.add(who)         # a refusal counts for the whole run, a dropped connection only for this question
+                if code not in BUSY and (code or not isinstance(x, OSError)): DOWN.add(who)         # a refusal counts for the whole run, a dropped connection or a busy server only for this question
                 print(f"{who.title()} is not available ({f'HTTP {code}' if code else type(x).__name__}), going on without it", flush=True); break
     return None
 
