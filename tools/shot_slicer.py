@@ -39,7 +39,7 @@ def pieces(src, folder, height=1440):
         if len(r) == 300 * 168 * 3: out.append({"file": f, "from": a, "to": b, "tile": np.frombuffer(r, np.uint8).reshape(168, 300, 3)})
     return out
 
-def store(files, channel, vid, title="", credit="", url="", kind="kdrama"):
+def store(files, channel, vid, title="", credit="", url="", kind="kdrama", source="", query=""):
     """The good shots of these files into the vault. Returns how many."""
     import quality_gate, r2, scene_indexer
     from concurrent.futures import ThreadPoolExecutor
@@ -64,15 +64,15 @@ def store(files, channel, vid, title="", credit="", url="", kind="kdrama"):
         kept = sorted([q for i, q in enumerate(kept) if i not in marked][:MOST], key=lambda q: (str(q["file"]), q["from"]))
         if len(kept) < 6: print(f"  only {len(kept)} clean, strong shots, so none were stored", flush=True); return 0
         for n, q in enumerate(kept): r2.put(f"{base}{n:02d}.mp4", q["file"])
-        r2.put_json(base + "index.json", {"id": vid, "channel": channel, "kind": kind, "title": title[:150], "credit": credit, "url": url, "source": quality_gate.facts(files), "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        r2.put_json(base + "index.json", {"id": vid, "channel": channel, "kind": kind, "title": title[:150], "credit": credit, "url": url, "from": source, "query": query, "source": quality_gate.facts(files), "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "shots": [{"file": f"{n:02d}.mp4", "seconds": round(q["to"] - q["from"], 2), **{k: q[k] for k in ("rate", "feeling", "action", "frame") if k in q}} for n, q in enumerate(kept)]})      # last, so that a broken upload is never used
     print(f"  {len(kept)} single shots kept in the vault", flush=True); return len(kept)
 
 def library(channel, kind="kdrama"):
-    """The packs in the vault, oldest first. kind: one, or several."""
-    import r2
+    """The packs in the vault, oldest first; sources that did well come up sooner (tools/weights.py). kind: one, or several."""
+    import r2, weights
     keys = [(at, k) for k, _, at in r2.listing(f"raw/{channel}/shots/") if re.fullmatch(rf"raw/{channel}/shots/[\w-]+/index\.json", k)]; got = [r2.get_json(k) for _, k in sorted(keys)]
-    return [q for q in got if isinstance(q, dict) and q.get("kind") in ((kind,) if isinstance(kind, str) else kind) and re.fullmatch(r"[\w-]{4,40}", str(q.get("id")))]
+    return weights.order([q for q in got if isinstance(q, dict) and q.get("kind") in ((kind,) if isinstance(kind, str) else kind) and re.fullmatch(r"[\w-]{4,40}", str(q.get("id")))], lambda q: q.get("from") or q.get("credit"))
 
 def bring(pack, folder=None):
     """The shots of one pack on this machine."""

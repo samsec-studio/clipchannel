@@ -1,7 +1,7 @@
 """The last look at a finished video, before it goes to Telegram (user, 2026-12-31).
 A numbered contact sheet of the finished file (the first and the last picture of every shot) goes to the vision model three times; the middle score counts. It looks for
 words over a face, awkward cuts, tight close-ups and a weak ending. Before that, visual_director.protagonist() must find the same person (or couple) from the opening shots to the end: compulsory, on every channel. Under 90 points its notes change the plan (title height, shot swap, trim) and the video is drawn once
-more; the better of the two is kept. A finished edit that is still under 82 is not sent.
+more; the better of the two is kept. A finished edit that is still under 82 is not sent, and neither is one under 8.5 of 10 against the owner's benchmarks (tools/golden.py).
    python tools/critic_loop.py output/x.mp4                 only looks
    python tools/critic_loop.py output/x.mp4 plans/x.json    looks, corrects and draws again"""
 import json, os, shutil, subprocess, sys
@@ -154,10 +154,15 @@ def look(video, plan):
     if not who["passed"]:
         r["problems"].insert(0, who["why"])
         if eye: eye["bad_shots"] = sorted({*eye["bad_shots"], *(n for n in who["bad_shots"] if n <= eye["shots"])}); eye["score"] = min(eye["score"], visual_director.MIN_SCORE - 1)      # such a shot is swapped for a spare one
-    r = {**r, "passed": not r["problems"], "eye": eye, "protagonist": who}; (ROOT / f"state/critic/{Path(video).stem}.json").write_text(json.dumps(r, indent=1, ensure_ascii=False), encoding="utf-8")
+    gold = {}
+    if not r["problems"]:                                                  # last: against the owner's 10/10 clips (user, 2026-12-31). Not asked about a video that is out already
+        import golden
+        gold = golden.score(video, plan)
+        if not gold["passed"]: r["problems"].append(gold["why"])
+    r = {**r, "passed": not r["problems"], "eye": eye, "protagonist": who, "golden": gold}; (ROOT / f"state/critic/{Path(video).stem}.json").write_text(json.dumps(r, indent=1, ensure_ascii=False), encoding="utf-8")
     print("critic: " + (f"{eye['score']}/100 {eye['scores']}" if eye else "measured only") + ("" if r["passed"] else ", " + "; ".join(r["problems"])) + (f" ({eye['notes']})" if eye and eye["notes"] and not CI else ""), flush=True); return r
 
-def worth(r): return (r["passed"], r["eye"]["score"] if r["eye"] else 0, -len(r["problems"]))
+def worth(r): return (r["passed"], bool(r.get("golden")), r["eye"]["score"] if r["eye"] else 0, -len(r["problems"]))
 
 def polish(plan_file, video, extra=()):
     """The report on the video that is kept: the first one, or the corrected one when it is better."""

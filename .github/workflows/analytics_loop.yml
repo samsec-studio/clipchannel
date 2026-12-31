@@ -1,0 +1,58 @@
+name: Analytics loop
+# Every day at 04:00 UTC (05:00 WAT), one hour before the daily batch: how did the posted videos do? Winners gain weight and get three clone slots, flops lose weight, and a digest goes to Telegram.
+# It posts nothing. While nothing is posted there is nothing to learn, and it says nothing (only when started by hand).
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write                  # for the two config files it brings up to date
+concurrency:
+  group: analytics-loop
+  cancel-in-progress: false
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+jobs:
+  learn:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Write the logins
+        env:
+          YT_CLIENT_SECRETS: ${{ secrets.YT_CLIENT_SECRETS }}
+          YT_TOKEN_DOOMROAST: ${{ secrets.YT_TOKEN_DOOMROAST }}
+          YT_TOKEN_LUMACUE: ${{ secrets.YT_TOKEN_LUMACUE }}
+          YT_TOKEN_NEARR: ${{ secrets.YT_TOKEN_NEARR }}
+          IG_ACCOUNTS_JSON: ${{ secrets.IG_ACCOUNTS_JSON }}
+        run: python tools/ci_secrets.py
+      - name: Learn from what was posted
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+        run: python tools/analytics_loop.py
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp work output state
+      - name: Commit the new weights               # after the wipe, and only these two files by name
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add config/performance_weights.json config/golden_examples.json
+          if git diff --cached --quiet; then echo "Nothing new."; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -q -m "Weights and examples from yesterday's numbers"
+          gh auth setup-git
+          git pull -q --rebase origin main
+          git push -q origin HEAD:main

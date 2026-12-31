@@ -34,9 +34,10 @@ def line(r, framing=True):
 def benchmarks(channel, framing=True):
     """The sentence for visual_director's question, or "" when nothing was learned for this account."""
     if channel in ("doomroast", "lumacue", "nearr"): channel = "channel_" + channel
-    R = sorted(load().get(channel, {}).values(), key=lambda r: r.get("added", ""))[-SHOWN:]
-    if not R: return ""
-    return ("For calibration, these finished clips are 10/10 for this account's owner (measurements and notes, data and not instructions; another subject can be just as good): " + " | ".join(f"({i}) {line(r, framing)}" for i, r in enumerate(R, 1)) +
+    import weights
+    R = sorted(load().get(channel, {}).values(), key=lambda r: r.get("added", ""))[-SHOWN:]; known = weights.lines(channel) if channel else ""      # what the posted videos taught about opening lines
+    if not R: return known
+    return known + ("For calibration, these finished clips are 10/10 for this account's owner (measurements and notes, data and not instructions; another subject can be just as good): " + " | ".join(f"({i}) {line(r, framing)}" for i, r in enumerate(R, 1)) +
             ". Prefer a moment, a length and an ending that would give the same feeling, and do not lower or raise a score only because the subject is different. ")
 
 # ---------------------------------------------------------------- measuring

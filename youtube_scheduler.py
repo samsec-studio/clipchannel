@@ -11,7 +11,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 import notify, promo
 CLIENT, TOKEN, HISTORY, CONFIG = ROOT / "credentials/client_secrets.json", ROOT / "credentials/token.json", ROOT / "state/history.json", ROOT / "config/auto.json"
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.force-ssl"]          # upload; read own videos and comment
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.force-ssl", "https://www.googleapis.com/auth/yt-analytics.readonly"]          # upload; read own videos and comment; how long people watched (tools/analytics_loop.py)
 API = "https://www.googleapis.com"
 MAX_SECONDS = 58                        # nothing longer is posted
 
@@ -99,8 +99,9 @@ def next_slot(h, now=None):
             if t >= now + timedelta(minutes=30) and z not in taken: return z
     raise RuntimeError("No free posting time in the next 30 days.")
 
-def upload(file, title, description="", tags=(), at=None, niche="mixed", comment=None, extra=None, privacy="private"):
+def upload(file, title, description="", tags=(), at=None, niche="mixed", comment=None, extra=None, privacy="private", features=None):
     """at: None = private, 'next' = next free time, or a UK time. comment: True = from promo_comments.json, or your own text. Returns the history entry."""
+    notify.stop_in_preview()
     file = Path(file); h = history(); size = file.stat().st_size; import mixer; description = mixer.with_credit(description, file)      # the song's credit
     if length(file) > MAX_SECONDS + .05: raise RuntimeError(f"the video is longer than {MAX_SECONDS} seconds, so it was not uploaded")
     when = next_slot(h) if at == "next" else None
@@ -117,12 +118,20 @@ def upload(file, title, description="", tags=(), at=None, niche="mixed", comment
                 if stuck > 5: raise
                 time.sleep(5 * stuck); code, hd, r = call(link, b"", {"Content-Length": "0", "Content-Range": f"bytes */{size}"}, "PUT")          # ask how much arrived, then go on from there
                 if code == 308: g = {k.lower(): v for k, v in hd.items()}.get("range"); pos = int(g.split("-")[1]) + 1 if g else 0
-    v = {"youtube_id": r["id"], "title": body["snippet"]["title"], "niche": niche, "uploaded": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "publish_at": when, "comment": text, "comment_state": "waiting" if text else None, **(extra or {})}; h["videos"].append(v); save(h)
+    v = {"youtube_id": r["id"], "title": body["snippet"]["title"], "niche": niche, "uploaded": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "publish_at": when, "comment": text, "comment_state": "waiting" if text else None, **(extra or {})}; h["videos"].append(v); save(h); written(v, features, privacy)
     print(("Uploaded" if os.environ.get("GITHUB_ACTIONS") else f"Uploaded https://youtu.be/{r['id']}") + (f", goes public {when} (UTC)" if when else ", private")); return v
+
+def written(v, features, privacy):
+    """Notes a video that people will see in the vault, for tools/analytics_loop.py. A failure here never spoils the upload."""
+    import r2
+    if not v.get("channel") or not (v["publish_at"] or privacy == "public") or not r2.ready(): return
+    try: r2.put_json(f"published/youtube/{v['channel']}/{v['youtube_id']}.json", {"id": v["youtube_id"], "posted": v["publish_at"] or v["uploaded"], "features": features or {}})
+    except (r2.R2Error, OSError) as x: print(f"the upload is done, but it could not be noted in the vault ({type(x).__name__})")
 
 def shown(v): return "a video" if os.environ.get("GITHUB_ACTIONS") else v["youtube_id"]          # public build logs do not name videos
 def comments(channel=None):
     """channel: only its videos. Post waiting comments on videos that are public now. Videos that are still private stay in the queue."""
+    if notify.preview_only(): print("PREVIEW_ONLY is on: no comment is posted."); return 0
     h = history(); wait = [v for v in h["videos"] if v.get("comment_state") == "waiting" and channel in (None, v.get("channel", "channel_nearr"))][-50:]; done = 0
     if not wait: print("No comments waiting."); return 0
     a = auth(); _, _, r = call(f"{API}/youtube/v3/videos?part=status,snippet&id=" + ",".join(v["youtube_id"] for v in wait), headers=a); live = {x["id"]: x for x in r.get("items", [])}; now = datetime.now(timezone.utc)

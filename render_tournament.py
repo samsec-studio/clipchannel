@@ -58,6 +58,7 @@ def render(niche, slot):
     if c.returncode or not out.exists(): skip(name, "the render failed"); sys.exit(f"{name}: the render failed (exit {c.returncode})")
     import vision_critic
     seen = vision_critic.gate(p, out); report = qa_check.check(out, quiet=True); side = ROOT / f"work/{out.stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
+    import vault
     moved, sync = motion(out), beat_sync(q.get("cuts"), q.get("beats"))
     import visual_director                                             # the finished clip, as a viewer gets it
     eye = visual_director.judge(out, words_in(plan), "stream", title=meta["title"])
@@ -69,7 +70,7 @@ def render(niche, slot):
     good = report["passed"] and seen["passed"] and yts.length(out) <= yts.MAX_SECONDS + .5 and bool(eye and eye["passed"]); channel = os.environ.get("CHANNEL") or "channel_doomroast"; import hook_lab
     words = hook_lab.add(out, {"title": meta["title"], "channel": channel, "kind": niche}) if good else {}      # here, because the job that picks the winner has no picture tools
     out.with_suffix(".json").write_text(json.dumps({"name": name, "words": {k: words[k] for k in ("youtube_title", "instagram", "tiktok", "comment") if k in words}, "niche": niche, "score": score(report, moved, sync, qa_check.SHARP_WARN), "passed": good, "why": why, "vision": eye["score"] if eye else None, "beat_sync": sync, "motion": round(moved, 2),
-        "moment": {"video": m["video"], "start": m["start"], "end": m["end"]}, "who": director.names(used), "title": meta["title"], "description": meta["description"], "tags": meta["tags"]}, ensure_ascii=False, indent=1), encoding="utf-8")
+        "moment": {"video": m["video"], "start": m["start"], "end": m["end"]}, "who": director.names(used), "title": meta["title"], "description": meta["description"], "tags": meta["tags"], "features": vault.features(out, {"kind": niche}, plan)}, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{name}: rendered and measured")
 
 def words_in(plan):
@@ -106,7 +107,7 @@ def pick(keep, niche="", review=False):
         f = win / winner_name(r); shutil.copyfile(DIR / f"{r['name']}.mp4", f)
         f.with_suffix(".txt").write_text(f"{r['title']}\n\n{r['description']}\n\nTags: {', '.join(r['tags'])}\n", encoding="utf-8")
         h.setdefault("used", []).append({**r["moment"], "made": f"auto_{time.strftime('%Y%m%d_%H%M')}_{r['niche']}"}); yts.save(h)
-        held = None if review or os.environ.get("UPLOAD") == "true" else notify.hold(f, f"{r['moment']['video']}_{int(r['moment']['start'])}", {**r.get("words", {}), "title": r["title"], "description": r["description"], "tags": r["tags"], "niche": r["niche"], "channel": os.environ.get("CHANNEL") or insta.channel_for(r["niche"])})      # waits for "Approve & Schedule All"
+        held = None if review or os.environ.get("UPLOAD") == "true" else notify.hold(f, f"{r['moment']['video']}_{int(r['moment']['start'])}", {**r.get("words", {}), "title": r["title"], "description": r["description"], "tags": r["tags"], "niche": r["niche"], "features": r.get("features") or {}, "channel": os.environ.get("CHANNEL") or insta.channel_for(r["niche"])})      # waits for "Approve & Schedule All"
         if notify.ready(): print("  sent to Telegram" if notify.video(f, f"{r['title']}\n" + ("FOR REVIEW, not posted\n" if review or held else "") + (f"vision {r['vision']}/100, " if r.get("vision") is not None else "") + f"picture and sound {r['score']}", approve=held and f"one:{held}", skip=held) else "  not sent")
         if not review and not held: vault_scheduler.add(f, False, r["niche"], r["title"], r["description"], r["tags"]); h = yts.history()
     if review: return
@@ -137,13 +138,13 @@ def turns(lane, day=None):
 def reddit(keep, lane="chaos"):
     """Popular Reddit posts sent to Telegram with the creator's name and link: chaos for Doomroast in the meme look. NEARR takes nothing from Reddit since 2026-12-31.
     They are other people's videos, so nothing here uploads or queues them. Public logs get no titles, names or links."""
-    import qa_check, reddit_scout
+    import patterns, qa_check, reddit_scout
     import auto_director, visual_director                 # loaded before the output is muted: they set up the real one
     kind, handle, name = LANES[lane]; used_file = ROOT / f"state/{lane}_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
     posts = []
     for p in turns(lane):                                                  # the pillar whose turn it is first, then the others fill up
         reddit_scout.ONLY = p.get("subreddits", [])
-        with outcome.listen() as heard: posts += [{**q, "judge": p.get("judge")} for q in reddit_scout.posts(kind) if q["id"] not in used and all(q["id"] != o["id"] for o in posts)][:8]
+        with outcome.listen() as heard: posts += [{**q, "judge": p.get("judge")} for q in reddit_scout.posts(kind) if q["id"] not in used and not patterns.blocked(q.get("creator"), q["id"]) and all(q["id"] != o["id"] for o in posts)][:8]
         if len(posts) >= 8 * keep: break
     reddit_scout.ONLY = []
     print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [outcome.reason(heard.text()) or f"no {name} post that was not used before"]
@@ -162,7 +163,14 @@ def reddit(keep, lane="chaos"):
         except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x: tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be made ({type(x).__name__})")); print("passed over: " + tried[-1]); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
-        sent = notify.ready() and notify.video(video, f"{handle}\n{caption}\nFOR REVIEW, not posted\n\n{credit}")
+        import golden, vault; done = json.loads(plan.read_text(encoding="utf-8")); g = golden.score(video, done)      # against the owner's 10/10 benchmark (user, 2026-12-31)
+        if not g["passed"]: tried.append(g["why"]); print("passed over: " + (tried[-1] if not CI else "under the benchmark")); continue
+        vid = hashlib.sha256(f"reddit_{post['id']}".encode()).hexdigest()[:16]; about = {"channel": "channel_doomroast", "source": post["creator"], "query": f"r/{post['subreddit']}", "video": post["id"], "title": post.get("title"), "golden": {k: v for k, v in g.items() if k in ("score", *golden.MARKS)}}
+        try: patterns.remember(vid, about)
+        except RuntimeError: print("the vault did not answer, so a tap will not know the source")
+        src = [Path(s) if Path(s).is_absolute() else ROOT / s for s in {str(q.get("source") or done.get("source") or "") for q in [done, *done.get("segments", [])]} if s]; import quality_gate; facts = quality_gate.facts([f for f in src if f.is_file()]) if any(f.is_file() for f in src) else {}
+        note = vault.receipt(video, done, {"title": caption, "credit": post["creator"], "footage": {**(facts or {}), "from": post.get("title"), "channel": post["creator"], "query": about["query"]}})
+        sent = notify.ready() and notify.video(video, f"{handle}\n{caption}\nFOR REVIEW, never posted by itself\n\n{credit}\n\n{note}", approve=f"like:{vid}", skip=vid)
         made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
     print(f"{made} {name} clips made")

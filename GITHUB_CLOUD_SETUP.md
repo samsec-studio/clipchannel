@@ -51,9 +51,29 @@ A cookies file is as good as the password, and a site can ban an account that a 
 3. **Actions > Daily Shorts > Run workflow** with Upload **off** tests that a video can be made.
 4. When you are happy, switch the timer on (below). To stop it: Actions > Daily Shorts > ... > Disable workflow.
 
-**The daily batch runs** at 04:00 UTC and only sends clips to Telegram. The repository variable `DAILY_BATCH` = `off` pauses it. The daily batch and the Instagram publisher are explained in `CLOUDFLARE_SETUP.md`. The finished video is not kept on GitHub, so test the look on your PC. The list of used moments is kept in the Actions cache.
+**The analytics loop** (`analytics_loop.yml`) runs at 04:00 UTC, one hour before the daily batch. It needs nothing new to start and does nothing while no video is posted. Later it needs: for Instagram the permission `instagram_manage_insights` in the login; for YouTube's watch time a new login of each channel (`python youtube_scheduler.py login`, it now also asks for "view YouTube Analytics reports") and the "YouTube Analytics API" switched on in the same Google Cloud project. Without them it works with views, likes and comments. Settings > Actions > General > Workflow permissions must allow "Read and write", so that it can save the new weights.
+
+**The daily batch runs** at 05:00 UTC and only sends clips to Telegram. The repository variable `DAILY_BATCH` = `off` pauses it. The daily batch and the Instagram publisher are explained in `CLOUDFLARE_SETUP.md`. The finished video is not kept on GitHub, so test the look on your PC. The list of used moments is kept in the Actions cache.
 
 A run makes one video. Expect roughly 10 to 20 minutes, not 3: downloading and drawing 1440x2560 video at 60 fps takes time. A private repository has 2,000 free minutes a month; a public one has no such limit.
+
+## Preview mode, and a test run from your phone
+Everything goes to Telegram only until you say otherwise. Nothing can reach YouTube, Instagram or TikTok while the repository variable `PREVIEW_ONLY` is missing or anything else than `false`.
+
+**Once:** add these three secrets (Settings > Secrets and variables > Actions > New repository secret). You find the values in `.env` on your PC, behind the `=`:
+1. `TG_API_ID`
+2. `TG_API_HASH`
+3. `TG_SESSION_STRING` (a full login to that Telegram account: never send it to anybody)
+
+**A test run:** GitHub app or website > this repository > **Actions** > **Daily Shorts** > **Run workflow** > the green button. It looks for new scene packs, draws and sends what passes. This takes one to three hours. Telegram is asked at most once in 20 hours, because the account is new; a second run on the same day uses what lies in the vault.
+
+**Under every clip** there are two buttons:
+- **Approve**: more like this. In preview nothing is posted.
+- **Reject**: the bot then asks why. A rejected video never comes back, and a source or a search with several bad clips is not used any more.
+
+GitHub reads your taps about every 15 minutes, often later.
+
+**To go live later:** set the variable `PREVIEW_ONLY` to `false` (and `UPLOAD` to `true`). For Instagram also change both switches in `cloudflare/drip-publisher/wrangler.toml`.
 
 ## The free way without GitHub: your own PC
 Right-click `tools/schedule_on_this_pc.ps1` > Run with PowerShell. It adds three daily tasks (09:00, 14:00, 18:00) that only run when the PC is on and plugged in. No cookies needed. To stop them: `tools\schedule_on_this_pc.ps1 -Remove`.
@@ -82,7 +102,7 @@ The **Trend Sniper** runs hourly but does nothing until you add the repository v
 GitHub's terms do not allow using Actions for work that is not about the repository's software, and a video farm can get an account suspended. YouTube and Reddit also often refuse GitHub's computers.
 
 ## Approve from your phone (couples clips)
-Each couples clip made in the cloud arrives in Telegram with an **Approve & Auto-Post** button. Ask the creator first, then tap it. Within about 15 minutes (GitHub is often later) the clip is scheduled on the @nearr.couples YouTube channel and, if Part 4 is done, posted on its Instagram. TikTok is posted by hand.
+Each couples clip made in the cloud arrives in Telegram with an **Approve** button. Ask the creator first, then tap it. Within about 15 minutes (GitHub is often later) the clip is scheduled on the @nearr.couples YouTube channel and, if Part 4 is done, posted on its Instagram. TikTok is posted by hand.
 
 Needed: the secrets `ARTIFACT_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `YT_CLIENT_SECRETS`, `YT_TOKEN_NEARR`, and the repository **variable** `UPLOAD` = `true`. Without `UPLOAD`, a tap only tells you it is switched off.
 

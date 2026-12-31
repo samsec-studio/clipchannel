@@ -56,9 +56,9 @@ Open a terminal in the project folder:
 - [ ] Teach it your taste: send `/learn doomroast` (or `lumacue`, `nearr`) to your Telegram bot, then forward 10/10 videos (up to 20 MB) or links. The bot reads its messages about every 15 minutes, and it needs the three R2 secrets on GitHub. On the PC: put videos in `references/<account>/` and run `.venv\Scripts\python tools\reference_learner.py`.
 - [ ] GitHub > **Actions > Daily Shorts > Run workflow** (keep `auto`). The clips come to Telegram.
 - [ ] Tap **Approve for Instagram** under one clip. Within about 15 minutes (GitHub is often later) the message says it is in the queue.
-- [ ] In `wrangler.toml` set `PUBLISH = "on"`, then `npx wrangler deploy`. The clip goes out in the next slot. **This post is public.**
+- [ ] In `wrangler.toml` set `PREVIEW_ONLY = "false"` and `PUBLISH = "on"`, then `npx wrangler deploy`. The clip goes out in the next slot. **This post is public.**
 - [ ] Check it on Instagram from another account: the cover, the sound and the caption.
-- GitHub draws one batch every morning from 05:00 WAT. To pause it, add the repository **variable** `DAILY_BATCH` = `off` (Settings > Secrets and variables > Actions > Variables).
+- GitHub draws one batch every morning from 06:00 WAT. To pause it, add the repository **variable** `DAILY_BATCH` = `off` (Settings > Secrets and variables > Actions > Variables).
 - [ ] After a few weeks: the variable `ANALYTICS_BRAIN` = `on`. Every Monday you get advice about what works. It changes nothing by itself.
 
 ## Every day

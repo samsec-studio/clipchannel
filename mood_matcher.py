@@ -51,7 +51,9 @@ def safe_first():
 
 USED = ROOT / "state/music_used.json"
 def turn(files):
-    """The one of these tracks that was used longest ago, and a note that it is used now."""
+    """The one of these tracks that was used longest ago, and a note that it is used now. Songs of videos that did well come first (tools/weights.py)."""
+    import weights
+    files = weights.songs(files)
     used = json.loads(USED.read_text(encoding="utf-8")) if USED.exists() else {}; k = min(files, key=lambda q: used.get(q, 0)); used[k] = max(used.values(), default=0) + 1
     USED.parent.mkdir(exist_ok=True); USED.write_text(json.dumps(used, indent=1), encoding="utf-8"); return k
 

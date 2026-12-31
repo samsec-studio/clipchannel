@@ -10,6 +10,15 @@ def setting(name):
 
 def ready(): return bool(setting("TELEGRAM_BOT_TOKEN") and setting("TELEGRAM_CHAT_ID"))
 
+def preview_only():
+    """The big lock (user, 2026-12-31): while this is true, nothing is uploaded, scheduled or queued anywhere, whatever another switch says. It is true until PREVIEW_ONLY is exactly "false"."""
+    return setting("PREVIEW_ONLY").lower() != "false"
+
+class PreviewOnly(RuntimeError): pass
+def stop_in_preview():
+    """Every function that could make a video public calls this first."""
+    if preview_only(): raise PreviewOnly("PREVIEW_ONLY is on: clips go to Telegram only, nothing is posted")
+
 def _post(method, data, kind):
     """Sent in pieces (BytesIO): the time limit is for each piece, so slow internet can finish a big video."""
     url = f"https://api.telegram.org/bot{setting("TELEGRAM_BOT_TOKEN")}/{method}"
@@ -61,13 +70,13 @@ def hold(path, post, meta):
     CARDS[vid] = hook_lab.card(meta); return vid
 
 def video(path, caption="", approve=None, skip=None):
-    """approve: an id from hold() (a NEARR Reddit clip), "one:<id>" for a held clip of any account, or "drip:<id>" for a clip in the vault, puts the approve button under the video. skip: an id from hold() adds a button that leaves the clip out of "Approve & Schedule All"."""
+    """approve: an id from hold() (a NEARR Reddit clip), "one:<id>" for a held clip of any account, or "drip:<id>" for a clip in the vault, puts the Approve button under the video, "like:<id>" one that only says "good" (a clip that is never posted). skip: the id for the Reject button, which teaches the harvester (tools/patterns.py)."""
     if not ready() or not cleared(path): return False
     f = Path(path)
     if f.stat().st_size > 49_000_000: f = fit(f)
     if f.stat().st_size > 49_000_000: return message(f"{caption}\n(the video is over Telegram's 50 MB limit for bots)")
-    row = [{"text": "✅ Approve for Instagram" if approve.startswith("drip:") else "✅ Approve & Auto-Post", "callback_data": approve} if ":" in approve else {"text": "✅ Approve & Auto-Post", "callback_data": f"approve:{approve}"}] if approve else []
-    if skip: row.append({"text": "⏭ Skip", "callback_data": f"skip:{skip}"})
+    row = [{"text": "✅ Approve", "callback_data": approve if ":" in approve else f"approve:{approve}"}] if approve else []
+    if skip: row.append({"text": "❌ Reject", "callback_data": f"reject:{skip}"})
     b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1440"), ("height", "2560"),
         *([("reply_markup", json.dumps({"inline_keyboard": [row]}, ensure_ascii=False))] if row else [])))
     body += f'--{b}\r\nContent-Disposition: form-data; name="video"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
@@ -75,18 +84,19 @@ def video(path, caption="", approve=None, skip=None):
     if sent and words: message(words)
     return sent
 
-def document(path, caption=""):
-    """The untouched file (Telegram shows it as a file, not as a compressed preview). Bots may send 50 MB."""
+def document(path, caption="", rate=None):
+    """rate: an id for the buttons Approve and Reject, which here only teach (tools/patterns.py). The untouched file (Telegram shows it as a file, not as a compressed preview). Bots may send 50 MB."""
     if not ready() or not cleared(path): return False
     f = Path(path)
     if f.stat().st_size > 49_000_000: f = fit(f)
-    b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("disable_content_type_detection", "true")))
+    b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("disable_content_type_detection", "true"),
+        *([("reply_markup", json.dumps({"inline_keyboard": [[{"text": "✅ Approve", "callback_data": f"like:{rate}"}, {"text": "❌ Reject", "callback_data": f"reject:{rate}"}]]}, ensure_ascii=False))] if rate else [])))
     body += f'--{b}\r\nContent-Disposition: form-data; name="document"; filename="{Path(path).name}"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
     return _post("sendDocument", body, f"multipart/form-data; boundary={b}")
 
 def summary(text, batch_id):
     """One card for the whole day's batch, with a single "Approve & Schedule All" button (callback approve_all:<batch_id>)."""
-    if not ready(): return False
+    if not ready() or preview_only(): return False
     body = {"chat_id": setting("TELEGRAM_CHAT_ID"), "text": text[:4000], "disable_web_page_preview": True,
             "reply_markup": {"inline_keyboard": [[{"text": "✅ Approve & Schedule All", "callback_data": f"approve_all:{batch_id}"}]]}}
     return _post("sendMessage", json.dumps(body, ensure_ascii=False).encode(), "application/json")

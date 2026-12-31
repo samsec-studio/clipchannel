@@ -11,7 +11,7 @@ def whole(f, seconds):
 
 def fetch(url, a, b, yt, height=1440, strict=True):
     """(file, second of the video at its start). strict: a stream too thin for its size raises TooPoor (tools/quality_gate.py); off only for a small copy that is looked at and not used."""
-    f, at = _fetch(url, a, b, yt, height); poor = quality_gate.poor(quality_gate.source_of(f)) if strict else ""
+    height = quality_gate.cap(height); f, at = _fetch(url, a, b, yt, height); poor = quality_gate.poor(quality_gate.source_of(f)) if strict else ""
     if poor: f.unlink(missing_ok=True); quality_gate.side(f).unlink(missing_ok=True); raise quality_gate.TooPoor(poor)
     return f, at
 
@@ -33,7 +33,7 @@ def _fetch(url, a, b, yt, height):
             if not whole(f, b - a - 2 * PAD): raise RuntimeError("the part arrived broken")
         except (RuntimeError, subprocess.CalledProcessError, OSError, IndexError) as x: f.unlink(missing_ok=True); print(f"  part {a:.0f}-{b:.0f} s: using yt-dlp's slower way ({str(x)[:120]})", flush=True)
         for wait in () if f.exists() else (150, 240, 400):                  # YouTube sometimes stops sending: give up on that try and ask again
-            c, o = yt("-f", f"bestvideo[height>=1080][height<={height}][ext=mp4][dynamic_range=?SDR]+bestaudio[ext=m4a]/bestvideo[height>=1080][dynamic_range=?SDR]+bestaudio/best[height>=1080]/bestvideo[width>=1900]+bestaudio", "--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts", "--merge-output-format", "mp4", "--write-info-json", "-o", str(f), url, "--downloader-args", "ffmpeg_i:-rw_timeout 25000000", timeout=wait)
+            c, o = yt("-f", f"bestvideo[height>=1080][height<={height}][ext=mp4][dynamic_range=?SDR]+bestaudio[ext=m4a]/bestvideo[height>=1080][height<={height}][dynamic_range=?SDR]+bestaudio/best[height>=1080][height<={height}]/bestvideo[width>=1900][height<={height}]+bestaudio", "--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts", "--merge-output-format", "mp4", "--write-info-json", "-o", str(f), url, "--downloader-args", "ffmpeg_i:-rw_timeout 25000000", timeout=wait)
             if f.exists() and whole(f, b - a - 2 * PAD):                    # yt-dlp encodes the part while it cuts it, so YouTube's own number for the chosen stream counts
                 j = f.with_name(f.stem + ".info.json"); d = json.loads(j.read_text(encoding="utf-8")) if j.exists() else {}; j.unlink(missing_ok=True); q = next((q for q in d.get("requested_formats") or [d] if q.get("vcodec") not in (None, "none")), {})
                 quality_gate.note_source(f, {"width": q.get("width") or 0, "height": q.get("height") or 0, "kbps": round(float(q.get("vbr") or q.get("tbr") or 0)), "fps": q.get("fps"), "codec": (q.get("vcodec") or "")[:4]})

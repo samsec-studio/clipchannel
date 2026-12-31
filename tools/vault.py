@@ -102,7 +102,7 @@ def pack(plan_file, channel, caption, kind, title="", credit=""):
         if dirty: raise SystemExit("not clean enough for the vault: " + dirty)
         dull = quality_gate.creator(raw, spans) if plan.get("own_channel") or kind == "streamers" else ""
         if dull: raise SystemExit("not good enough for the vault: " + dull)
-        receipt = {**(quality_gate.facts(raw) or {}), "from": plan.get("source_title") or title, "url": plan.get("source_url") or ""}
+        receipt = {**(quality_gate.facts(raw) or {}), "from": plan.get("source_title") or title, "url": plan.get("source_url") or "", "channel": plan.get("source_channel") or credit, "query": plan.get("source_query") or "", "video": plan.get("source_video") or ""}
         for said, f in media(plan).items():
             if f.suffix.lower() in SOUND and f.parent != d: k = f.relative_to(ROOT).as_posix(); names[said] = k; files[k] = f; songs.update({k: tracks[k]} if k in tracks else {})
             else:
@@ -153,15 +153,28 @@ def problems(plan_file, video, meta):
 def features(video, meta, plan):
     """What was chosen for this clip, for the weekly brain."""
     side = ROOT / f"work/{Path(video).stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}; first = next((c for c in sorted(q.get("cuts") or []) if c > .2), None); import youtube_scheduler as yts
-    return {"kind": meta["kind"], "length": round(yts.length(video), 1), **({"first_cut": first} if first else {}), **({"song": Path(plan["music"]).stem} if plan.get("music", "auto") != "auto" else {})}
+    import golden, routing, weights
+    g = golden.said(video); f = meta.get("footage") or {}; song = Path(plan["music"]).stem if plan.get("music", "auto") not in ("auto", "off", None) else ""; line = "" if plan.get("style") == routing.WIDE else plan.get("hook_banner") or plan.get("header") or plan.get("caption") or plan.get("title") or ""
+    more = {"preset": look_of(plan), "source_channel": plan.get("source_channel") or f.get("channel"), "search_query": plan.get("source_query") or f.get("query"), "audio_track": song, "hook": str(line)[:120], "hook_pattern": weights.hook(line), "vision_score": g.get("score"), "benchmark": g.get("benchmark"), "clone_of": plan.get("clone_of")}      # for tools/analytics_loop.py
+    return {"kind": meta["kind"], "length": round(yts.length(video), 1), **({"first_cut": first} if first else {}), **({"song": song} if song else {}), **{k: v for k, v in more.items() if v}}
+
+def look_of(plan):
+    """The one name of a plan's look."""
+    import routing
+    return plan["style"] if plan.get("style") in (routing.WIDE, "kdrama_velocity", "wasted_meme") else plan.get("preset") or plan.get("style") or ""
 
 def deliver(video, meta, about=None):
     """The clip in Instagram's shape goes to clips/ and to Telegram with its button. It is not in the queue yet."""
     import cover_maker, hook_lab, instagram_publisher as insta, mixer
-    meta = hook_lab.add(video, meta); rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *rest]), video)}   # the song's credit goes with it
+    import weights
+    meta = hook_lab.add(video, meta); about = dict(about or {})
+    if not about.get("hook") and meta.get("instagram"): about.update(hook=meta["instagram"].split("\n")[0][:120], hook_pattern=weights.hook(meta["instagram"]))      # a wide edit has no words on it: its line stands under the video
+    rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *rest]), video)}   # the song's credit goes with it
     with tempfile.TemporaryDirectory() as d:
         cover = cover_maker.lock(video); vid = meta["id"]; r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d))
     r2.put_json(f"clips/{vid}.json", {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    import golden, patterns
+    f = meta.get("footage") or {}; patterns.remember(vid, {"channel": meta["channel"], "source": f.get("channel"), "query": f.get("query"), "video": f.get("video"), "title": f.get("from"), "golden": {k: v for k, v in golden.said(video).items() if k in ("score", *golden.MARKS)}})      # so that a tap on Reject knows what to blame
     notify.CARDS[vid] = hook_lab.card(meta); handle = insta.channels()[meta["channel"]]["handle"]; credit = f"\n\nfootage: {meta['credit']}" if meta.get("credit") else ""
     return notify.ready() and notify.video(video, f"{handle}\n{meta['title']}\nFOR REVIEW, not posted{credit}" + (f"\n{mixer.credit_of(video)}" if mixer.credit_of(video) else "") + (f"\n\n{meta['receipt']}" if meta.get("receipt") else ""), approve=f"drip:{vid}", skip=vid)
 
@@ -205,7 +218,7 @@ def today():
 def prune(now=None):
     """Old footage, and finished clips that nobody approved. A clip that is still in the queue stays."""
     old = (now or datetime.now(timezone.utc)) - timedelta(days=KEEP_DAYS); waiting = {k.rsplit("_", 1)[-1][:16] for k, _, _ in r2.listing("queue/")}; n = 0
-    for k, _, at in r2.listing("raw/") + r2.listing("clips/"):
+    for k, _, at in r2.listing("raw/") + r2.listing("clips/") + r2.listing("review/"):
         if at < old and Path(k).stem not in waiting: r2.delete(k); n += 1
     raw = {k for k, _, _ in r2.listing("raw/")}
     for k, _, _ in r2.listing("notes/"):
@@ -215,8 +228,9 @@ def prune(now=None):
 def receipt(video, plan, meta):
     """What a clip was made of, for the owner."""
     import mixer, quality_gate
-    f = meta.get("footage") or {}; v = quality_gate.stream(video); song = next((t.get("title") or "" for t in (meta.get("tracks") or {}).values()), "") or Path(str(plan.get("music"))).stem; look = plan.get("style") if plan.get("style") in ("cinema_landscape_90", "kdrama_velocity", "wasted_meme") else plan.get("preset") or plan.get("style"); look += " (NO MERCY layout)" if plan.get("layout") == "no_mercy" or look == "kdrama_velocity" else " (football_aura)" if look == "cinema_landscape_90" else ""
-    return "\n".join(["RECEIPT", f"source: {(f.get('from') or meta.get('title') or '?')[:90]}", f"raw stream: {f.get('width', '?')}x{f.get('height', '?')}, {f.get('kbps', '?')} kbps, {f.get('fps') or '?'} fps", f"sharpness: {f.get('sharpness', '?')} (120 or more passes)", f"video: {v['width']}x{v['height']} at {v['fps']:.0f} fps, {v['kbps']} kbps", f"preset: {look}", f"song: {song[:90]}"])
+    f = meta.get("footage") or {}; v = quality_gate.stream(video); song = next((t.get("title") or "" for t in (meta.get("tracks") or {}).values()), "") or Path(str(plan.get("music"))).stem; look = look_of(plan); look += " (NO MERCY layout)" if plan.get("layout") == "no_mercy" or look == "kdrama_velocity" else " (football_aura)" if look == "cinema_landscape_90" else ""
+    import golden; g = golden.said(video)
+    return "\n".join(["RECEIPT", f"source: {(f.get('from') or meta.get('title') or '?')[:90]}", f"from: {str(f.get('channel') or meta.get('credit') or '?')[:50]}" + (f", search: {f['query'][:50]}" if f.get("query") else ""), f"raw stream: {f.get('width', '?')}x{f.get('height', '?')}, {f.get('kbps', '?')} kbps, {f.get('fps') or '?'} fps", f"sharpness: {f.get('sharpness', '?')} (120 or more passes)", f"story arc: {g.get('story', '?')}/10, payoff: {g.get('payoff', '?')}/10", f"against your 10/10 clips: {g.get('score', '?')}/10 (8.5 or more passes)", f"video: {v['width']}x{v['height']} at {v['fps']:.0f} fps, {v['kbps']} kbps", f"preset: {look}", f"song: {song[:90]}"])
 
 def tally(rows):
     """After the drawing: an account whose packages all failed, or that had none, is told to the owner. Nothing simpler is ever drawn instead."""
@@ -224,7 +238,8 @@ def tally(rows):
         mine = [Path(q["key"]).stem for q in rows if q.get("channel") == c]
         if any(r2.exists(f"clips/{v}.json") for v in mine): continue
         print(f"{c}: 0 clips passed")
-        if notify.ready(): notify.message(outcome.report(handle(c), [f"{len(mine)} packages from the vault were drawn or tried, none passed every check"] if mine else ["the vault holds no footage for it (it is filled by fetch_vault.py on the PC)"]))
+        if not mine and os.environ.get("HARVEST") == "success": continue      # the harvest has told the owner why
+        if notify.ready(): notify.message(outcome.report(handle(c), [f"{len(mine)} packages from the vault were drawn or tried, none passed every check"] if mine else ["the vault holds no footage for it (it is filled from Telegram, and by fetch_vault.py on the PC)"]))
     return 0
 
 def github(rows):

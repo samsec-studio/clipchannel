@@ -30,18 +30,18 @@ def reframe(f, cx, z=1.0, dx=0.0, dy=0.0, ss=1, size=None):
     out = cv2.warpAffine(f, np.float32([[k, 0, W / 2 - (x + cw / 2) * k + dx], [0, k, H * .42 - .42 * h * k + dy]]) * ss, (W * ss, H * ss), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
     return cv2.resize(out, (W, H), interpolation=cv2.INTER_AREA) if ss > 1 else out      # drawn ss times larger, then averaged down
 
-def banner(text, top=.13, size=60, width=940):
-    """A hook in bold white capitals, two lines at most, for the upper margin. Returns (picture, centre y, box as shares of the screen)."""
+def banner(text, top=.13, size=60, width=940, one=False):
+    """A hook in bold white capitals, two lines at most (one: a single line, made smaller until it fits), for the upper margin. Returns (picture, centre y, box as shares of the screen)."""
     from PIL import Image, ImageDraw, ImageFilter
     size, width, gap = int(size * U), width * U, int(6 * U)
     icons = [c for c in "".join(EMO.findall(text)) if c not in "\ufe0f\u200d"][:2]; words = EMO.sub("", text).upper().split()
     while True:
         f = _font(size); ew = (size + gap) * len(icons) + (14 * U if icons else 0)
         lines = [words]
-        if f.getlength(" ".join(words)) + ew > width and len(words) > 1:
+        if f.getlength(" ".join(words)) + ew > width and len(words) > 1 and not one:
             cut = min(range(1, len(words)), key=lambda i: max(f.getlength(" ".join(words[:i])), f.getlength(" ".join(words[i:])) + ew)); lines = [words[:cut], words[cut:]]
         wide = [f.getlength(" ".join(q)) + (ew if i == len(lines) - 1 else 0) for i, q in enumerate(lines)]
-        if max(wide) <= width or size <= 44 * U: break
+        if max(wide) <= width or size <= (30 if one else 44) * U: break
         size -= 2
     lh = int(size * 1.22); pad = int(30 * U); im = Image.new("RGBA", (int(max(wide)) + 2 * pad, lh * len(lines) + 2 * pad))
     def draw(on, colour, lift):

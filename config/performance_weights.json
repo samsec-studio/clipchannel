@@ -1,0 +1,13 @@
+{
+ "_help": "Written every morning by tools/analytics_loop.py (user, 2026-12-31); tools/weights.py reads it. 'channels': for each account the weight of every source, song, look and kind of opening line. 1 = nothing known yet, 3 = the most a winner can reach, 0.1 = a flop is nearly never taken. 'rules' may be changed by hand.",
+ "updated": "",
+ "rules": {
+  "days": 7,
+  "least_posts": 4,
+  "winner": {"top": 0.25, "retention": 80, "share_rate": 0.02, "least_views": 100, "add": 0.25, "most": 3.0},
+  "loser": {"under": 0.35, "after_hours": 48, "samples": 3, "take": 0.2, "floor": 0.1, "what": ["hook_pattern", "audio_track", "source_channel"]},
+  "explore": 0.2,
+  "clones": {"each": 3, "open": 6, "days": 14, "share": 0.8}
+ },
+ "channels": {}
+}

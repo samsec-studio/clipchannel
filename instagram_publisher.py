@@ -64,6 +64,7 @@ def ready_copy(video, folder):
 
 def post(video, caption, channel, wait=600, cover=None):
     """Uploads and publishes one Reel on the channel's account. cover: the frame for its cover, in milliseconds. Returns its id. RuntimeError says why not."""
+    import notify; notify.stop_in_preview()
     a = account(channel)
     if not a: raise RuntimeError(f"no Instagram login for {channel}")
     token, me = a["token"], a["ig_id"]

@@ -77,6 +77,7 @@ def part(f, a, b, to):
 
 def fetch(url, a, b, out, height=1440):
     """Exact [a, b] seconds of the video -> out (mp4). Raises RuntimeError when the video cannot be read this way."""
+    import quality_gate; height = quality_gate.cap(height)                 # never more than 1080 lines (user, 2026-12-31)
     for i in range(4):
         try: return _fetch(url, a, b, out, height if i < 2 else min(height, 1080))
         except Refused as x: print(f"  YouTube refused a link, asking for a new one ({i + 1})", flush=True); INFO.pop(url, None); time.sleep(4 * (i + 1)); last = x

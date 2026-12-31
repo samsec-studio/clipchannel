@@ -195,7 +195,7 @@
    26
   ],
   "max_seconds": 900,
-  "queries": ["ronaldo clips for edits 4k no watermark", "ronaldo free clips 4k", "messi clips for edits 4k no watermark", "messi free clips 4k", "neymar clips for edits 4k no watermark", "neymar free clips 4k", "lamine yamal clips for edits 4k", "mbappe clips for edits 4k no watermark", "ronaldinho clips for edits 4k", "zidane clips for edits 4k", "haaland clips for edits 4k no watermark", "vinicius clips for edits 4k"],
+  "queries": ["ronaldo goal and celebration clips for edits 4k", "lamine yamal goal and celebration clips for edits 4k", "messi goal and celebration clips for edits 4k", "ronaldo clips for edits 4k no watermark", "ronaldo free clips 4k", "messi clips for edits 4k no watermark", "messi free clips 4k", "neymar clips for edits 4k no watermark", "neymar free clips 4k", "lamine yamal clips for edits 4k", "mbappe clips for edits 4k no watermark", "ronaldinho clips for edits 4k", "zidane clips for edits 4k", "haaland clips for edits 4k no watermark", "vinicius clips for edits 4k"],
   "match": "ronaldo|messi|neymar|mbapp|yamal|ronaldinho|zidane|haaland|bellingham|vinicius|rooney|kaka",
   "never": "(?<!for )\\bedit\\b|reaction|efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|training|podcast|audio|interview|arabic|spanish|transition"
  },
@@ -336,6 +336,7 @@
     "never": "efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|podcast|reaction|\\bai\\b|\\bvs\\.?\\b|top \\d+|ronaldo|neymar|mbapp|yamal|haaland",
     "match": "messi",
     "queries": [
+     "messi goal and celebration 4k free clips",
      "messi 4k free clips no watermark",
      "messi clips for edits 4k",
      "messi scene pack 4k",
@@ -367,6 +368,7 @@
     "never": "efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|podcast|reaction|\\bai\\b|\\bvs\\.?\\b|top \\d+|ronaldo|messi|neymar|mbapp|haaland",
     "match": "yamal",
     "queries": [
+     "yamal goal and celebration 4k free clips",
      "yamal 4k free clips no watermark",
      "yamal clips for edits 4k",
      "yamal scene pack 4k",
@@ -399,6 +401,7 @@
     "never": "efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|podcast|reaction|\\bai\\b|\\bvs\\.?\\b|top \\d+|messi|neymar|mbapp|yamal|haaland|nazario|r9",
     "match": "ronaldo",
     "queries": [
+     "ronaldo goal and celebration 4k free clips",
      "ronaldo 4k free clips no watermark",
      "ronaldo clips for edits 4k",
      "ronaldo scene pack 4k",
@@ -444,6 +447,7 @@
     "never": "efootball|ea ?fc|fifa ?\\d\\d|\\bpes\\b|gameplay|how to|tutorial|podcast|reaction|\\bai\\b|\\bvs\\.?\\b|top \\d+|ronaldo|messi|mbapp|yamal|haaland",
     "match": "neymar",
     "queries": [
+     "neymar goal and celebration 4k free clips",
      "neymar 4k free clips no watermark",
      "neymar clips for edits 4k",
      "neymar scene pack 4k",

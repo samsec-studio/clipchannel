@@ -15,7 +15,8 @@ binding = "VAULT"
 bucket_name = "clipchannel-vault"
 
 [vars]
-# Nothing is posted until this says "on".
+# The big lock: nothing is posted until this says "false" AND PUBLISH says "on".
+PREVIEW_ONLY = "true"
 PUBLISH = "off"
 # Five slots a day, West Africa Time (UTC+1): 9:00 AM, 12:30 PM, 4:00 PM, 7:30 PM, 10:00 PM.
 # In an account's first week only the 2nd and the 4th are used (12:30 and 19:30 WAT).

@@ -4,7 +4,7 @@ import worker, { due, step, link } from "../src/index.js";
 
 const C = "channel_doomroast", ID = "0123456789abcdef", ACC = { ig_id: "1", token: "SECRETTOKEN" };
 const at = (hhmm, day = "2027-01-10") => Date.parse(`${day}T${hhmm}:00Z`) - 3600e3;      // West Africa Time
-const ENV = (over = {}) => ({ PUBLISH: "on", SLOTS: "08:00,12:00,15:00,18:00,21:00", UTC_OFFSET: "1", WARM_DAYS: "7", PUBLIC_URL: "https://x.example", LINK_KEY: "k", VAULT: bucket(), ...over });
+const ENV = (over = {}) => ({ PREVIEW_ONLY: "false", PUBLISH: "on", SLOTS: "08:00,12:00,15:00,18:00,21:00", UTC_OFFSET: "1", WARM_DAYS: "7", PUBLIC_URL: "https://x.example", LINK_KEY: "k", VAULT: bucket(), ...over });
 
 function bucket(files = {}) {
   const f = new Map(Object.entries(files)); let n = 0; const tags = new Map();
@@ -55,7 +55,8 @@ test("a clip queued for another account, or posted before, is left out", async (
 });
 test("off means off", async () => {
   const e = ENV({ PUBLISH: "off", IG_ACCOUNTS_JSON: JSON.stringify({ [C]: ACC }) }); queued(e); const calls = instagram(good); await worker.scheduled({ scheduledTime: at("12:01") }, e); assert.equal(calls.length, 0);
-  e.PUBLISH = "on"; await worker.scheduled({ scheduledTime: at("12:01") }, e); assert.equal(calls.length, 1);
+  e.PUBLISH = "on"; for (const v of ["true", "", undefined, "False"]) { e.PREVIEW_ONLY = v; await worker.scheduled({ scheduledTime: at("12:01") }, e); assert.equal(calls.length, 0); }      // the big lock wins
+  e.PREVIEW_ONLY = "false"; await worker.scheduled({ scheduledTime: at("12:01") }, e); assert.equal(calls.length, 1);
 });
 test("video links: signed, short-lived, ranges", async () => {
   const e = ENV(); queued(e); const u = await link(e, ID, Date.now()), ask = (url, o) => worker.fetch(new Request(url, o), e);

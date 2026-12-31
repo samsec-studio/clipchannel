@@ -4,6 +4,7 @@
    python fetch_vault.py --yes --days 3          for three days (the vault stays under its free 10 GB)
    python fetch_vault.py --yes --only lumacue    one account: doomroast, lumacue or nearr
    python fetch_vault.py --yes --force           again on the same day
+   python fetch_vault.py --yes --force --library       GitHub, every day: asks YouTube nothing; Telegram's scene packs and the shots in the vault only
 Once a day is enough: after footage was stored, the date (WAT) is written to logs/last_fetch_date.txt and later runs stop at once.
 tools/fetch_task.ps1 lets Windows start it by itself, unseen, when you log in or unlock the PC; it then writes to logs/fetch_vault.log.
 What each account is made of (its "pillars") is in config/vault_sources.json. They take turns, so no account shows the same kind of clip every day;
@@ -34,13 +35,19 @@ if UNSEEN and __name__ == "__main__":
     class Hidden(subprocess.Popen):                                        # FFmpeg and yt-dlp would each open a black window
         def __init__(s, *a, creationflags=0, **k): super().__init__(*a, creationflags=creationflags | getattr(subprocess, "CREATE_NO_WINDOW", 0), **k)
     subprocess.Popen = Hidden
-import outcome, quality_gate, r2, vault
+import outcome, quality_gate, r2, vault, weights
 SLOW = (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, KeyError, SystemExit)
 TAGS = {"channel_lumacue": "#kdrama #kdramaedit #edit #fyp", "channel_nearr": "#kdrama #couple #kdramaedit #fyp", "football": "#football #footballedits #aura #fyp", "sport": "#sports #aura #edit #fyp",
         "movie_action": "#movie #moviescenes #action #fyp", "skit": "#funny #comedy #skit #fyp", "romance": "#romance #love #lovestory #fyp", "cinema": "#cinema #moviescenes #aura #fyp", "anime": "#anime #animeedit #fyp"}
 
-def memory(name): f = ROOT / f"state/{name}.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
-def remember(name, vid): f = ROOT / f"state/{name}.json"; f.parent.mkdir(exist_ok=True); f.write_text(json.dumps([*memory(name), vid][-400:]), encoding="utf-8")
+LIBRARY = False                                                            # --library: YouTube is not asked at all (it refuses GitHub's machines)
+def shared(name): return name.startswith("library_used") and r2.ready()   # this PC and GitHub empty the same shelf
+def memory(name):
+    if shared(name): return r2.get_json(f"state/{name}.json") or []
+    f = ROOT / f"state/{name}.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else []
+def remember(name, vid):
+    if shared(name): return r2.put_json(f"state/{name}.json", [*memory(name), vid][-400:])
+    f = ROOT / f"state/{name}.json"; f.parent.mkdir(exist_ok=True); f.write_text(json.dumps([*memory(name), vid][-400:]), encoding="utf-8")
 
 def words(plan):
     """(what kind of clip, title, caption for Instagram, whose footage) of a finished plan."""
@@ -55,7 +62,7 @@ def held(plan_file, video, post):
     """A finished edit joins the "Approve & Schedule All" batch. Its id, or None where that is not possible (on this PC)."""
     import notify
     plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); kind, title, caption, _ = words(plan)
-    return notify.hold(video, post, {"title": title, "description": caption.split("\n\n", 1)[-1], "tags": [t.strip("#") for t in caption.split() if t.startswith("#")], "niche": kind, "channel": plan["channel"]})
+    return notify.hold(video, post, {"title": title, "description": caption.split("\n\n", 1)[-1], "tags": [t.strip("#") for t in caption.split() if t.startswith("#")], "niche": kind, "channel": plan["channel"], "features": vault.features(video, {"kind": kind}, plan)})
 
 def send(plan_file):
     plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); kind, title, caption, credit = words(plan); return vault.pack(plan_file, plan["channel"], caption, kind, title, credit)
@@ -103,6 +110,18 @@ def tried(make):
         if p or connected(): break
     return p, why
 
+def tag(plan_file, v):
+    """Notes in the plan who put the footage up and which search found it, for the receipt and for what a tap on Reject teaches (tools/patterns.py)."""
+    p = Path(plan_file); d = json.loads(p.read_text(encoding="utf-8")); d.update(source_channel=v.get("channel") or v.get("uploader") or d.get("credit") or "", source_query=v.get("query") or "", source_video=v.get("id") or ""); p.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8"); return plan_file
+
+def maker(v): return v.get("channel") or v.get("uploader")
+def refused(v):
+    """Your Reject taps: a video, or an uploader, that is not asked again."""
+    import patterns
+    why = patterns.blocked(v.get("channel") or v.get("uploader"), v.get("id"))
+    if why: skipped(why)
+    return why
+
 def for_good(why):
     """Whether a video will be refused for the same reason next time (a logo, a low score), so that it is not downloaded again."""
     return not re.search(r"did not describe|not a bot|too many requests|could not be|no vision model|nobody", why, re.I)
@@ -114,15 +133,17 @@ def drama(channel, n, p=None):
     import kdrama
     cfg = json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))["kdrama_velocity"]; made = 0; tries = 0; name = f"kdrama_used_{channel}"; p = p or {}; c = cfg["channels"][channel]; world = p.get("world", channel); most = sources().get("tries", 5) * 2
     cfg["channels"][channel] = {**c, **{k: p[k] for k in ("queries", "match", "moods", "titles") if k in p}, **({"shows": []} if "queries" in p else {}), **{k: [*c[k], *p[f"extra_{k}"]] for k in ("queries", "match") if f"extra_{k}" in p}}
-    for v in kdrama.found(cfg, channel):
+    import patterns
+    cfg["channels"][channel]["queries"] = patterns.fresh(cfg["channels"][channel]["queries"])
+    for v in () if LIBRARY else weights.order(kdrama.found(cfg, channel), maker):
         if made >= n: return
-        if v["id"] in memory(name): continue
+        if v["id"] in memory(name) or refused(v): continue
         if tries >= most: break                                            # the next pillar gets its chance, after a look into the shot library
         tries += 1; q, why = tried(lambda: kdrama.plan(f"https://www.youtube.com/watch?v={v['id']}", cfg, channel, world=world))
         if not q and for_good(why): remember(name, v["id"])
         if not q: skipped(why); continue
-        remember(name, v["id"]); made += 1; yield q
-    while made < n:                                                        # YouTube gave nothing: an edit from single shots that wait in the vault
+        remember(name, v["id"]); made += 1; yield tag(q, v)
+    while made < n and world == channel:                                                        # YouTube gave nothing: an edit from single shots that wait in the vault
         q, why, pack = kdrama.from_library(cfg, channel, world, memory(f"library_used_{channel}"))
         if pack: remember(f"library_used_{channel}", pack)
         if not q: print("  the shot library: " + why, flush=True)
@@ -141,31 +162,48 @@ def scene(channel, n, p):
     """Whole scenes of one pillar. Yields plan files."""
     import scenes
     made = tries = 0; name = f"scene_used_{channel}"
-    for v in scenes.found(p):
-        if made >= n or tries >= sources().get("tries", 5): return
-        if v["id"] in memory(name): continue
+    import patterns
+    for v in () if LIBRARY else weights.order(scenes.found({**p, "queries": patterns.fresh(p.get("queries"))}), maker):
+        if made >= n or tries >= sources().get("tries", 5): break
+        if v["id"] in memory(name) or refused(v): continue
         tries += 1; q, why = tried(lambda: scenes.plan(f"https://www.youtube.com/watch?v={v['id']}", p, channel))
         if q or for_good(why): remember(name, v["id"])
         if not q: skipped(why); continue
-        made += 1; yield q
+        made += 1; yield tag(q, v)
+    if made < n and p.get("kind") == "movie_action": yield from packs(channel, n - made, p)
+
+def packs(channel, n, p):
+    """Film scenes with their own sound out of the packs that telethon_harvester.py stored whole (raw/<channel>/packs/)."""
+    import scenes
+    used = memory(f"library_used_packs_{channel}"); L = sorted((at, k) for k, _, at in r2.listing(f"raw/{channel}/packs/") if re.fullmatch(rf"raw/{channel}/packs/[\w-]{{4,40}}\.json", k) and Path(k).stem not in used)
+    for k, info in weights.order([(k, r2.get_json(k) or {}) for _, k in L[:12]], lambda q: q[1].get("from"))[:3]:
+        vid = Path(k).stem; f = ROOT / f"temp/slices/pack_{vid}.mp4"; f.parent.mkdir(parents=True, exist_ok=True)
+        r2.get(k[:-5] + ".mp4", f); info.get("facts") and quality_gate.note_source(f, info["facts"])
+        try: q, why = scenes.plan_file(f, {**info, "id": vid}, p, channel)
+        except SLOW as x: q, why = None, f"could not be used ({type(x).__name__})"
+        finally: f.unlink(missing_ok=True)
+        remember(f"library_used_packs_{channel}", vid)
+        if not q: skipped(why); continue
+        yield tag(q, {"channel": info.get("from"), "query": info.get("query"), "id": vid}); n -= 1
+        if n <= 0: return
 
 def aura(n, p=None):
     """One athlete as the full widescreen edit: football, or what the pillar names."""
     import auto_director as director
-    cfg = {**json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))["football_aura"], **{k: v for k, v in (p or {}).items() if k in ("queries", "match", "never", "judge", "seconds", "max_seconds")}}; made = 0; found, _ = director.aura_found(cfg)
-    for v in ([] if "queries" in (p or {}) else fed()) + found[:sources().get("tries", 5) * 2]:
+    cfg = {**json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))["football_aura"], **{k: v for k, v in (p or {}).items() if k in ("queries", "match", "never", "judge", "seconds", "max_seconds")}}; made = 0; import patterns; cfg["queries"] = patterns.fresh(cfg["queries"]); found, _ = ([], "") if LIBRARY else director.aura_found(cfg)
+    for v in ([] if LIBRARY or "queries" in (p or {}) else fed()) + weights.order(found, maker)[:sources().get("tries", 5) * 2]:
         if made >= n: return
-        if v["id"] in memory("football_aura_used"): continue
+        if v["id"] in memory("football_aura_used") or refused(v): continue
         p, why = tried(lambda: director.aura_plan(f"https://www.youtube.com/watch?v={v['id']}", cfg))
         if p or for_good(why): remember("football_aura_used", v["id"])
         if not p: skipped(why); continue
-        made += 1; yield p
+        made += 1; yield tag(p, v)
     import landscape, shot_slicer
     for pack in shot_slicer.library("channel_lumacue", "sport") if made < n else ():      # YouTube gave nothing: single shots of one athlete that wait in the vault
         if pack["id"] in memory("library_used_sport") or not re.search(cfg["match"], pack.get("title") or "", re.I): continue
         p, why = tried(lambda: landscape.moment(files=shot_slicer.bring(pack), title=pack.get("title") or "", credit=pack.get("credit") or "")); remember("library_used_sport", pack["id"])
         if not p: skipped(why); continue
-        yield p; return
+        yield tag(p, {"channel": pack.get("from") or pack.get("credit"), "query": pack.get("query"), "id": pack["id"]}); return
 
 STREAMS = {}
 def good_stream(m):
@@ -178,12 +216,13 @@ def good_stream(m):
 
 def streamers(n):
     """The best single moments of the streamers' newest streams (no stream graphics over the picture, no mere talk: quality_gate.creator), chosen in the same way as in the tournament."""
+    if LIBRARY: return
     import auto_director as director, promo, slices, time, viral_radar as radar, vod_miner, youtube_scheduler as yts
     cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8")); made = 0; h = yts.history()
     S = [s for s in radar.streams() if s["posted"] > time.time() - cfg["newest_days"] * 86400]; nth = {}
     for s in S: nth[s["who"]] = nth.get(s["who"], -1) + 1; s["nth"] = nth[s["who"]]
     S.sort(key=lambda s: s["nth"])                                         # everybody's newest first, so that one busy creator does not fill the list
-    for m in director.moments(S[:max(6, cfg["streams_to_check"] * 2)], "streamers", h.get("used", []), (), 3 * n):
+    for m in weights.order(director.moments(S[:max(6, cfg["streams_to_check"] * 2)], "streamers", h.get("used", []), (), 3 * n), lambda m: m.get("who")):
         if made >= n: return
         vid = f"{m['video']}_{int(m['start'])}"
         if not online(): return
@@ -194,7 +233,7 @@ def streamers(n):
         if not r: skipped("no complete story in this moment"); continue
         dull = quality_gate.creator([f for f, _ in files], {f: (max(0.0, m["start"] - o), m["end"] - o + 4) for f, o in files})
         if dull: skipped(dull); continue
-        plan, _, meta = r; plan["fps"] = cfg.get("fps", 60); plan.update(title=meta["title"], description=f"{meta['title']}\n\n{meta['description']}")
+        plan, _, meta = r; plan["fps"] = cfg.get("fps", 60); plan.update(source_channel=m.get("who") or "", source_video=vid); plan.update(title=meta["title"], description=f"{meta['title']}\n\n{meta['description']}")
         p = ROOT / f"plans/auto_vaultplan_{vid}.json"; p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
         h = yts.history(); h.setdefault("used", []).append({"video": m["video"], "start": m["start"], "end": m["end"], "made": f"vault_{vid}"}); yts.save(h); made += 1; yield p
 
@@ -215,9 +254,34 @@ def took(channel, name):
     f = ROOT / "state/pillar_turns.json"; D = json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
     D.setdefault(channel, {})[name] = time.time(); f.parent.mkdir(exist_ok=True); f.write_text(json.dumps(D, indent=1), encoding="utf-8")
 
+ENGINES = {"kdrama_velocity": "velocity", "cinema_landscape_90": "football", "action_cinema": "scene", "cinematic_drama": "scene", "streamer_hype": "streamers"}
+def twin(channel, slot):
+    """The pillar that makes a winner's kind of video, or None."""
+    P = [p for p in pillars(channel) if p["engine"] == ENGINES.get(slot.get("preset")) and (slot.get("preset") != "action_cinema" or p.get("kind") == "movie_action")]
+    return next((p for p in P if slot.get("search_query") in p.get("queries", [])), P[0] if P else None)
+
+def clones(channel, n):
+    """Plans for the open clone slots of winners (tools/analytics_loop.py): the same source, song, look and kind of line with other scenes. A slot is used up only by a video that really is that recipe; at least one video in five stays a new test."""
+    share = weights.rules().get("clones", {}).get("share", .8); room = max(1, int(n * share)) if n else 0
+    for slot in [s for s in weights.slots(channel) for _ in range(s["left"])][:room]:
+        p = twin(channel, slot)
+        if not p: continue
+        print("  one more like a winner", flush=True); weights.at(channel, slot); weights.change(slot["id"], tries=1); q = next(make(channel, p, 1), None); weights.at(channel)
+        if q is None: continue
+        d = json.loads(Path(q).read_text(encoding="utf-8"))
+        if weights.same(slot, d): d["clone_of"] = slot["id"]; Path(q).write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        yield q
+
+def stored(plan_file):
+    """A clone lies in the vault: its slot has one less to do."""
+    number_ = json.loads(Path(plan_file).read_text(encoding="utf-8")).get("clone_of")
+    if number_: weights.change(number_, left=-1)
+
 def jobs(channel, n):
-    """n plans, one from each pillar in turn. A pillar that finds nothing makes room for the next one."""
-    got = 0; P = in_turn(channel)
+    """n plans: first the clones of winners, then one from each pillar in turn. A pillar that finds nothing makes room for the next one."""
+    got = 0; weights.at(channel)
+    for q in clones(channel, n): got += 1; yield q
+    P = in_turn(channel)
     while P and got < n:
         for p in list(P):
             if got >= n: return
@@ -233,13 +297,23 @@ def alone():
     try: f.seek(0); msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1); return f
     except OSError: f.close(); return None
 
+def telegram():
+    """Public Telegram channels with scene packs; does nothing without its three keys, and at most once in 20 hours for this PC and GitHub together."""
+    import telethon_harvester
+    try: telethon_harvester.run()
+    except (*SLOW, r2.R2Error) as x: print(f"  telegram: {type(x).__name__}", flush=True)
+
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); a = ap.parse_args()
+    global LIBRARY
+    LIBRARY = a.library
     if not r2.ready(): sys.exit("The vault is not set up yet. Missing in .env: " + ", ".join(r2.missing()) + "\nThe steps are in CLOUDFLARE_SETUP.md.")
     if a.yes:
         lock = alone()                                                     # held until this program ends
         if not lock: print("Another fetch is running already."); return 0
         TRIED.write_text(today(), encoding="utf-8")
+    if a.yes and LIBRARY: import reference_learner; reference_learner.sync(); telegram()                                       # first, so that today's packs become today's clips
+    if a.yes and not LIBRARY:
         import reference_learner
         reference_learner.sync()
         try: reference_learner.work(links=True)                            # links you sent to the bot with /learn
@@ -254,7 +328,8 @@ def main():
         if need: online()                                                  # the search itself needs it too
         before = kept; WHY.clear(); parts = ROOT / "temp/slices"; had = set(parts.glob("*")) if parts.exists() else set()
         for p in jobs(c, need) if need else ():
-            try: kept += bool(send(p))
+            try:
+                if send(p): kept += 1; stored(p)
             except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
         shelve(c)
         for f in set(parts.glob("*")) - had:                               # only what this run downloaded; the vault has its own copy
@@ -263,12 +338,9 @@ def main():
         if need and kept == before:
             print("  nothing good enough was found this time"); import notify
             if not have and notify.ready(): notify.message(outcome.report(vault.handle(c), WHY))      # no simpler video instead: the owner hears of it
-    if a.yes:
-        import telethon_harvester
-        try: telethon_harvester.run()                                      # public Telegram channels with scene packs; does nothing without its three keys
-        except (*SLOW, r2.R2Error) as x: print(f"  telegram: {type(x).__name__}")
-    if a.yes and not a.only and online():
-        import landscape
+    if a.yes and not LIBRARY: telegram()
+    if a.yes and not a.only and not LIBRARY and online():
+        import landscape; weights.at("channel_lumacue")
         try: landscape.prepare()                                           # Saturday's widescreen edit, when none is waiting
         except (*SLOW, r2.R2Error) as x: print(f"  weekly masterpiece: {type(x).__name__}")
     if a.yes and not a.only and (kept or not short): DONE.write_text(today(), encoding="utf-8")      # something was stored, or nothing was needed

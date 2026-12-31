@@ -109,6 +109,7 @@ export async function step(env, channel, account, now) {
 
 export default {
   async scheduled(event, env) {
+    if (env.PREVIEW_ONLY !== "false") { console.log("preview only: nothing is posted"); return; }      // the big lock (user, 2026-12-31), beside PUBLISH
     if (env.PUBLISH !== "on") { console.log("the publisher is off"); return; }
     if (!env.PUBLIC_URL || !env.LINK_KEY || !env.IG_ACCOUNTS_JSON) { console.log("not set up: PUBLIC_URL, LINK_KEY or IG_ACCOUNTS_JSON is missing"); return; }
     let accounts; try { accounts = JSON.parse(env.IG_ACCOUNTS_JSON); } catch { console.log("IG_ACCOUNTS_JSON is not in the right format"); return; }

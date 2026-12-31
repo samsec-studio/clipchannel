@@ -1,16 +1,24 @@
 name: Daily Shorts
 on:
-  # One batch a day, at 04:00 UTC (05:00 WAT). To pause it, set the repository variable DAILY_BATCH to "off".
-  # It draws what fetch_vault.py stored from your PC (2 clips a day for each account, 5 after its first week of posting; the variable KEEP overrides that)
+  # One batch a day, at 05:00 UTC (06:00 WAT), one hour after analytics_loop.yml. To pause it, set the repository variable DAILY_BATCH to "off".
+  # First it harvests scene packs from Telegram into the vault (1080p, at most one pack for each account, once in 20 hours), then it draws what lies there (2 clips a day for each account, 5 after its first week of posting; the variable KEEP overrides that)
   # and the Reddit memes. It never posts: Cloudflare does, after your tap in Telegram (CLOUDFLARE_SETUP.md).
   schedule:
-    - cron: "0 4 * * *"
+    - cron: "0 5 * * *"
   push:
     tags: ["test-run-*"]            # a test run without the website: git tag test-run-1 && git push origin test-run-1. It never uploads
   workflow_dispatch:
     inputs:
+      preview_only:
+        description: Only to Telegram, nothing is posted (unticked, the repository variable PREVIEW_ONLY still decides)
+        type: boolean
+        default: true
+      harvest:
+        description: First look for new scene packs on Telegram (at most once in 20 hours)
+        type: boolean
+        default: true
       upload:
-        description: Upload the winners to YouTube (off = only send them to Telegram)
+        description: Upload the winners to YouTube (does nothing while the variable PREVIEW_ONLY is not "false")
         type: boolean
         default: false
       keep:
@@ -35,10 +43,65 @@ env:
   PYTHONUTF8: "1"
   PYTHONDONTWRITEBYTECODE: "1"
   HF_HUB_DISABLE_TELEMETRY: "1"
+  PREVIEW_ONLY: ${{ github.event_name == 'workflow_dispatch' && inputs.preview_only && 'true' || vars.PREVIEW_ONLY || 'true' }}      # the big lock: everything goes to Telegram only, until this repository variable is exactly "false" and the box "preview_only" is not ticked
 jobs:
+  harvest:                          # Telegram's scene packs, and edits from the shots in the vault. YouTube is not asked: it refuses GitHub's machines
+    name: Harvest footage
+    if: ${{ (github.event_name != 'schedule' || vars.DAILY_BATCH != 'off') && (github.event_name != 'workflow_dispatch' || inputs.harvest) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    concurrency:                    # never two machines in the same Telegram login
+      group: fetch-vault
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: actions/cache/restore@v4          # which song and which kind of edit had its turn last
+        with:
+          path: |
+            state/music_used.json
+            state/pillar_turns.json
+            state/characters.json
+          key: harvest-none
+          restore-keys: harvest-
+      - name: Find, check and store footage
+        env:
+          TG_API_ID: ${{ secrets.TG_API_ID }}
+          TG_API_HASH: ${{ secrets.TG_API_HASH }}
+          TG_SESSION_STRING: ${{ secrets.TG_SESSION_STRING }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          KEEP: ${{ (inputs.keep != 'auto' && inputs.keep) || vars.KEEP }}
+        run: |
+          mkdir -p temp logs plans work state
+          [ -n "$R2_ENDPOINT_URL" ] || { echo "::notice::The vault is not set up yet (CLOUDFLARE_SETUP.md)."; exit 0; }
+          [ -n "$TG_SESSION_STRING" ] || echo "::warning::The Telegram secrets are missing (GITHUB_CLOUD_SETUP.md), so only footage that lies in the vault can be used."
+          python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
+          python fetch_vault.py --yes --force --library > logs/fetch.txt 2>&1 || echo "::warning::the harvest stopped early"
+          grep -E "^(telegram: [0-9]+ packs (fit|stored).*|telegram: (was asked|asks for|another machine|the login|off).*|channel_[a-z]+: [0-9]+ waiting, [0-9]+ needed|[0-9]+ packages added\.)$" logs/fetch.txt || true      # numbers only: this log is public
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            state/music_used.json
+            state/pillar_turns.json
+            state/characters.json
+          key: harvest-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp work output state logs plans/*.json .env
   vault:                            # what fetch_vault.py stored: at most KEEP packages for each account
     name: Vault
-    if: ${{ github.event_name != 'schedule' || vars.DAILY_BATCH != 'off' }}
+    needs: harvest
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || vars.DAILY_BATCH != 'off') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -65,7 +128,7 @@ jobs:
   draw:                             # the footage comes from the vault, so nothing is asked of YouTube. To Telegram with an approve button; never posted from here
     name: Vault clip ${{ strategy.job-index }} ${{ matrix.package.channel }}
     needs: vault
-    if: ${{ needs.vault.outputs.any == 'true' }}
+    if: ${{ !cancelled() && needs.vault.outputs.any == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150            # a whole scene can be 58 s, and a second of 2K takes about a minute to draw
     strategy:
@@ -103,7 +166,7 @@ jobs:
         run: rm -rf credentials temp work output state
   tally:                            # which account got nothing? The owner is told; nothing simpler is ever drawn instead
     name: Tell the owner about empty accounts
-    needs: [vault, draw]
+    needs: [harvest, vault, draw]
     if: ${{ !cancelled() && needs.vault.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -123,6 +186,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           PACKAGES: ${{ needs.vault.outputs.packages || '[]' }}
+          HARVEST: ${{ needs.harvest.result }}
         run: |
           if [ -n "$R2_ENDPOINT_URL" ]; then python tools/vault.py tally; fi
   candidates:                       # Doomroast: six moments from the streamers' streams, rendered side by side. Lumacue never gets these
@@ -238,7 +302,7 @@ jobs:
         run: command -v ffmpeg ffprobe || { sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
       - name: Choose and deliver the winners
         env:
-          UPLOAD: ${{ inputs.upload }}
+          UPLOAD: ${{ inputs.upload && !inputs.preview_only && vars.PREVIEW_ONLY == 'false' }}
           KEEP: ${{ (inputs.keep != 'auto' && inputs.keep) || '1' }}
           CHANNEL: ${{ matrix.channel }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -376,6 +440,10 @@ jobs:
           ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
           KEEP: ${{ (inputs.keep != 'auto' && inputs.keep) || vars.REDDIT_KEEP || '1' }}
           LANE: ${{ matrix.lane }}
         run: python render_tournament.py "$LANE" --keep "$KEEP"

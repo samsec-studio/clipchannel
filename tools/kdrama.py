@@ -24,7 +24,7 @@ FPS, FOOT = 60, 30                                    # the finished video; diff
 CI = bool(os.environ.get("GITHUB_ACTIONS"))                    # the logs of a public repository are public: no titles or links there
 GRADE = "eq=gamma={gamma:.2f}"                         # each shot: only its brightness is evened out
 FILM = f"{POP},{CAS},vignette=PI/7"                    # the finished picture: the look of every preset, sharpened, a soft vignette
-MOST_HEIGHT = 2160                                     # 4K where there is one: a 9:16 crop of it is still more than 1080x1920
+MOST_HEIGHT = 2160                                     # held to 1080 lines by quality_gate.cap since 2026-12-31 (user: a quarter of the data)
 TITLE_Y, MARK_Y = .64, .84
 MOST_ZOOM, PUSH = 1.03, .02                            # the picture fills the height at 1.00x: 1.03 only on the drop's three frames, a push of at most 1.02 in Act 1 (user, 2026-12-30)
 CLOSE, WAIST, CROWDED = .42, .32, .6                   # face height as a share of the picture: over CLOSE it is a tight close-up and never used, up to WAIST clothes, hands and room are seen; more tight shots than CROWDED: the footage itself is zoomed in
@@ -535,7 +535,7 @@ def found(cfg, channel, most=10):
             name = v.get("title") or ""; low = name.lower()
             if not v.get("id") or not 40 <= (v.get("duration") or 0) <= cfg.get("max_minutes", 20) * 60: continue            # never a full episode
             if NOT_A_SCENE.search(name) or "edit" in low and not PACK.search(name) or not any(w in low for w in c.get("match", [])): continue
-            got[v["id"]] = {**v, "official": bool(official) or (v.get("channel") or "") in official_names}
+            got[v["id"]] = {**v, "query": target.split(":", 1)[1] if target.startswith("ytsearch") else "", "official": bool(official) or (v.get("channel") or "") in official_names}
     return sorted(characters.order(got.values(), channel, c.get("match", [])), key=lambda v: (v["official"], not PACK.search(v.get("title") or ""), -(v.get("view_count") or 0)))[:most]      # scene packs first
 
 def spares(pool, setup, shots, most=4):
@@ -597,7 +597,7 @@ def from_library(cfg, channel, world=None, used=()):
     for pack in shot_slicer.library(f"channel_{channel}", ("kdrama", "movie", "anime")):
         if pack["id"] in used or len(pack.get("shots", [])) < 9: continue
         info = {"id": pack["id"], "title": pack.get("title") or "", "uploader": pack.get("credit") or ""}; q, why = compose(shot_slicer.bring(pack), info, pack.get("url") or "", cfg, channel, None, world or channel)
-        if q: d = json.loads(q.read_text(encoding="utf-8")); q.write_text(json.dumps({**d, "world_kind": {"movie": "cinema", "anime": "anime"}.get(pack.get("kind"))}, ensure_ascii=False, indent=1), encoding="utf-8")
+        if q: d = json.loads(q.read_text(encoding="utf-8")); q.write_text(json.dumps({**d, "world_kind": {"movie": "cinema", "anime": "anime"}.get(pack.get("kind")), "source_channel": pack.get("from") or pack.get("credit"), "source_query": pack.get("query") or "", "source_video": pack["id"], "source_title": pack.get("title")}, ensure_ascii=False, indent=1), encoding="utf-8")
         return q, why, pack["id"]
     return None, "no pack in the vault that was not used", None
 

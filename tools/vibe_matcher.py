@@ -133,6 +133,9 @@ def match(kind, vibe=None, anchor=None, total=None, energy=None, only=None):
         if anchor is not None: r -= (0 if d >= anchor else min(2, (anchor - d) / 10)) + (2 if total and t["duration"] - d < total - anchor else 0)
         if energy is not None and t.get("print"): r -= abs(energy - drive(t))
         return r
+    import weights
+    own = [k for k in T if weights.slot_song() and weights.flat(Path(k).stem) == weights.slot_song()]      # one more video with a winner's song: it passed the same rules as the others
+    if own: return mood_matcher.turn(own)
     L = sorted(T, key=points, reverse=True); return mood_matcher.turn([k for k in L if points(k) >= points(L[0]) - .5][:6])
 
 def drive(t): return min(1.0, max(0.0, ((t.get("print") or {}).get("drive", .18) - .08) / .2))

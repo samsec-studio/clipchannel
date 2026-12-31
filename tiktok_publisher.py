@@ -71,6 +71,7 @@ def _post(body, key):
 def schedule(video, caption, channel, at_iso):
     """Upload the clip to R2 and schedule it on TikTok via LimeSocial. Returns a short status string.
     'skipped' when no key or R2 is off; 'scheduled' on success; 'error ...' otherwise (also sent to Telegram)."""
+    if notify.preview_only(): return "skipped (PREVIEW_ONLY is on)"
     key = key_for(channel)
     if not key:
         return "skipped (no LimeSocial key for this channel)"

@@ -1,0 +1,13 @@
+{
+ "_help": "What the Reject button teaches (user, 2026-12-31). tools/patterns.py adds every rejected clip with its source channel, search words and reason, and the harvesters leave a source or a search out as soon as it reached its limit. This file is public, so the living list lies in the private vault (state/negative_patterns.json); here are the rules, and 'patterns' for entries you want to block by hand: {\"source\": \"name of an uploader\"} or {\"query\": \"search words\"}.",
+ "limits": {"source": 2, "query": 3},
+ "reasons": {
+  "blurry": {"label": "Blurry / low quality", "source": 1, "query": 0},
+  "marks": {"label": "Logo, text or chat on it", "source": 1, "query": 0},
+  "wrong": {"label": "Wrong kind of clip", "source": 1, "query": 1},
+  "story": {"label": "Weak or mixed story", "source": 0.5, "query": 1},
+  "edit": {"label": "Bad cuts, crop or music", "source": 0, "query": 0},
+  "unsaid": {"label": "Not said", "source": 0.5, "query": 0.5}
+ },
+ "patterns": []
+}

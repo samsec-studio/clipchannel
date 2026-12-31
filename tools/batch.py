@@ -102,12 +102,14 @@ def send_summary():
     skipped = read_skips(); held, vault = [[v for v in vids if v not in skipped] for vids in (pending_vids(), vault_vids())]; live = held + vault
     if not live:
         print("Nothing waiting; no card sent."); return 0
+    if notify.preview_only():                                               # nothing can be scheduled, so there is no "all" button
+        print("preview: no batch card"); return 0
     slots = slots_utc()
     text = (f"🎬 Daily batch: {len(live)} clip(s) ready.\n"
             f"Tap once to approve them all, each on its own account.\n"
             + (f"• {len(held)} go to YouTube, Instagram and TikTok (where a login exists), spread over {', '.join(slots)} UTC.\n" if held else "")
             + (f"• {len(vault)} from the vault go into the Instagram queue, one per slot.\n" if vault else "") +
-            f"To drop one first, tap ⏭ Skip under that clip above, then approve the batch.\n"
+            f"To drop one first, tap ❌ Reject under that clip above, then approve the batch.\n"
             f"Nothing posts unless the repository variable UPLOAD is true.")
     ok = notify.summary(text, today_id())
     print("summary card sent" if ok else "summary card could not be sent"); return 0 if ok else 1

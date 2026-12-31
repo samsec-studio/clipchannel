@@ -20,14 +20,14 @@ def found(p, most=12):
     got = {}; lo, hi = p.get("min_seconds", 25), p.get("max_minutes", 15) * 60
     look = [(f"ytsearch10:{q}", 10) for q in p.get("queries", [])] + [(c, 25) for c in p.get("channels", [])]
     with cf.ThreadPoolExecutor(4) as pool: answers = list(pool.map(lambda t: ytdlp("--flat-playlist", "--dump-json", "--ignore-errors", "--no-warnings", "--playlist-end", str(t[1]), t[0], timeout=150)[1], look))
-    for out in answers:
+    for (asked, _), out in zip(look, answers):
         for line in out.splitlines():
             try: v = json.loads(line)
             except ValueError: continue
             name = v.get("title") or ""; maker = (v.get("channel") or v.get("uploader") or "").lower()
             if not v.get("id") or not lo <= (v.get("duration") or 0) <= hi or NOT_A_SCENE.search(name): continue
             if p.get("match") and not re.search(p["match"], name, re.I) or p.get("never") and re.search(p["never"], name, re.I) or any(n in maker for n in p.get("never_channels", [])): continue
-            got[v["id"]] = v
+            got[v["id"]] = {**v, "query": asked.split(":", 1)[1] if asked.startswith("ytsearch") else ""}
     return sorted(got.values(), key=lambda v: (not re.search(p.get("prefer", r"\b4k\b|scene ?pack|logo ?less"), v.get("title") or "", re.I), -(v.get("view_count") or 0)))[:most]
 
 def bounds(start, climax, end, words, cuts, length, span=(LEAST, LONGEST)):
@@ -98,9 +98,9 @@ def words_of(f, lang=None):
 def size(f): return tuple(int(x) for x in subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout.strip().strip(",").split(",")[:2])
 
 def sharper(url, a, b, f, off, words):
-    """The chosen part (seconds of the video) in up to 4K, with its words moved to the new clock. The file we have, when that does not work."""
+    """The chosen part (seconds of the video) as sharp as it may be fetched (quality_gate.cap), with its words moved to the new clock. The file we have, when that does not work."""
     import auto_director as director, quality_gate, slices, vod_miner
-    try: g, at = slices.fetch(url, a, b, vod_miner.yt, 2160)
+    try: g, at = slices.fetch(url, a, b, vod_miner.yt, quality_gate.cap())
     except quality_gate.TooPoor: raise
     except (RuntimeError, OSError, subprocess.CalledProcessError, SystemExit):
         if quality_gate.local(f): raise                                    # the small copy is no way out when its own stream is too thin
@@ -117,11 +117,42 @@ def plan(url, p, channel, folder="scenes"):
     w, h = info.get("width") or 0, info.get("height") or 0; neat = channel in routing.CLEAN
     if off := routing.off_niche(title, channel): return None, off
     if w < h: return None, "no wide 1080p version"
-    weak = quality_gate.source(info) or quality_gate.proof(info, channel=channel)            # before a single byte of footage (user, 2026-12-31)
+    weak = quality_gate.source(info, wide=p.get("look") == "action_cinema") or quality_gate.proof(info, channel=channel)            # before a single byte of footage (user, 2026-12-31)
     if weak: return None, weak
     if dur > p.get("max_minutes", 15) * 60: return None, "too long: whole films and episodes are never fetched"
     window = min(90.0, max(65.0, float(p.get("window", WINDOW)))); a = 0.0 if dur <= window + 5 else director.hot_window(info.get("heatmap"), dur, window)
     f, off = slices.fetch(url, a, min(dur, a + window), vod_miner.yt, 1080, strict=False)      # 1080p is enough to judge it; only the chosen part is fetched in full size
+    return build(f, off, info, p, channel, url, folder)
+
+def hot(f, most=2, window=WINDOW):
+    """[(start, end)] of the loudest stretches of a longer file: where the shouts, shots and hits are. They do not overlap."""
+    import mixer, numpy as np
+    x = mixer.read(f); n = mixer.SR; x = x.mean(1) if x.ndim > 1 else x; T = len(x) / n
+    if T <= window + 10: return [(0.0, T)]
+    e = np.array([np.sqrt((x[i * n:(i + 1) * n] ** 2).mean()) for i in range(int(T))]); s = np.convolve(e, np.ones(int(window)), "valid"); got = []
+    for i in np.argsort(-s):
+        if len(got) < most and all(abs(i - a) >= window for a, _ in got): got.append((float(i), float(i) + window))
+    return got
+
+def plan_file(f, info, p, channel, folder="scenes"):
+    """The same from a scene pack that is on this machine already (Telegram, shot library). info: {"id", "title", "uploader", "url"}. The loudest stretches are tried. Returns (plan file, None) or (None, why it was passed over)."""
+    import quality_gate; from common import encoder
+    if off := routing.off_niche(info.get("title"), channel): return None, off
+    facts = quality_gate.source_of(f) or quality_gate.stream(f); why = quality_gate.poor(facts)
+    if why: return None, why
+    if not subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.strip(): return None, "a pack without sound"
+    for a, b in hot(f):
+        g = ROOT / f"temp/slices/lib_{info['id']}_{int(a):04d}.mp4"; g.parent.mkdir(parents=True, exist_ok=True)
+        if not g.exists(): subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.2f}", "-i", str(f), "-t", f"{b - a:.2f}", "-map", "0:v:0", "-map", "0:a:0", *encoder(1920, 1080, 16), "-c:a", "aac", "-b:a", "192k", str(g)], check=True, capture_output=True)
+        quality_gate.note_source(g, facts); q, no = build(g, 0.0, {"height": 0, "width": 0, **info, "id": f"{info['id']}_{int(a):04d}"}, p, channel, info.get("url") or "", folder)
+        if q: return q, None
+        why = why or no
+    return None, why or "nothing in it"
+
+def build(f, off, info, p, channel, url, folder):
+    """The scene inside one window of footage. f: the file, off: the second of the video at which it starts."""
+    import auto_director as director, beat_map, hud, kdrama, mood_matcher, quality_gate, speech, vibe_matcher, visual_director
+    vid, title = info["id"], info.get("title") or ""; w, h = info.get("width") or 0, info.get("height") or 0; neat = channel in routing.CLEAN
     marked = None if p.get("own_channel") else hud.logo(f)                  # a creator's own upload has the creator's own graphics
     if marked: f.unlink(missing_ok=True); return None, marked + " (a mark is never cropped away)"
     g = director.crop_bars(f); weak = quality_gate.clean([f], marks=False)
@@ -148,7 +179,7 @@ def plan(url, p, channel, folder="scenes"):
         if opening > .5 or share > TIGHT: return None, f"tight face close-ups {'at the start' if opening > .5 else f'in {share:.0%} of it'}"
     look = p.get("look"); hook = seen["line"]; box = look == "action_cinema"; hits = sorted(((t, v) for t, v in H if s + .5 <= t < e - .5), key=lambda q: -q[1])[:max(3, int((e - s) / 5))]
     track = [[round(off + t, 2), x] for t, x in director.movement_track(g, s, e - s)] if look == "action_cinema" or p["kind"] == "anime" else "auto"; at = off
-    if h > 1080 or w > 1920: g, at = sharper(url, min([s, *(q["see"] for q in acts or [] if "see" in q)]) + off, e + off, g, off, W)
+    if (h > 1080 or w > 1920) and quality_gate.cap() > 1080: g, at = sharper(url, min([s, *(q["see"] for q in acts or [] if "see" in q)]) + off, e + off, g, off, W)
     if not box and size(g)[1] < 1080: return None, "the film is too low for a full screen (black bars)"
     if box and not hook: hook = director.brain_hook(title, said)
     pace = min(1.0, .15 + .8 * sum(s < t < e for t in cuts) / max(1.0, e - s))      # many camera cuts want a driving song

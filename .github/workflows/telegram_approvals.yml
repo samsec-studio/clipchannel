@@ -1,5 +1,6 @@
 name: Telegram approvals
-# Reads taps on "Approve & Auto-Post" and schedules the tapped clip. It uploads only while the repository variable UPLOAD is true.
+# Reads taps on "Approve & Auto-Post" and schedules the tapped clip. While PREVIEW_ONLY is not "false" a tap only teaches the harvester (tools/patterns.py).
+# It uploads only when the repository variable PREVIEW_ONLY is "false" and UPLOAD is "true".
 on:
   schedule:
     - cron: "*/15 * * * *"        # GitHub often starts timed jobs late
@@ -12,6 +13,7 @@ concurrency:
 env:
   PYTHONUTF8: "1"
   PYTHONDONTWRITEBYTECODE: "1"
+  PREVIEW_ONLY: ${{ vars.PREVIEW_ONLY || 'true' }}
 jobs:
   poll:
     runs-on: ubuntu-latest
@@ -49,7 +51,7 @@ jobs:
           ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          UPLOAD: ${{ vars.UPLOAD == 'true' }}
+          UPLOAD: ${{ vars.UPLOAD == 'true' && vars.PREVIEW_ONLY == 'false' }}
           # the R2 vault (Instagram queue, files for LimeSocial) and TikTok via LimeSocial: all optional, a missing key is skipped
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}

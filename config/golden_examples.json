@@ -1,0 +1,108 @@
+{
+ "_help": "What a finished video of each account must be like (user, 2026-12-31). tools/golden.py shows the vision model a finished edit next to these words, three times, and the middle answer counts. Under 'pass' it is not sent. 'weights' make the one number out of the five. 'winners' are our own posted videos that did best (tools/analytics_loop.py adds them, the newest five of each kind).",
+ "pass": 8.5,
+ "calibration": {
+  "raw": 7.85,
+  "is": 8.5,
+  "_help": "measured 2026-12-31: the model gives the owner's 10/10 clips 7.96 to 8.22 of its own points, weak and mixed ones 3.8 to 7.8. Its 7.85 therefore counts as 8.5"
+ },
+ "weights": {
+  "story": 0.35,
+  "payoff": 0.25,
+  "picture": 0.2,
+  "framing": 0.1,
+  "clean": 0.1
+ },
+ "examples": {
+  "lumacue_sport": {
+   "preset": "cinema_landscape_90",
+   "reference": "the owner's 10/10 football edit, and a Lamine Yamal edit with 2.1 million likes",
+   "layout": {
+    "size": [
+     1440,
+     2560
+    ],
+    "fps": 60,
+    "full_bleed": true,
+    "turned": 90,
+    "captions": false
+   },
+   "look": "full widescreen 16:9 pictures that fill the whole frame (they are shown to you turned back upright), no black bars, no captions, only a small glowing account name in one corner, high-contrast cinema colours, sharp faces and shirts",
+   "story": "one connected story from the SAME match or event and the same kit in three beats: 0 to 2 s the hook (walk-out, cold stare, run-up, a dribble); then the deed itself (the goal, the knockout, the overtake); then, from the drop of the song, the celebration that follows from it: the signature hand sign, the back of the shirt with the name, the handshake with a teammate, the knee slide",
+   "payoff": "the deed is seen and the celebration right after it belongs to it"
+  },
+  "lumacue_drama": {
+   "preset": "kdrama_velocity or the NO MERCY layout",
+   "reference": "NO MERCY (10/10 for its pace and its feeling)",
+   "layout": {
+    "size": [
+     1440,
+     2560
+    ],
+    "fps": 60,
+    "full_bleed": true,
+    "title_y": 0.64,
+    "handle_y": 0.84,
+    "captions": false
+   },
+   "look": "a full 9:16 picture from edge to edge, one short title in capitals in the lower third during the build-up (like NO MERCY:), a small glowing account name below it, nothing written in the middle; medium and waist-up shots, sharp eyes and clothes",
+   "story": "one lead from the first shot to the last: a tense build-up that makes you wait, then the turn, then power, aura or heartbreak that answers it",
+   "payoff": "the second half is clearly stronger than the first one: a cold entrance, a hit, a stare, a break-down that was earned"
+  },
+  "nearr": {
+   "preset": "kdrama_velocity or the NO MERCY layout",
+   "reference": "the NO MERCY layout with a couple",
+   "layout": {
+    "size": [
+     1440,
+     2560
+    ],
+    "fps": 60,
+    "full_bleed": true,
+    "title_y": 0.64,
+    "handle_y": 0.84,
+    "captions": false
+   },
+   "look": "a full 9:16 picture from edge to edge, one short title in capitals in the lower third during the build-up, a small glowing account name below it, nothing written in the middle; both lovers easy to see, warm or tender light",
+   "story": "the SAME two lovers from the first shot to the last: distance, longing or tension between them, then the moment it breaks",
+   "payoff": "a kiss, an embrace, a confession, a reunion or a goodbye that hurts, and it stays long enough to be felt"
+  },
+  "doomroast_frame": {
+   "preset": "action_cinema or wasted_meme",
+   "reference": "the cinema frame on black",
+   "layout": {
+    "size": [
+     1440,
+     2560
+    ],
+    "fps": 60,
+    "frame_y": [
+     0.33,
+     0.71
+    ],
+    "hook_y": 0.23,
+    "hook_lines": 1,
+    "captions": false
+   },
+   "look": "a clean widescreen picture in the middle of a pure black screen with one crisp white line above it; the black above and below is the design and no fault; no foreign marks, no chat boxes",
+   "story": "one moment you understand in two seconds, tension or chaos that keeps rising, and its end in the picture",
+   "payoff": "the hit, the escape, the fall or the punchline is seen, and the reaction to it"
+  },
+  "doomroast_full": {
+   "preset": "streamer_hype",
+   "reference": "Speed: Why is it smoking? and Kai Cenat: He's a Capricorn (both 10/10)",
+   "layout": {
+    "size": [
+     1440,
+     2560
+    ],
+    "fps": 60,
+    "full_bleed": true
+   },
+   "look": "a full 9:16 picture from edge to edge, the people of the scene in view, big clear moving captions of two or three words that cover no face; no chat box, timer or score board",
+   "story": "a hook in the first two seconds, chaos or a joke that builds, both speakers in view",
+   "payoff": "the punchline, the shock or the fail is seen, with a clean hold on the reaction after it"
+  }
+ },
+ "winners": []
+}
