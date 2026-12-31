@@ -88,7 +88,7 @@ def records(M, now):
     for lane, prefix in LANES.items():
         for key, _, at in r2.listing(prefix):
             if key in K or at < now - timedelta(days=KEEP): continue
-            q = r2.get_json(key) or {}; f = q.get("features") or {}; K[key] = iso(at); keep = {k: str(f[k])[:120] for k in ("hook", "hook_pattern", "audio_track") if f.get(k)} | {"posted": q.get("posted")}
+            q = r2.get_json(key) or {}; f = q.get("features") or {}; K[key] = iso(at); keep = {k: str(f[k])[:120] for k in ("hook", "hook_pattern", "audio_track", "remaster_of") if f.get(k)} | {"clip": q.get("clip") or ("" if lane == "youtube" else Path(key).stem)} | {"posted": q.get("posted")}
             for i in {q.get("media")} if lane == "instagram" else {q.get("id")} if lane == "youtube" else {q.get("post"), q.get("video")}:
                 if i: R[f"{lane}:{i}"] = {**keep, "channel": key.split("/")[-2]}
 
@@ -168,8 +168,14 @@ def queues(M, now):
     for c, b in BRANDS.items():
         out[b] = {}
         for platform, prefix, memory in (("instagram", "queue", "drip"), ("tiktok", "tiktok", "tiktok")):
-            n = len(r2.listing(f"{prefix}/{c}/")); out[b][platform] = {"waiting": n, "next": slots(now, (r2.get_json(f"state/{memory}_{c}.json") or {}).get("first"), max(1, min(n, 40)), (plan.get(c) or {}).get("order"))[:5]}
-        later = sorted(q["posted"] for k, q in M.get("made", {}).items() if k.startswith("youtube:") and q["channel"] == c and q.get("posted") and when(q["posted"]) > now); out[b]["youtube"] = {"waiting": len(later), "next": [iso(when(t)) for t in later[:5]]}
+            L = [k.rsplit("_", 1)[-1][:16] for k, _, _ in sorted(r2.listing(f"{prefix}/{c}/"))]; n = len(L); out[b][platform] = {"waiting": n, "next": slots(now, (r2.get_json(f"state/{memory}_{c}.json") or {}).get("first"), max(1, min(n, 40)), (plan.get(c) or {}).get("order"))[:5]}; waits = {**(waits if platform == "tiktok" else {}), platform: L}
+        T = dict(zip(waits["tiktok"], slots(now, (r2.get_json(f"state/tiktok_{c}.json") or {}).get("first"), max(1, min(len(waits["tiktok"]), 40)), (plan.get(c) or {}).get("order"))))      # TikTok starts, the others follow
+        def after(clip, hours):
+            t = T.get(clip) or (r2.get_json(f"published/tiktok/{c}/{clip}.json") or {}).get("posted"); return iso(max(now, when(t) + timedelta(hours=hours))) if t else None
+        follow = [after(v, 2) for v in waits["instagram"][:5]]
+        if any(follow): free = iter(out[b]["instagram"]["next"]); out[b]["instagram"]["next"] = sorted(t for t in (f or next(free, None) for f in follow) if t)
+        line = [k.rsplit("_", 1)[-1][:16] for k, _, _ in sorted(r2.listing(f"youtube/{c}/"))]
+        later = sorted([t for v in line[:5] if (t := after(v, 4))] + [q["posted"] for k, q in M.get("made", {}).items() if k.startswith("youtube:") and q["channel"] == c and q.get("posted") and when(q["posted"]) > now]); out[b]["youtube"] = {"waiting": len(later) + len(line) - sum(1 for v in line[:5] if after(v, 4)), "next": [iso(when(t)) for t in later[:5]]}
     return out
 
 def shape(M, status, now):

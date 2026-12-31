@@ -2,6 +2,7 @@
 // The two are separate lanes with their own queue (queue/, tiktok/) and memory, so one that fails never stops the other. The video is deleted when the last of them is done with it.
 // It only takes clips from queue/ and tiktok/, and a clip only gets there after a tap in Telegram (tools/approvals.py).
 // /studio is the Telegram Mini App with the numbers (user, 2026-12-31): the page is empty of data, and /studio/api/data answers only the owner, proved by Telegram's own signature.
+// One clip, three times (user, 2026-12-31): TikTok in its slot, Instagram two hours after it (after()), YouTube four hours after it (tools/approvals.py youtube_lane, from youtube/).
 // Once 14 posts of an account have numbers, its clips wait for its strongest hours (held(); state/slot_plan.json from tools/analytics_loop.py). Replies to viewers: engage.js.
 // A clip is never tried twice once Instagram or TikTok may have published it. Logs hold ids and reasons only, never a login or a caption.
 import { PAGE } from "./studio.js";
@@ -15,6 +16,8 @@ const TIKTOK = { channel_doomroast: ["ZERNIO_API_KEY", "ZERNIO_TIKTOK_ID_DOOMROA
 const TIKTOK_LINK = 6 * 3600;   // Zernio collects the video itself and may take its time
 const TIKTOK_SEND = 40;         // minutes the same request is repeated when Zernio does not answer
 const DASHBOARD = "analytics/dashboard.json", STUDIO_LIFE = 12 * 3600;      // made by tools/dashboard.py; seconds after which the Mini App has to be opened again
+const AFTER_TIKTOK = 120;       // minutes between TikTok and Instagram
+const APART = 60;               // least minutes between two Reels of an account
 const PLAN_LIFE = 14;           // days the plan of the strongest hours counts
 const TIKTOK_WAIT = 120;        // minutes TikTok may take to publish
 
@@ -29,6 +32,15 @@ export function due(now, env, state) {
   const used = state.day === day ? state.used : [];
   const slot = slots.find((s) => at >= minutes(s) && at < minutes(s) + LATE && !used.includes(s));
   return slot ? { day, slot, used } : null;
+}
+
+/** When a clip may go to Instagram: a time (two hours after TikTok took it), null while TikTok still has it before it, or "slot" when TikTok will not have it: then Instagram keeps the slots itself. */
+async function after(env, channel, id, now) {
+  const got = await env.VAULT.get(`published/tiktok/${channel}/${id}.json`);
+  if (got) { const r = await got.json(); return { at: Date.parse(r.posted) + AFTER_TIKTOK * 60e3, launch: r.slot }; }
+  const kept = await env.VAULT.get(`state/tiktok_${channel}.json`), lane = kept ? await kept.json() : {};
+  if (!env[TIKTOK[channel]?.[0]] || !env[TIKTOK[channel]?.[1]] || lane.blocked && now - lane.blocked < 864e5) return "slot";      // no login, or it was refused today
+  return lane.pending?.id === id || (await env.VAULT.list({ prefix: `tiktok/${channel}/`, limit: 1000 })).objects.some((o) => o.key.endsWith(`_${id}.json`)) ? null : "slot";
 }
 
 /** The strongest hours first, or null while an account has too little data (tools/analytics_loop.py writes the plan only from 14 posts on). */
@@ -95,10 +107,10 @@ async function tell(env, text, login = false) {
   catch { console.log("Telegram did not answer"); }
 }
 
-/** Takes the finished clip out of its queue, and the video out of the vault unless the other lane still needs it. */
-async function finish(env, key, other, channel, id) {
+/** Takes the finished clip out of its queue, and the video out of the vault unless another lane still needs it. */
+async function finish(env, key, others, channel, id) {
   await env.VAULT.delete(key);
-  const waiting = (await env.VAULT.list({ prefix: `${other}/${channel}/`, limit: 1000 })).objects.some((o) => o.key.endsWith(`_${id}.json`));
+  let waiting = false; for (const other of others) waiting ||= (await env.VAULT.list({ prefix: `${other}/${channel}/`, limit: 1000 })).objects.some((o) => o.key.endsWith(`_${id}.json`));
   if (!waiting) await env.VAULT.delete([`clips/${id}.mp4`, `clips/${id}.json`]);
 }
 
@@ -133,7 +145,7 @@ export async function tiktokStep(env, channel, account, now) {
       if (x.unsure) return now - p.since > TIKTOK_SEND * 60e3 ? drop(`${x.message}. It may be on TikTok already: look at the account first.`) : "sending";
       if (x.twice || again) return drop(`${x.message}. It may be on TikTok already: look at the account first.`);
       if (!x.later) return drop(x.message);
-      state.pending = null; await save(); console.log(`${channel}: ${x.message}`); await tell(env, `${channel}: ${x.message}. The clip stays in the queue for the next TikTok slot.`, x.login); return "later";      // refused before anything was made, so waiting is safe
+      state.pending = null; state.blocked = now; await save(); console.log(`${channel}: ${x.message}`); await tell(env, `${channel}: ${x.message}. The clip stays in the queue for the next TikTok slot.`, x.login); return "later";      // refused before anything was made, so waiting is safe
     }
     return (await save()) ? "sent" : "busy";
   };
@@ -147,7 +159,7 @@ export async function tiktokStep(env, channel, account, now) {
     if (leg?.status !== "published") return now - p.since > TIKTOK_WAIT * 60e3 ? drop("TikTok took too long. Zernio may still publish it: look there and at the account first.") : "processing";
     const at = new Date(now).toISOString();
     await env.VAULT.put(`published/tiktok/${channel}/${p.id}.json`, JSON.stringify({ id: p.id, post: p.post, video: leg.platformPostId || null, url: leg.platformPostUrl || null, slot: p.slot, features: p.features, posted: at }));
-    state.pending = null; state.first ||= at; state.last = { id: p.post, at, hook: String(p.features?.hook || "").slice(0, 120) }; await save(); await finish(env, p.key, "queue", channel, p.id);
+    state.pending = null; state.blocked = null; state.first ||= at; state.last = { id: p.post, at, hook: String(p.features?.hook || "").slice(0, 120) }; await save(); await finish(env, p.key, ["queue", "youtube"], channel, p.id);
     console.log(`${channel}: ${p.id} posted on TikTok`); await tell(env, `${channel}: a clip is live on TikTok (${p.slot} slot).${leg.publicPostUnconfirmed ? "\nTikTok did not confirm that it is public: look at the account." : ""}`);
     return "posted";
   }
@@ -188,26 +200,35 @@ export async function step(env, channel, account, now) {
     try { media = (await graph(`${account.ig_id}/media_publish`, account.token, { creation_id: p.box })).id; }
     catch (x) { return drop(x.unsure ? `${x.message}. It may be on Instagram already: look at the account first.` : x.message); }
     const at = new Date(now).toISOString();
-    await env.VAULT.put(`posted/${channel}/${p.id}.json`, JSON.stringify({ id: p.id, media, slot: p.slot, features: p.features, posted: at }));
+    await env.VAULT.put(`posted/${channel}/${p.id}.json`, JSON.stringify({ id: p.id, media, slot: p.slot, ...(p.launch ? { launch: p.launch } : {}), features: p.features, posted: at }));
     state.pending = null; state.first ||= at; state.last = { id: media, at, hook: String(p.features?.hook || "").slice(0, 120) }; await save();
-    await finish(env, p.key, "tiktok", channel, p.id);
+    await finish(env, p.key, ["tiktok", "youtube"], channel, p.id);
     let note = "";                                                        // the clip is public and written down, so a comment that fails changes nothing and is not tried again
     if (p.comment && media) { try { await graph(`${media}/comments`, account.token, { message: p.comment }); } catch { note = `\nThe first comment did not work (is instagram_manage_comments allowed?). To paste by hand: ${p.comment}`; } }
     console.log(`${channel}: ${p.id} posted`); await tell(env, `${channel}: a clip is live on Instagram (${p.slot} slot).${note}`);
     return "posted";
   }
 
-  const slot = due(now, env, state);
-  if (!slot) return "no slot now";
   const waiting = (await env.VAULT.list({ prefix: `queue/${channel}/`, limit: 6 })).objects, next = waiting[0];
   if (!next) return "queue empty";
-  if (held(now, env, state, await planned(env, channel, now), waiting.length, slot)) return "waits for a stronger hour today";
+  const when = await after(env, channel, next.key.match(/_([0-9a-f]{16})\.json$/)?.[1], now); let slot;
+  if (!when) return "waits for TikTok";
+  if (when === "slot") {
+    slot = due(now, env, state); if (!slot) return "no slot now";
+    if (held(now, env, state, await planned(env, channel, now), waiting.length, slot)) return "waits for a stronger hour today";
+  } else {
+    const clock = (t) => new Date(t + Number(env.UTC_OFFSET || 0) * 3600e3).toISOString(), day = clock(now).slice(0, 10), used = state.day === day ? state.used : [];
+    if (now < when.at) return "two hours after TikTok";
+    if (state.last && now - Date.parse(state.last.at) < APART * 60e3) return "an hour between two Reels";
+    if (used.length >= 2 && (!state.first || now - Date.parse(state.first) < Number(env.WARM_DAYS || 7) * 864e5)) return "first week: two a day";
+    slot = { day, used, slot: clock(when.at).slice(11, 16), launch: when.launch };
+  }
   const got = await env.VAULT.get(next.key); if (!got) return "busy";
   const item = await got.json(), done = await env.VAULT.head(`posted/${channel}/${item.id}.json`), video = await env.VAULT.head(`clips/${item.id}.mp4`);
   if (done || !video || item.channel !== channel) { await env.VAULT.delete(next.key); console.log(`${channel}: ${item.id} left out`); return "left out"; }
   state.day = slot.day; state.used = [...slot.used, slot.slot];
   if (!(await save())) return "busy";                                    // the slot is taken before Instagram is asked, so it can never be used twice
-  state.pending = { id: item.id, key: next.key, slot: slot.slot, since: now, stage: "processing", features: item.features || {}, ...(item.comment ? { comment: String(item.comment).slice(0, 300) } : {}) };
+  state.pending = { id: item.id, key: next.key, slot: slot.slot, since: now, stage: "processing", ...(slot.launch ? { launch: slot.launch } : {}), features: item.features || {}, ...(item.comment ? { comment: String(item.comment).slice(0, 300) } : {}) };
   try { state.pending.box = (await graph(`${account.ig_id}/media`, account.token, { media_type: "REELS", video_url: await link(env, item.id, now), caption: item.caption, thumb_offset: String(item.thumb_offset || 0), share_to_feed: "true" })).id; }
   catch (x) {
     if (x.login) await tell(env, `${channel}: ${x.message}. The Instagram login has to be renewed.`, true);

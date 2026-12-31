@@ -43,12 +43,15 @@ jobs:
         run: python tools/ci_secrets.py
       - name: FFmpeg, for the Instagram copy
         run: command -v ffmpeg ffprobe || { sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends ffmpeg; }
+      - name: What the AI brain needs          # titles, translations and search phrases
+        run: pip install -q $(grep -E "^(numpy|opencv-python-headless)==" requirements-ci.txt)
       - name: Act on the approvals
         id: act
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           STUDIO_URL: ${{ secrets.STUDIO_URL }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}      # translations of YouTube titles
           ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

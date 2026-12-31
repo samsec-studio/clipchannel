@@ -34,7 +34,7 @@ def collect(memory, now):
             r = r2.get_json(key)
             try: old = not r or when(r["posted"]) < now - timedelta(days=KEEP)
             except (KeyError, ValueError): old = True
-            if not old: memory[name] = {"lane": lane, "channel": channel, "id": str(r[{"instagram": "media", "tiktok": "post"}.get(lane, "id")]), "posted": r["posted"], "features": r.get("features") or {}, "snaps": {}, **({"slot": r["slot"]} if re.fullmatch(r"\d\d:\d\d", str(r.get("slot"))) else {})}
+            if not old: memory[name] = {"lane": lane, "channel": channel, "id": str(r[{"instagram": "media", "tiktok": "post"}.get(lane, "id")]), "posted": r["posted"], "features": r.get("features") or {}, "snaps": {}, **({"launch": r["launch"]} if r.get("launch") else {}), **({"slot": r["slot"]} if re.fullmatch(r"\d\d:\d\d", str(r.get("slot"))) else {})}
     for name in [n for n, p in memory.items() if when(p["posted"]) < now - timedelta(days=KEEP)]: del memory[name]
 
 def due(p, now):
@@ -127,6 +127,10 @@ def hour_of(p):
     """The hour in West Africa Time in which a video was planned to go out. The slot counts, because the Worker needs a few minutes."""
     return int(p["slot"][:2]) if p.get("slot") else (when(p["posted"]) + timedelta(hours=1)).hour
 
+def launch_of(p):
+    """The hour of the slot in which the clip started on TikTok: Instagram and YouTube follow two and four hours later, so this is what the Worker can choose."""
+    return int(p["launch"][:2]) if p.get("launch") else hour_of(p)
+
 def hours(memory, R):
     """{channel: {"posts", "ready", "order", "by_hour"}}. A video is compared only with the middle of its own account and platform; a single big hit counts five times the middle at most, and an hour with few videos stays close to 1."""
     import tomllib
@@ -141,8 +145,10 @@ def hours(memory, R):
             part = lambda k, f: None if f(p) is None or not base.get((p["lane"], k)) else min(H.get("most", 5), f(p) / base[p["lane"], k]); a, b = part("day", day), part("early", early); w = H.get("first_hour", .3)
             return 1.0 if a is None and b is None else a if b is None else b if a is None else (1 - w) * a + w * b
         for p in P: T.setdefault(hour_of(p), []).append(p)
-        value = {h: round((sum(map(score, L)) + 2) / (len(L) + 2), 2) for h, L in T.items()}; ready = len(P) >= H.get("least_posts", 14)
-        out[channel] = {"posts": len(P), "ready": ready, "order": sorted(slots, key=lambda s: (-value.get(int(s[:2]), 1.0), slots.index(s))) if ready else [],
+        G = {}
+        for p in P: G.setdefault(launch_of(p), []).append(p)
+        value = {h: round((sum(map(score, L)) + 2) / (len(L) + 2), 2) for h, L in T.items()}; start = {h: (sum(map(score, L)) + 2) / (len(L) + 2) for h, L in G.items()}; ready = len(P) >= H.get("least_posts", 14)
+        out[channel] = {"posts": len(P), "ready": ready, "order": sorted(slots, key=lambda s: (-start.get(int(s[:2]), 1.0), slots.index(s))) if ready else [],
                         "by_hour": [{"wat": f"{h:02d}:00", "utc": f"{(h - 1) % 24:02d}:00", "posts": len(L), "per_hour_1h": middle([x for p in L if (x := early(p)) is not None]), "per_hour_24h": middle([day(p) for p in L]), "score": value[h]} for h, L in sorted(T.items())]}
     return out
 
@@ -227,12 +233,18 @@ def digest(memory, good, bad, slots, why, now, days=7):
     T += ["", "🔁 Cloning next:"] + [f"{handle(s['channel'])}, {s['left']}x: {combo(s)}" for s in slots[:6]] if slots else ["", "🔁 Nothing to clone yet."]
     return "\n".join(T + [f"⚠️ {w}" for w in sorted(why)])
 
+def act(now):
+    """What follows at once from fresh numbers: the bio line, a second title, the list for remasters. Each on its own, so that one that fails does not stop the others."""
+    import dashboard, engagement_bot, remaster, title_rescue
+    for job in (lambda: engagement_bot.breakouts(now), lambda: title_rescue.run(now), lambda: remaster.winners(r2.get_json(dashboard.MEMORY) or {}, now)):
+        try: job()
+        except (RuntimeError, KeyError, ValueError, OSError) as x: print(f"one step stopped ({type(x).__name__})")
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--dry-run", action="store_true"); ap.add_argument("--dashboard", action="store_true"); a = ap.parse_args(); now = datetime.now(timezone.utc)
     if not r2.ready(): print("Nothing to learn from yet: the vault is not set up."); return 0
     import dashboard
-    import engagement_bot
-    if a.dashboard: dashboard.build(); engagement_bot.breakouts(now); return 0
+    if a.dashboard: dashboard.build(); act(now); return 0
     memory = r2.get_json(MEMORY) or {}; collect(memory, now); n, why = measure(memory, now); first_hour(memory)
     d = json.loads(json.dumps(weights.load(again=True))); both = lambda: json.dumps([d["channels"], d.get("hours") or {}], sort_keys=True); was = both(); d["hours"] = hours(memory, d["rules"]); good, bad = judge(memory, d); L = clone(good, r2.get_json(weights.SLOTS) or [], d["rules"])
     text = digest(memory, good, bad, L, why, now); print(f"{len(memory)} posted videos known, {n} looked at now, {len(good)} winners, {len(bad)} flops, {sum(s['left'] for s in L)} clones ordered" + (f", {len(why)} notes in Telegram" if why else ""))
@@ -247,7 +259,7 @@ def main():
     by_hand = os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch"
     if text: notify.digest(text)
     elif by_hand: notify.message("📈 The analytics loop works. No posted video has numbers yet: they come 24 hours after the first post, and nothing is posted while preview mode is on.")
-    dashboard.build(); engagement_bot.breakouts(now); return 0
+    dashboard.build(); act(now); return 0
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")

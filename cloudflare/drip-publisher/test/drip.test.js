@@ -28,7 +28,7 @@ test("one clip: started, then posted, with its cover", async () => {
   const e = ENV(); queued(e); const calls = instagram(good);
   assert.equal(await step(e, C, ACC, at("12:01")), "started"); assert.equal(calls[0].form.thumb_offset, "8400"); assert.equal(calls[0].form.media_type, "REELS"); assert.match(calls[0].form.video_url, /^https:\/\/x\.example\/v\/0123456789abcdef\.mp4\?e=\d+&s=[0-9a-f]{64}$/);
   assert.equal(await step(e, C, ACC, at("12:06")), "posted"); assert.ok(e.VAULT.f.has(`posted/${C}/${ID}.json`)); assert.ok(!e.VAULT.f.has(`clips/${ID}.mp4`)); assert.equal(state(e).pending, null); assert.ok(state(e).first);
-  assert.equal(await step(e, C, ACC, at("12:11")), "no slot now"); assert.ok(calls.every((c) => !c.url.includes("SECRETTOKEN")));
+  assert.equal(await step(e, C, ACC, at("12:11")), "queue empty"); assert.ok(calls.every((c) => !c.url.includes("SECRETTOKEN")));
 });
 test("still processing: waits, then gives up without posting", async () => {
   const e = ENV(); queued(e); instagram((u) => u.includes("status_code") ? { status_code: "IN_PROGRESS" } : { id: "BOX" });
@@ -72,7 +72,7 @@ test("the question goes under the clip once; when that fails the clip stays post
   let e = ENV(); queued(e); ask(e); let calls = instagram(good); await step(e, C, ACC, at("12:01")); assert.equal(await step(e, C, ACC, at("12:06")), "posted");
   const said = calls.filter((c) => c.url.endsWith("/M1/comments")); assert.equal(said.length, 1); assert.equal(said[0].form.message, "Right or wrong?");
   e = ENV(); queued(e); ask(e); calls = instagram((url) => url.endsWith("/comments") ? { status: 403, body: { error: { message: "no permission" } } } : good(url)); await step(e, C, ACC, at("12:01")); assert.equal(await step(e, C, ACC, at("12:06")), "posted");
-  assert.ok(e.VAULT.f.has(`posted/${C}/${ID}.json`)); assert.equal(state(e).pending, null); assert.equal(await step(e, C, ACC, at("12:11")), "no slot now");
+  assert.ok(e.VAULT.f.has(`posted/${C}/${ID}.json`)); assert.equal(state(e).pending, null); assert.equal(await step(e, C, ACC, at("12:11")), "queue empty");
 });
 
 // ---- TikTok through Zernio
@@ -108,10 +108,23 @@ test("TikTok: slow, refused by TikTok, two runs at once", async () => {
   e = ENV(); tik(e); instagram((u) => u.endsWith("/posts") ? { status: 202, body: leg("pending") } : { status: 200, body: leg("failed", { error: { message: "too many posts" } }) }); await tiktokStep(e, C, Z, at("12:01")); assert.equal(await tiktokStep(e, C, Z, at("12:06")), "failed"); assert.match(e.VAULT.f.get(`failed/tiktok/${C}/${ID}.json`), /too many posts/);
   e = ENV(); tik(e); const calls = instagram(zern), got = await Promise.all([tiktokStep(e, C, Z, at("12:01")), tiktokStep(e, C, Z, at("12:01"))]); assert.deepEqual(got.sort(), ["busy", "sent"]); assert.equal(calls.length, 1); assert.equal(tstate(e).pending.post, "P1");
 });
-test("both lanes: the video stays until the second is done, in either order", async () => {
-  const both = (u, n) => u.includes("zernio") ? zern(u, n) : good(u);
-  let e = ENV(); queued(e); tik(e); instagram(both); await step(e, C, ACC, at("12:01")); await step(e, C, ACC, at("12:06")); assert.ok(e.VAULT.f.has(`clips/${ID}.mp4`)); await tiktokStep(e, C, Z, at("12:07")); await tiktokStep(e, C, Z, at("12:12")); assert.ok(!e.VAULT.f.has(`clips/${ID}.mp4`));
-  e = ENV(); queued(e); tik(e); instagram(both); await tiktokStep(e, C, Z, at("12:01")); await tiktokStep(e, C, Z, at("12:06")); assert.ok(e.VAULT.f.has(`clips/${ID}.mp4`)); await step(e, C, ACC, at("12:07")); await step(e, C, ACC, at("12:12")); assert.ok(!e.VAULT.f.has(`clips/${ID}.mp4`));
+test("one clip, three times: TikTok in its slot, Instagram two hours later, the video stays for YouTube", async () => {
+  const both = (u, n) => u.includes("zernio") ? zern(u, n) : good(u), env = (o = {}) => { const e = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id, ...o }); queued(e); tik(e); return e; }, V = `clips/${ID}.mp4`;
+  let e = env(); instagram(both); e.VAULT.f.set(`youtube/${C}/20270110T000000_${ID}.json`, "{}");
+  assert.equal(await step(e, C, ACC, at("12:01")), "waits for TikTok"); await tiktokStep(e, C, Z, at("12:01")); assert.equal(await step(e, C, ACC, at("12:02")), "waits for TikTok"); assert.equal(await tiktokStep(e, C, Z, at("12:06")), "posted"); assert.ok(e.VAULT.f.has(V));
+  assert.equal(await step(e, C, ACC, at("13:55")), "two hours after TikTok"); assert.equal(await step(e, C, ACC, at("14:06")), "started"); assert.equal(await step(e, C, ACC, at("14:11")), "posted");
+  const r = JSON.parse(e.VAULT.f.get(`posted/${C}/${ID}.json`)); assert.equal(r.slot, "14:06"); assert.equal(r.launch, "12:00"); assert.ok(e.VAULT.f.has(V));      // YouTube has not had it yet
+  e = env(); instagram(both); await tiktokStep(e, C, Z, at("12:01")); await tiktokStep(e, C, Z, at("12:06")); await step(e, C, ACC, at("14:06")); await step(e, C, ACC, at("14:11")); assert.ok(!e.VAULT.f.has(V));
+});
+test("Instagram keeps the slots itself when TikTok will not have the clip", async () => {
+  const both = (u, n) => u.includes("zernio") ? zern(u, n) : good(u); let e = ENV(); queued(e); tik(e); instagram(both); assert.equal(await step(e, C, ACC, at("12:01")), "started");      // no TikTok login
+  e = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }); queued(e); assert.equal(await step(e, C, ACC, at("12:01")), "started");      // never went to TikTok, or failed there
+  e = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }); queued(e); tik(e); e.VAULT.f.set(`state/tiktok_${C}.json`, JSON.stringify({ blocked: at("11:00") })); assert.equal(await step(e, C, ACC, at("12:01")), "started");      // login refused today
+});
+test("Reels stay an hour apart, and two a day in the first week", async () => {
+  const make = (st) => { const e = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }); queued(e); e.VAULT.f.set(`published/tiktok/${C}/${ID}.json`, JSON.stringify({ posted: new Date(at("09:00")).toISOString(), slot: "09:00" })); e.VAULT.f.set(`state/drip_${C}.json`, JSON.stringify(st)); return e; }; instagram(good);
+  assert.equal(await step(make({ last: { id: "M0", at: new Date(at("11:30")).toISOString() } }), C, ACC, at("12:01")), "an hour between two Reels");
+  const two = { day: "2027-01-10", used: ["09:30", "11:00"] }; assert.equal(await step(make({ ...two, first: "2027-01-09T00:00:00Z" }), C, ACC, at("12:01")), "first week: two a day"); assert.equal(await step(make({ ...two, first: "2026-12-01T00:00:00Z" }), C, ACC, at("12:01")), "started");
 });
 test("the lock holds TikTok too; each account only with its own key; TikTok works without Instagram", async () => {
   const e = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }); tik(e); const calls = instagram(zern), go = () => worker.scheduled({ scheduledTime: at("12:01") }, e);

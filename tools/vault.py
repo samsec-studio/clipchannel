@@ -155,7 +155,7 @@ def features(video, meta, plan):
     side = ROOT / f"work/{Path(video).stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}; first = next((c for c in sorted(q.get("cuts") or []) if c > .2), None); import youtube_scheduler as yts
     import golden, routing, weights
     g = golden.said(video); f = meta.get("footage") or {}; song = Path(plan["music"]).stem if plan.get("music", "auto") not in ("auto", "off", None) else ""; line = "" if plan.get("style") == routing.WIDE else plan.get("hook_banner") or plan.get("header") or plan.get("caption") or plan.get("title") or ""
-    more = {"preset": look_of(plan), "source_channel": plan.get("source_channel") or f.get("channel"), "search_query": plan.get("source_query") or f.get("query"), "audio_track": song, "hook": str(line)[:120], "hook_pattern": weights.hook(line), "vision_score": g.get("score"), "benchmark": g.get("benchmark"), "clone_of": plan.get("clone_of")}      # for tools/analytics_loop.py
+    more = {"preset": look_of(plan), "source_channel": plan.get("source_channel") or f.get("channel"), "search_query": plan.get("source_query") or f.get("query"), "audio_track": song, "hook": str(line)[:120], "hook_pattern": weights.hook(line), "vision_score": g.get("score"), "benchmark": g.get("benchmark"), "clone_of": plan.get("clone_of"), "remaster_of": meta.get("remaster")}      # for tools/analytics_loop.py
     return {"kind": meta["kind"], "length": round(yts.length(video), 1), **({"first_cut": first} if first else {}), **({"song": song} if song else {}), **{k: v for k, v in more.items() if v}}
 
 def look_of(plan):
@@ -167,18 +167,25 @@ def deliver(video, meta, about=None):
     """The clip in Instagram's shape goes to clips/ and to Telegram with its button. It is not in the queue yet."""
     import cover_maker, hook_lab, instagram_publisher as insta, mixer
     import weights
-    meta = hook_lab.add(video, meta); about = dict(about or {})
+    meta = hook_lab.add(video, meta); about = dict(about or {}); words = meta
     if not about.get("hook") and meta.get("instagram"): about.update(hook=meta["instagram"].split("\n")[0][:120], hook_pattern=weights.hook(meta["instagram"]))      # a wide edit has no words on it: its line stands under the video
     rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *(meta[k] for k in ("debate", "cta") if meta.get(k)), *rest]), video)}   # the song's credit goes with it
     with tempfile.TemporaryDirectory() as d:
         cover = cover_maker.lock(video); vid = meta["id"]; r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d))
-    r2.put_json(f"clips/{vid}.json", {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
-    import golden, patterns
+    r2.put_json(f"clips/{vid}.json", {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series", "search") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    import golden, patterns, remaster
+    remaster.keep(meta.get("package") or "", words, about.get("hook") or meta["title"])      # its footage stays, for a remaster of a winner
     f = meta.get("footage") or {}; patterns.remember(vid, {"channel": meta["channel"], "source": f.get("channel"), "query": f.get("query"), "video": f.get("video"), "title": f.get("from"), "golden": {k: v for k, v in golden.said(video).items() if k in ("score", *golden.MARKS)}})      # so that a tap on Reject knows what to blame
     notify.CARDS[vid] = hook_lab.card(meta); handle = insta.channels()[meta["channel"]]["handle"]; credit = f"\n\nfootage: {meta['credit']}" if meta.get("credit") else ""
     return notify.ready() and notify.video(video, f"{handle}\n{meta['title']}\nFOR REVIEW, not posted{credit}" + (f"\n{mixer.credit_of(video)}" if mixer.credit_of(video) else "") + (f"\n\n{meta['receipt']}" if meta.get("receipt") else ""), approve=f"drip:{vid}", skip=vid)
 
 class Stop(Exception): pass
+def again(meta, sent):
+    """Notes what became of a remaster. Other clips: nothing."""
+    if not (meta or {}).get("remaster"): return
+    import remaster
+    try: remaster.result(meta, sent)
+    except (r2.R2Error, ValueError, KeyError) as x: print(f"the remaster could not be noted ({type(x).__name__})")
 
 def render(key):
     if not re.fullmatch(r"raw/channel_[a-z]+/[0-9a-f]{16}\.tar", key): sys.exit("not a package")
@@ -190,18 +197,21 @@ def render(key):
             sound_harvester.pull(songs=False); need = json.loads(plan.read_text(encoding="utf-8")).get("music")
             if not need or not (ROOT / need).is_file(): raise ValueError("no song")
             if json.loads(plan.read_text(encoding="utf-8")).get("style") == "kdrama_velocity": retune(plan, r2.get_json(note_of(key)))
+            if meta.get("remaster"):
+                import remaster
+                if no := remaster.freshen(plan, meta): why = [no]; r2.delete(key); raise Stop
         except (r2.R2Error, OSError, ValueError, KeyError) as x:                 # no video without its song: the package stays for the next run
             why = [f"its song or its sound effects could not be loaded ({type(x).__name__}), so nothing was drawn"]; raise Stop
         with outcome.listen(): subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
         video = ROOT / f"output/vault/{meta['id']}.mp4"; import reference_learner; reference_learner.sync()      # the owner's 10/10 clips, for the last look
         with outcome.listen(): why = problems(plan, video, meta)
         if not why:
-            used = json.loads(plan.read_text(encoding="utf-8")); sent = deliver(video, {**meta, "source_title": used.get("source_title", ""), "vibe": used.get("vibe"), "receipt": receipt(video, used, meta)}, features(video, meta, used)); r2.delete(key); print("made, and " + ("sent to Telegram" if sent else "NOT sent to Telegram")); return 0 if sent else 1
+            used = json.loads(plan.read_text(encoding="utf-8")); sent = deliver(video, {**meta, "source_title": used.get("source_title") or (meta.get("footage") or {}).get("from") or "", "package": str(tar), "vibe": used.get("vibe"), "receipt": receipt(video, used, meta)}, features(video, meta, used)); r2.delete(key); again(meta, bool(sent)); print("made, and " + ("sent to Telegram" if sent else "NOT sent to Telegram")); return 0 if sent else 1
         r2.delete(key)                                                     # it would fail in the same way tomorrow
     except Stop: pass
     except (subprocess.CalledProcessError, ValueError, KeyError, OSError, tarfile.TarError) as x: why = [f"could not be made ({type(x).__name__})"]
     finally: tar.unlink(missing_ok=True)
-    print("SKIPPED: " + "; ".join(why))
+    again(meta, False); print("SKIPPED: " + "; ".join(why))
     if notify.ready(): notify.message(f"{meta['channel'] if meta else 'The vault'}: one clip was made but not kept.\n" + "\n".join(f"• {w}" for w in why))
     return 0
 
@@ -218,7 +228,7 @@ def today():
 def prune(now=None):
     """Old footage, and finished clips that nobody approved. A clip that is still in the queue stays."""
     import stock
-    now = now or datetime.now(timezone.utc); old, older = (now - timedelta(days=d) for d in (KEEP_DAYS, KEEP_ARCS)); waiting = {k.rsplit("_", 1)[-1][:16] for q in ("queue/", "tiktok/") for k, _, _ in r2.listing(q)}; n = 0
+    now = now or datetime.now(timezone.utc); old, older = (now - timedelta(days=d) for d in (KEEP_DAYS, KEEP_ARCS)); waiting = {k.rsplit("_", 1)[-1][:16] for q in ("queue/", "tiktok/", "youtube/") for k, _, _ in r2.listing(q)}; n = 0
     for k, _, at in r2.listing("raw/") + r2.listing("clips/") + r2.listing("review/"):
         if at < (older if stock.ARC.fullmatch(k) else old) and Path(k).stem not in waiting: r2.delete(k); n += 1
     raw = {k for k, _, _ in r2.listing("raw/")}
@@ -252,7 +262,8 @@ def main(a):
     if a[:1] == ["render"] and len(a) == 2: return render(a[1])
     if a == ["plan"]:
         if not r2.ready(): github([]); print("::notice::The vault is not set up yet (CLOUDFLARE_SETUP.md), so there is nothing to draw from it."); return 0
-        prune(); rows = today(); github(rows); print(f"{len(rows)} packages today")
+        import remaster
+        prune(); remaster.prune(); first = remaster.release(); rows = first + [q for c in CHANNELS for q in [q for q in today() if q["channel"] == c and q["key"] not in {r["key"] for r in first}][:keep(c) - sum(r["channel"] == c for r in first)]]; github(rows); print(f"{len(rows)} packages today")
         return 0
     if a == ["tally"]: return tally(json.loads(os.environ.get("PACKAGES") or "[]"))
     if a == ["status"]:

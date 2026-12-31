@@ -1,5 +1,5 @@
 {
- "_help": "Bio comments (user, 2026-12-31): tools/engagement_bot.py posts one line under each of our videos that passes 'views', once for each video. 'days': older videos are left alone. 'each_run': at most so many for one account at a time. An empty line switches a brand off. What a line promises must really be in that bio.",
+ "_help": "Bio comments (user, 2026-12-31): tools/engagement_bot.py posts one line under each of our videos that passes 'views', once for each video. 'days': older videos are left alone. 'each_run': at most so many for one account at a time. An empty line switches a brand off. What a line promises must really be in that bio. 'rescue': a YouTube video that is 'from' to 'to' hours old with fewer views than 'under' gets one new title (tools/title_rescue.py). 'remaster': a clip over 'views' is made again with a new line and another song after 'days' (tools/remaster.py).",
  "breakout": {
   "views": 10000,
   "days": 60,
@@ -9,5 +9,7 @@
    "lumacue": "Full LUTs & edit pack in bio ↑",
    "nearr": "Part 2 & full scenes in bio ↑"
   }
- }
+ },
+ "rescue": {"from": 6, "to": 12, "under": 300},
+ "remaster": {"views": 50000, "days": 21}
 }

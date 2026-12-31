@@ -140,7 +140,7 @@ def written(v, features, privacy):
     import r2
     if not v.get("channel") or not (v["publish_at"] or privacy == "public") or not r2.ready(): return
     try:
-        r2.put_json(f"published/youtube/{v['channel']}/{v['youtube_id']}.json", {"id": v["youtube_id"], "posted": v["publish_at"] or v["uploaded"], "features": features or {}})
+        r2.put_json(f"published/youtube/{v['channel']}/{v['youtube_id']}.json", {"id": v["youtube_id"], "posted": v["publish_at"] or v["uploaded"], "features": features or {}, **{b: v[a] for a, b in (("file", "clip"), ("launch", "launch"), ("search", "search")) if v.get(a)}})
         # the short list the Worker looks at for replies and for the views of the first hour (cloudflare/drip-publisher/src/engage.js)
         live = f"state/live_youtube_{v['channel']}.json"; old = (datetime.now(timezone.utc) - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%SZ")
         r2.put_json(live, [q for q in r2.get_json(live) or [] if q["at"] > old and q["id"] != v["youtube_id"]] + [{"id": v["youtube_id"], "at": v["publish_at"] or v["uploaded"], "hook": str((features or {}).get("hook") or "")[:120]}])
