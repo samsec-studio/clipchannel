@@ -296,7 +296,7 @@ def main():
         """Where a closer look starts on the clip's clock; a cut that was moved onto a beat takes it along."""
         x = next((x for d in (0, .1, .2, .3) if (x := to_out(f["start"] + d)) is not None), None)
         return min((q["at"] for q in P if q["trans"] and abs(q["at"] - x) < .35), key=lambda c: abs(c - x), default=x) if x is not None and f["cut"] else x
-    focal = [] if natural or tight or p.get("ranks") or routing.letterbox(p) else [(x, y, f) for f in p.get("focal") or [] for x in [placed(f)] if x is not None for y in [min(total, x + f["end"] - f["start"])] if y - x > .4 and (not D or x >= D["turn"] - .05)]      # closer looks at a face or a thing (story_arc.focal; user, 2027-01-01); films and dramas have none
+    focal = [] if natural or tight or p.get("ranks") or routing.letterbox(p) or not onscreen.streamer(p) else [(x, y, f) for f in p.get("focal") or [] for x in [placed(f)] if x is not None for y in [min(total, x + f["end"] - f["start"])] if y - x > .4 and (not D or x >= D["turn"] - .05)]      # closer looks at a face or a thing (story_arc.focal; user, 2027-01-01), on Doomroast's streamer clips alone: everything for Lumacue and NEARR keeps its 1.02x
     def looks_at(t):
         """(the closer look, how far the camera is in, 0 to 1) at second t."""
         for x, y, f in focal:
