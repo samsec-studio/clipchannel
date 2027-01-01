@@ -1,9 +1,11 @@
 """Which look and which footage each account may have (user, 2026-12-31). One lock for every way a video can be made: make_clip.py, vault.py, landscape.py and the Reddit job all ask here.
-  Lumacue  football, UFC, F1            -> cinema_landscape_90: the full wide picture turned 90 degrees, no black bars, no captions, cuts on the beat ("football_aura" is drawn this way now)
-  Lumacue  K-drama and anime            -> the NO MERCY layout: full 9:16 picture, one line at y 64% for the first four seconds, the name at y 82%, nothing else on the screen
-  NEARR    everything                   -> the NO MERCY layout
-  Doomroast                             -> its own looks (wasted_meme, streamer_hype, action_cinema)
-Black bars, the meme layout and top banners are banned on Lumacue and NEARR, and word-by-word captions too, except in a NEARR scene in which people really speak English ("spoken", set by tools/scenes.py; user, 2026-12-31). There is no switch."""
+The picture of every kind of video (user, 2027-01-01; letterbox() is the one place that decides):
+  streamers, creators (Doomroast)       -> full 9:16, the crop follows the face, kinetic captions (onscreen.STREAM)
+  K-drama, romance, films, action       -> the whole wide picture, 16:9, in the middle of pure black, on all three accounts: nobody is cropped out of a scene
+  football, UFC, F1 (daily)             -> the same wide picture on black, cuts on the beat, no words at all
+  the Saturday special                  -> cinema_landscape_90 turned by 90 degrees, full screen
+  anime                                 -> full 9:16; wide on black only where two fighters stand too far apart for a tall crop ("wide_scene")
+Lumacue and NEARR have one line for the first four seconds (above a wide picture, at y 64% of a full one) and the name, nothing else. The meme layout is banned on both, and word-by-word captions too, except in a NEARR scene in which people really speak English ("spoken", set by tools/scenes.py; user, 2026-12-31). There is no switch."""
 import re
 from pathlib import Path
 import branding, hook_lab, onscreen
@@ -44,6 +46,15 @@ def title(line, vibe=None, channel=None):
 
 def sporty(plan): return plan.get("preset") == "football_aura" or plan.get("scene") in SPORT or plan.get("niche") in ("football_aura", "sport")
 
+FILMS = ("movie_action", "romance", "cinema", "couples", "drama", "kdrama", "kdrama_action")
+def turned(plan): return plan.get("style") == WIDE and str(plan.get("out", "")).replace("\\", "/").startswith("output/weekly/")      # only the Saturday special is turned by 90 degrees
+def letterbox(plan):
+    """Is this video drawn as a whole 16:9 picture in the middle of black (user, 2027-01-01)?"""
+    if plan.get("style") == WIDE: return not turned(plan)
+    if plan.get("ranks") or any("rank" in s for s in plan.get("segments") or []) or plan.get("style") in MEMES: return False      # a meme has its own layout on black
+    if "anime" in (plan.get("scene"), plan.get("world_kind")): return plan.get("wide_scene") is True
+    return plan.get("style") == "kdrama_velocity" or plan.get("preset") == "action_cinema" or plan.get("scene") in FILMS
+
 def route(plan):
     """The plan in the look its account must have. Football cannot be turned into a wide edit here, because that needs other shots: banned() stops it."""
     channel = branding.channel_of(plan)
@@ -64,9 +75,9 @@ def banned(plan):
     channel = branding.channel_of(plan); style, preset = plan.get("style"), plan.get("preset")
     if channel in CLEAN:
         name = channel.removeprefix("channel_").capitalize()
-        if style in MEMES or preset in (*MEMES, "action_cinema", "streamer_hype"): return f"{name} never gets the meme layout, a top banner or black bars"
+        if style in MEMES or preset in (*MEMES, "action_cinema", "streamer_hype"): return f"{name} never gets the meme layout or the look of another account"
         if style == WIDE: pass
-        elif sporty(plan): return "football, UFC and F1 are drawn as a full widescreen edit (cinema_landscape_90), never as a cropped clip with captions"
+        elif sporty(plan): return "football, UFC and F1 are drawn as a wide edit (cinema_landscape_90: on black every day, turned on Saturdays), never as a cropped clip with captions"
         elif style != "kdrama_velocity" and plan.get("layout") != LAYOUT: return f"{name} gets only the NO MERCY layout"
         if style == WIDE and channel != "channel_lumacue": return "the widescreen edit belongs to Lumacue"
         if plan.get("captions") and not (channel == "channel_nearr" and plan.get("spoken") is True) or any(plan.get(k) for k in WORDY if k != "music_cutout"): return f"{name} has no captions, banners or stickers on the picture"

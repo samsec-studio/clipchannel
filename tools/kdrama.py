@@ -123,9 +123,9 @@ def finder(w, h, thread): return cv2.FaceDetectorYN.create(str(ROOT / "tools/mod
 
 def halation(img):
     """Soft warm bloom around the bright parts, lightly."""
-    small = cv2.resize(img, (270, 480), interpolation=cv2.INTER_AREA).astype(np.float32); l = small @ np.float32([.114, .587, .299])
+    h, w = img.shape[:2]; small = cv2.resize(img, (270, max(2, round(270 * h / w))), interpolation=cv2.INTER_AREA).astype(np.float32); l = small @ np.float32([.114, .587, .299])
     glow = cv2.GaussianBlur(small * np.clip((l - 165) / 80, 0, 1)[..., None], (0, 0), 7) * np.float32([.8, .92, 1.12])
-    glow = cv2.resize(np.clip(glow * .35, 0, 255).astype(np.uint8), (W, H), interpolation=cv2.INTER_LINEAR)
+    glow = cv2.resize(np.clip(glow * .35, 0, 255).astype(np.uint8), (w, h), interpolation=cv2.INTER_LINEAR)
     return 255 - cv2.multiply(255 - img, 255 - glow, scale=1 / 255)                  # screen blend
 
 def font(names, size):
@@ -221,10 +221,10 @@ def bars(src, start, dur):
         m = max(v, default=0); return (m + 2) / 540 if m >= 1 else 0.0
     return share(tops), share(ends)
 
-def play(src, start, seconds, speed, hold, invent=False):
+def play(src, start, seconds, speed, hold, invent=False, whole=False):
     """`seconds` of slow motion as finished 60 fps frames (30 different ones a second, each shown twice), only the strip of picture the crop needs. New in-between frames are made where the footage has too few, or always (invent).
     Yields (frame, crop centre in that strip, extra move down that keeps the hair in the picture as the zoom grows)."""
-    sw, sh, _ = probe(src); need = min(seconds * speed, hold); x, top, _, _ = track(src, start, need); up, down = bars(src, start, need); y0 = int(up * sh / 2) * 2; full = sh; sh = int((sh - y0 - down * sh) / 2) * 2; top = top if top is None else (top * full - y0) / sh; cw = min(sw, sh * W / H)
+    sw, sh, _ = probe(src); need = min(seconds * speed, hold); x, top, _, _ = track(src, start, need); up, down = bars(src, start, need); y0 = int(up * sh / 2) * 2; full = sh; sh = int((sh - y0 - down * sh) / 2) * 2; top = top if top is None else (top * full - y0) / sh; cw = sw if whole else min(sw, sh * W / H)      # whole: the wide picture as it is, for a letterboxed edit
     lo = int(max(0, x.min() * sw - cw / 2 - 8)) // 2 * 2; hi = min(sw, int(x.max() * sw + cw / 2 + 8) // 2 * 2); lo, hi = max(0, min(lo, int(sw - cw) // 2 * 2)), max(hi, int(cw) // 2 * 2 + 2); hi = min(hi, sw)
     smooth = invent or real_fps(src, start, need) * speed < 27
     chain = [f"crop={hi - lo}:{sh}:{lo}:{y0}"] + (["mpdecimate=max=4"] if smooth else []) + [f"setpts=(PTS-STARTPTS)/{speed}"] + ([f"minterpolate=fps={FOOT}:mi_mode=mci:mc_mode=aobmc:me_mode=bidir:vsbmc=1:scd=none"] if smooth else [f"fps={FOOT}"]) + [GRADE.format(gamma=lift(src, start))]
@@ -240,6 +240,11 @@ def play(src, start, seconds, speed, hold, invent=False):
             if last is None: raise SystemExit("A shot could not be read.")
             yield last, (float(np.interp(i * speed * 10 / FPS, np.arange(len(x)), x)) * sw - lo) / (hi - lo), top
     finally: p.kill(); p.wait()
+
+def boxed_frame(fr, zoom, dx=0, dy=0):
+    """The whole wide picture in the middle of black (user, 2027-01-01). The zoom and the shake move the picture behind its frame, which stands still; a cinema picture is lower, never cropped at the sides."""
+    y0, y1 = (int(round(v * H)) // 2 * 2 for v in onscreen.BOX); tall = min(y1 - y0, int(W * fr.shape[0] / fr.shape[1] / 2) * 2); y0 = (H - tall) // 4 * 2; img = np.zeros((H, W, 3), np.uint8)
+    img[y0:y0 + tall] = halation(look.reframe(fr, .5, min(MOST_ZOOM, zoom), dx=dx * .3, dy=dy * .3, size=(W, tall))); return img
 
 def shot_frame(fr, cx, top, zoom, dx=0, dy=0):
     """The finished 9:16 picture of one frame: zoomed around the face without ever cutting the hair, then sharpened."""
@@ -314,12 +319,13 @@ def render(p, plan_name, t0=None, preview=False):
     if len(shots) < 6: raise SystemExit(f"Only {len(shots)} close-ups; this style needs 6 to 9.")
     cuts = last_hit(path(key), cuts[:len(shots) + 1]); lengths = [b - a for a, b in zip(cuts, cuts[1:])]; lengths[-1] += TAIL
     late = beat_map.off_beat(path(key), cuts); edges = np.round((act1 + np.concatenate([[0], np.cumsum(lengths)])) * FPS).astype(int); total = edges[-1] / FPS; n1 = int(edges[0])
-    home = branding.channel_of(p); line = routing.title(p.get("title"), p.get("vibe"), home); pic, tx, ty = title_layer(line, float(p.get("title_y", TITLE_Y))) if line else (None, 0, 0); until = onscreen.gone(act1); mark = branding.mark(p)
+    box = tuple(int(round(v * H)) // 2 * 2 for v in onscreen.BOX) if routing.letterbox(p) else None; shape_ = (lambda fr, cx, top, zoom, dx=0, dy=0: boxed_frame(fr, zoom, dx, dy)) if box else shot_frame
+    home = branding.channel_of(p); line = routing.title(p.get("title"), p.get("vibe"), home); pic, tx, ty = title_layer(line, onscreen.BOXED["title"] if box else float(p.get("title_y", TITLE_Y))) if line else (None, 0, 0); until = onscreen.gone(act1); mark = branding.mark(p)
     silent = work / f"{out.stem}_v.mp4"
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", FILM, "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE)
-    film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()))
+    film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()), box=box)
     def write(img):
-        if mark is not None: look.paste(img, mark, W / 2, onscreen.HANDLE_Y * H)
+        if mark is not None: look.paste(img, mark, W / 2, (onscreen.UNDER_Y if box else onscreen.HANDLE_Y) * H)
         film.add(img)
     from concurrent.futures import ThreadPoolExecutor
     ahead = ThreadPoolExecutor(2)                                          # the next pictures are prepared while the last ones are drawn
@@ -331,21 +337,22 @@ def render(p, plan_name, t0=None, preview=False):
         n = ends[k] - i; starts.append(round(i / FPS, 3)); hold = q.get("hold", 9); near, push = 1.0, PUSH
         ramp = min(int(RAMP * FPS), n) if k == len(acts) - 1 else 0; pieces = [(q["t"], n - ramp, PACE, hold), (q["t"] + (n - ramp) / FPS * PACE, ramp, RAMP_PACE, hold - (n - ramp) / FPS * PACE)]
         todo += [(q, start, frames, pace, room, i, n, near, push) for start, frames, pace, room in pieces if frames > 0]; i = ends[k]
-    i = 0; slow = lambda k: ahead.submit(lambda q, start, frames, pace, room, *_: list(play(path(q["source"]), start, frames / FPS, pace, max(.2, room), pace == RAMP_PACE)), *todo[k]) if k < len(todo) else None
+    i = 0; slow = lambda k: ahead.submit(lambda q, start, frames, pace, room, *_: list(play(path(q["source"]), start, frames / FPS, pace, max(.2, room), pace == RAMP_PACE, bool(box))), *todo[k]) if k < len(todo) else None
     waiting = [slow(0), slow(1)]
     for k, (*_, first, n, near, push) in enumerate(todo):
         frames = waiting.pop(0).result(); waiting.append(slow(k + 2))
-        for fr, cx, top in frames: img = shot_frame(fr, cx, top, near + push * (i - first) / max(1, n)); pic is None or onscreen.draw(img, pic, tx + pic.shape[1] / 2, ty + pic.shape[0] / 2, i / FPS, until); write(img); i += 1
+        for fr, cx, top in frames: img = shape_(fr, cx, top, near + push * (i - first) / max(1, n)); pic is None or onscreen.draw(img, pic, tx + pic.shape[1] / 2, ty + pic.shape[0] / 2, i / FPS, until); write(img); i += 1
     del frames
     # Act 2: hard cuts, each on a sharp frame
-    ready = lambda k: ahead.submit(lambda: list(play(path(shots[k]["source"]), shots[k]["t"], int(edges[k + 1] - edges[k]) / FPS, POWER_PACE, shots[k].get("hold", 9)))) if k < len(shots) else None
+    ready = lambda k: ahead.submit(lambda: list(play(path(shots[k]["source"]), shots[k]["t"], int(edges[k + 1] - edges[k]) / FPS, POWER_PACE, shots[k].get("hold", 9), whole=bool(box)))) if k < len(shots) else None
     coming = ready(0)
     for k in range(len(shots)):
         frames = coming.result(); coming = ready(k + 1); n = int(edges[k + 1] - edges[k]); hit = 2 if k == 0 else 1 if any(abs(cuts[k] - s) < .02 for s in strong) else 0
         for f, (fr, cx, top) in enumerate(frames):
             beat = f * FOOT // FPS; zoom = 1 + (MOST_ZOOM - 1) * (1 - beat / 3) if hit == 2 and beat < 3 else 1.0
-            img = shot_frame(fr, cx, top, zoom, *((q * U for q in SHAKE[f * FOOT // FPS]) if hit == 2 and f * FOOT // FPS < len(SHAKE) else (0, 0)))
+            img = shape_(fr, cx, top, zoom, *((q * U for q in SHAKE[f * FOOT // FPS]) if hit == 2 and f * FOOT // FPS < len(SHAKE) else (0, 0)))
             if hit and f * FOOT // FPS < len(BLOOM): img = bloom(img, BLOOM[f * FOOT // FPS] * (1 if hit == 2 else .55))
+            if box: img[:box[0]] = 0; img[box[1]:] = 0                  # the light of the bloom stays inside the picture
             if peak is None and k == 0 and f >= .4 * FPS: peak = img.copy()
             write(img)
     film.close(); enc.stdin.close()
@@ -365,7 +372,7 @@ def render(p, plan_name, t0=None, preview=False):
     silent.unlink(); wav.unlink()
     if peak is not None: cv2.imwrite(str(out.with_name(out.stem + "_cover.jpg")), peak, [cv2.IMWRITE_JPEG_QUALITY, 92])
     sizes = [probe(path(q["source"])) for q in [*setup, *shots]]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": until, "box": [tx / W, ty / H, (tx + pic.shape[1]) / W, (ty + pic.shape[0]) / H]}] if pic is not None else [], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", **({"lead": p["lead"]} if p.get("lead") else {}), "film": True, "music": key, "off_beat": round(late, 3), "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": until, "box": [tx / W, ty / H, (tx + pic.shape[1]) / W, (ty + pic.shape[0]) / H]}] if pic is not None else [], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", "boxed": bool(box), **({"lead": p["lead"]} if p.get("lead") else {}), "film": True, "music": key, "off_beat": round(late, 3), "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
     print(f"{total:.1f}s, drop at {act1:.2f}s, {len(setup)} + {len(shots)} shots, none before the drop over {longest:.2f}s, cuts every {min(lengths[:-1]):.2f}-{max(lengths[:-1]):.2f}s, each within {late:.3f}s of a kick or snare, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
     return out
 

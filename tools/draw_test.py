@@ -1,5 +1,5 @@
 """Draws a few seconds of every kind of video from made-up footage and measures the result: nothing of anybody else's is used, nothing is sent and nothing is stored. Runs on GitHub (draw_test.yml), because this PC does not render (user, 2026-12-31).
-   python tools/draw_test.py stream|meme|wide|spoken|drama"""
+   python tools/draw_test.py stream|meme|wide|weekly|spoken|drama"""
 import json, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
@@ -29,7 +29,8 @@ def shares(pic, first, before):
 def main(kind):
     bad = []; name = f"draw_test_{kind}"; out = ROOT / f"output/check/{name}.mp4"; plan = ROOT / f"plans/{name}.json"; plan.parent.mkdir(exist_ok=True)
     def ok(what, good, seen=""): print(("ok    " if good else "FAIL  ") + what + (f" ({seen})" if seen != "" else ""), flush=True); good or bad.append(what)
-    base = {"channel": "channel_doomroast", "title": "why would he even try that", "credit": "draw test", "out": f"output/check/{name}.mp4"}; short = []
+    base = {"channel": "channel_doomroast", "title": "why would he even try that", "credit": "draw test", "out": f"output/check/{name}.mp4"}; short = []; weekly = kind == "weekly"
+    if weekly: kind = "wide"; out = ROOT / f"output/weekly/{name}.mp4"; base["out"] = f"output/weekly/{name}.mp4"      # the Saturday special: turned, full screen
     if kind == "wide":
         import landscape
         key, t = landscape.tune(pace="moment"); drop = t["drop_timestamp"]; C, a, d = landscape.story_cuts(ROOT / key, drop, drop + 5, landscape.PACE["moment"], landscape.DEED, landscape.PACE["moment"]); f = footage(name, 40, False)
@@ -50,7 +51,7 @@ def main(kind):
     ok("1440x2560 at 60 fps", (s["width"], s["height"], s["avg_frame_rate"]) == (1440, 2560, "60/1"), f"{s['width']}x{s['height']} {s['avg_frame_rate']}"); ok("our own title, not the old one", tags.get("title") and "OLD" not in tags["title"] and tags.get("artist", "").startswith("@")); ok("the footage is credited in the file", "draw test" in tags.get("comment", ""))
     q = json.loads((ROOT / f"work/{name}.qa.json").read_text(encoding="utf-8")); light = lambda t: float(frame(out, t)[260:380].mean()); length = float(v["format"]["duration"]); print(f"      {length:.2f} s")
     if kind != "wide":                                                       # the hook is there for four seconds, in its place, and then gone
-        a, b = (.17, .27) if kind in ("stream", "meme") else (.58, .70); white = lambda t: int((frame(out, t)[int(a * 640):int(b * 640), 36:324].min(2) > 238).sum()); u = next(u for u in q["ui"] if u["name"] in ("hook", "title", "header"))["box"]
+        a, b = (.17, .27) if kind in ("stream", "meme") else (.20, .33); white = lambda t: int((frame(out, t)[int(a * 640):int(b * 640), 36:324].min(2) > 238).sum()); u = next(u for u in q["ui"] if u["name"] in ("hook", "title", "header"))["box"]
         ok("the hook is there", white(2.0) > 400, white(2.0)); ok("the hook keeps the margins", u[0] >= .10 and u[2] <= .90 and u[1] >= .15 and u[3] <= .71, " ".join(f"{x:.2f}" for x in u))
         if kind != "spoken": ok("the hook is gone", white(4.6) < .2 * white(2.0), white(4.6))
     if kind in ("meme", "wide", "drama"): tail = last_pictures(out, length); part = [shares(x, frame(out, 0), tail[-7]) for x in tail[-4:]]; ok("the end flows into the start", part[-1][0] > .6 and part[-1][1] < .35 and part[-1][0] - part[0][0] > .25 and part[1][0] < part[2][0] < part[3][0], "share of the opening picture in the last four: " + " ".join(f"{a:.2f}" for a, _ in part))
@@ -59,8 +60,11 @@ def main(kind):
         x = q.get("flash") or 0; ok("the payoff comes first", abs(x - FLASH) < .02, x); L = [light(x + k / 60 - .004) for k in (-3, 0, 1, 4)]; ok("two white frames", L[1] > L[0] + 40 and L[1] > L[2] > L[3], " ".join(f"{i:.0f}" for i in L))
         if kind == "wide":
             i = p["beats"][0] + p["beats"][1]; same = np.abs(frame(out, .3).astype(int) - frame(out, q["drop"] + .3)).mean(); other = np.abs(frame(out, .3).astype(int) - frame(out, x + .3)).mean(); ok("it is the picture of the drop", same < other, f"{same:.1f} against {other:.1f}"); ok("the drop moved with it", abs(q["drop"] - (p["drop"] - p["cuts"][0] + x)) < .02)
+    if weekly: x = frame(out, 6.0); ok("full screen, nothing black", x[:60].mean() > 20 and x[-60:].mean() > 20 and not q.get("boxed"), f"{x[:60].mean():.0f} {x[-60:].mean():.0f}")
+    elif kind in ("wide", "spoken", "drama"):                                # the whole wide picture on pure black (user, 2027-01-01)
+        x = frame(out, 6.0); ok("pure black above and below the picture", x[:60].max() < 12 and x[-120:].max() < 12 and x[225:415].mean() > 20, f"{x[:60].max()} {x[-120:].max()}"); ok("its maker says so", q.get("boxed") is True)
     if kind in ("stream", "spoken"):
-        T = [l for l in (ROOT / f"work/{name}.ass").read_text(encoding="utf-8-sig").splitlines() if l.startswith("Dialogue: 2") and ",caption," in l]; ok("words, one at a time", len(T) >= 5, len(T)); ok("at y 64%", T and all(f",{caps.CAPTION_Y})" in l for l in T))
+        T = [l for l in (ROOT / f"work/{name}.ass").read_text(encoding="utf-8-sig").splitlines() if l.startswith("Dialogue: 2") and ",caption," in l]; ok("words, one at a time", len(T) >= 5, len(T)); y = round(onscreen.places(p)["y"] * 1920); ok("in their place", T and all(f",{y})" in l for l in T), y)
         if kind == "spoken": ok("the title is gone before the first word", T and min(float(l.split(",")[1].split(":")[-1]) for l in T) >= onscreen.GONE - .01)
         else: ok("no word over the flash", T and min(float(l.split(",")[1].split(":")[-1]) for l in T) >= FLASH - .01)
     if kind in ("stream", "meme"): ok("it belongs to a series", q.get("series") in [r["id"] for r in series.rows("channel_doomroast")], q.get("series"))
@@ -70,5 +74,5 @@ def main(kind):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    if len(sys.argv) != 2 or sys.argv[1] not in ("stream", "meme", "wide", "spoken", "drama"): sys.exit(__doc__)
+    if len(sys.argv) != 2 or sys.argv[1] not in ("stream", "meme", "wide", "weekly", "spoken", "drama"): sys.exit(__doc__)
     sys.exit(main(sys.argv[1]))

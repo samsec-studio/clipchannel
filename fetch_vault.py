@@ -3,7 +3,7 @@
    python fetch_vault.py --yes                   fills every account for one day
    python fetch_vault.py --yes --days 3          for three days (the vault stays under 200 GB)
    python fetch_vault.py --yes --only lumacue    one account: doomroast, lumacue or nearr
-   python fetch_vault.py --yes --stream URL URL      up to 12 places of each of these streams for Doomroast, the most replayed first (only when the user asks: YouTube refuses GitHub)
+   python fetch_vault.py --yes --stream URL URL      up to 12 places of each of these streams for Doomroast, the most replayed first, --most 10 stops after ten packages (only when the user asks: YouTube refuses GitHub)
    python fetch_vault.py --yes --force           again on the same day
    python fetch_vault.py --yes --force --library       GitHub, every day: asks YouTube nothing; Telegram's scene packs and the shots in the vault only
 Once a day is enough: after footage was stored, the date (WAT) is written to logs/last_fetch_date.txt and later runs stop at once.
@@ -250,7 +250,7 @@ def cut(m):
     h = yts.history(); h.setdefault("used", []).append({"video": m["video"], "start": m["start"], "end": m["end"], "made": f"vault_{vid}"}); yts.save(h); return p
 
 MINED = ROOT / "state/stream_peaks.json"                                     # the places of a stream that were refused for good, so that a second run goes on with the others
-def streams(urls, yes):
+def streams(urls, yes, most=99):
     """Up to twelve places of each stream that was picked by hand (user, 2027-01-01), through the same story, graphics and quality checks as every other clip. Packages stored."""
     import fastslice, vod_miner, youtube_scheduler as yts
     kept = 0; L = []; seen = json.loads(MINED.read_text(encoding="utf-8")) if MINED.exists() else {}; parts = ROOT / "temp/slices"
@@ -263,7 +263,7 @@ def streams(urls, yes):
         if M: L.append(M)
     for m in [M[i] for i in range(vod_miner.PEAKS) for M in L if i < len(M)] if yes else ():      # the strongest of every stream first
         vid = f"{m['video']}_{int(m['start'])}"; print(f"{vid}:", flush=True); before = len(WHY); had = set(parts.glob("*")) if parts.exists() else set()
-        if not online(): break
+        if kept >= most or not online(): break
         if m["video"] not in STREAMS:                                      # picked by the user: no proof of popularity is asked, only a sharp picture
             try: STREAMS[m["video"]] = quality_gate.source(fastslice.info(m["url"]))
             except SLOW as x: skipped(outcome.reason(x) or "YouTube did not describe it"); continue
@@ -348,14 +348,14 @@ def telegram():
     except (*SLOW, r2.R2Error) as x: print(f"  telegram: {type(x).__name__}", flush=True)
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); ap.add_argument("--stream", nargs="+", metavar="URL", help="up to 12 places of each of these streams, for Doomroast"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); ap.add_argument("--stream", nargs="+", metavar="URL", help="up to 12 places of each of these streams, for Doomroast"); ap.add_argument("--most", type=int, default=99, help="with --stream: stop after so many packages"); a = ap.parse_args()
     global LIBRARY
     LIBRARY = a.library
     if not r2.ready(): sys.exit("The vault is not set up yet. Missing in .env: " + ", ".join(r2.missing()) + "\nThe steps are in CLOUDFLARE_SETUP.md.")
     if a.stream:
         lock = alone()
         if not lock: print("Another fetch is running already."); return 0
-        return streams(a.stream, a.yes)
+        return streams(a.stream, a.yes, a.most)
     if a.yes:
         lock = alone()                                                     # held until this program ends
         if not lock: print("Another fetch is running already."); return 0

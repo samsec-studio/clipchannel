@@ -8,7 +8,7 @@ import json, os, shutil, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import cv2, numpy as np
-import onscreen
+import onscreen, routing
 
 GOOD, TILE_W, MOST, COLUMNS = 90, 216, 40, 10             # GOOD: from here on nothing is changed
 LONG = 50                                                 # seconds: on GitHub a longer video is not drawn twice (a second of video takes about a minute there)
@@ -19,6 +19,11 @@ FLASHED = "Its first {:.2f} seconds are a flash of its own climax, cut to the re
 SPOKEN = "When its title is gone, big captions of what is said stand in the same place: they are wanted. "
 
 def side(video): f = ROOT / f"work/{Path(video).stem}.qa.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
+PICTURE = "crop=iw:iw*9/16:0:(ih-iw*9/16)/2,"                               # the wide picture out of its black screen
+def upright(q):
+    """The ffmpeg filter that gives a wide edit back as a wide picture: cut out of the black screen, or turned back (the Saturday special)."""
+    return PICTURE if q.get("boxed") else "transpose=2,"
+BLACK = "The whole wide 16:9 picture stands in the middle of a pure black upright screen, its one line above it and the name under it: that is the wanted design and no fault. "
 def kind_of(plan): return "cinema_landscape_90" if plan.get("style") == "cinema_landscape_90" else "kdrama_velocity" if plan.get("style") == "kdrama_velocity" else "scene" if plan.get("scene") or plan.get("preset") == "football_aura" else "talk"
 
 def shots(q, total):
@@ -83,7 +88,7 @@ def audit(video, plan):
     q = side(video); total = visual_director.length(video); S = shots(q, total); at = moments(S, total); pic = sheet(video, at, Path(video).with_name(Path(video).stem + "_critic.jpg")); kind = kind_of(plan)
     if not pic: return None
     import branding, routing; niche = routing.NICHE.get(branding.channel_of(plan)) if plan.get("channel") else None
-    got = visual_director.ask(f"You are the last editor who looks at a finished vertical video before it is posted. It is {KNOWS[kind]}. {FLASHED.format(q['flash']) if q.get('flash') else ''}{SPOKEN if q.get('spoken') else ''}It lasts {total:.1f} seconds and has {len(S)} shots. The picture shows, in order, the first and the last frame of every shot (long shots have more); the bar above each frame says which shot it is and at what time. "
+    got = visual_director.ask(f"You are the last editor who looks at a finished vertical video before it is posted. It is {KNOWS[kind].replace('in the lower third', 'above the picture').replace('that fills the screen', 'shown whole') if q.get('boxed') else KNOWS[kind]}. {BLACK if q.get('boxed') else ''}{FLASHED.format(q['flash']) if q.get('flash') else ''}{SPOKEN if q.get('spoken') else ''}It lasts {total:.1f} seconds and has {len(S)} shots. The picture shows, in order, the first and the last frame of every shot (long shots have more); the bar above each frame says which shot it is and at what time. "
         "Judge the finished work, not the idea. Work in this order. text_seen: every line of text laid over the video, where it is and in which shots (the small watermark too). text_over_face: go through the shots one by one and list the number of EVERY shot in which a title, caption or hook line touches the forehead, eyes, nose or mouth of a person, even for one frame (over clothes, hair or a neck is fine; the small watermark does not count). text_move: up or down, where there is room for it. text_cut_off: true if a line of text runs out of the picture, so that letters are missing. "
         "bad_shots: numbers of shots that hurt the video: a tight face from chin to forehead, a smeared or out-of-focus picture, eyes shut on the main person, a head cut off, added subtitles or a logo, or the same picture as the shot before it. Dark light and a mood you do not like are no reason. "
         "awkward_cuts: numbers of shots that break off a word, a hit or a kiss just before it happens, so that the viewer is robbed of it; you see single frames, so when in doubt it is not one. weak_ending: true only if the last frames are nothing to remember (an empty place, a back of a head, somebody turning away without meaning); best_last: then the number of the shot that would end it best. "
@@ -108,7 +113,7 @@ def drama(plan, eye, q):
     """Title height, swapped shots and a better last shot for a velocity edit."""
     import kdrama
     new = json.loads(json.dumps(plan)); n = len(new["shots"]); first = eye["shots"] - n; more = list(new.get("spares", []))      # the shots after the drop are the last n of the video
-    if eye["text_on_face"]: new["title_y"] = moved(new.get("title_y"))
+    if eye["text_on_face"] and not routing.letterbox(plan): new["title_y"] = moved(new.get("title_y"))
     if first == len(new["setup"]):                                         # none of them was split, so the numbers fit
         out = [i for i in range(first) if i + 1 in eye["bad_shots"]][:max(0, first - kdrama.OPEN_SHOTS)]
         new["setup"] = [s for i, s in enumerate(new["setup"]) if i not in out]
@@ -141,6 +146,7 @@ def adjust(plan, eye, q):
     if not eye: return plan
     if kind_of(plan) == "kdrama_velocity": return drama(plan, eye, q)
     new = dict(trimmed(plan, eye) if kind_of(plan) == "scene" else plan); low = int(onscreen.places(plan)["lowest"] * 1920)
+    if routing.letterbox(plan): return new                                 # the words stand on black, no face can be under them
     if eye["text_on_face"] and new.get("layout") == "no_mercy": new["title_y"] = moved(new.get("title_y"))
     elif eye["text_on_face"] and new.get("hook_banner"): new["hook_at"] = onscreen.TOP if new.get("hook_at", onscreen.HOOK_Y) > onscreen.TOP else onscreen.HOOK_Y
     elif eye["text_on_face"] and new.get("caption_y", 0) < low: new["caption_y"] = low

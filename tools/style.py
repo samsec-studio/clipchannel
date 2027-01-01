@@ -11,7 +11,7 @@ START = {   # LOCKED. render: how the editor behaves. grade: empty since 2026-12
     "streamer_hype": {"render": {"punch_every": 3.2, "cut_every": 2.6, "step": .13, "shakes_per_10s": 1.0, "flashes": True, "music_db": [-26, -16], "vignette": 0, "hold_speed": 1.0, "transitions": ["whip", "flash", "vblur", "whip"]}, "grade": {}},
     "football_aura": {"render": {"punch_every": 5.0, "cut_every": 4.0, "step": .09, "shakes_per_10s": .5, "flashes": False, "music_db": [-23, -13], "vignette": -.15, "hold_speed": .8, "pulse": .05, "limit": .66, "transitions": ["vblur", "whip", "vblur", "whip"]}, "grade": {}},
     "cinematic_drama": {"render": {"punch_every": 7.0, "cut_every": 6.0, "step": .06, "shakes_per_10s": .2, "flashes": False, "music_db": [-24, -14], "vignette": 0, "hold_speed": .85, "transitions": ["vblur", "zoom", "vblur", "zoom"]}, "grade": {}},
-    "action_cinema": {"render": {"punch_every": 99, "cut_every": 4.0, "step": .05, "shakes_per_10s": 1.0, "flashes": False, "music_db": [-22, -12], "vignette": 0, "hold_speed": 1.0, "frame": [.33, .71], "limit": .66, "transitions": ["whip", "vblur", "zoom", "whip"]}, "grade": {}}}
+    "action_cinema": {"render": {"punch_every": 99, "cut_every": 4.0, "step": .05, "shakes_per_10s": 1.0, "flashes": False, "music_db": [-22, -12], "vignette": 0, "hold_speed": 1.0, "limit": .66, "transitions": ["whip", "vblur", "zoom", "whip"]}, "grade": {}}}
 
 def data(): return json.loads(FILE.read_text(encoding="utf-8")) if FILE.exists() else {"references": {}, "presets": {}}
 def load(name):

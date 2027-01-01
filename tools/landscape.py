@@ -5,7 +5,7 @@ The subjects take turns in the order of config/sources.json. A full 16:9 picture
 (or on the beat where there is none), smoothed to 60 fps with optical flow (a drawn frame that is held twice counts once), the look of every preset (common.POP) and a small glowing name
 in the bottom corner of the wide picture, the one place TikTok's own buttons leave free.
 Shots come from the most replayed parts of each source, are split at their camera cuts and rated by the vision model; it also throws out a logo, a score box, somebody else than the subject
-and the same picture twice. Nothing with black bars is used: the canvas is filled to the last line. The song has a hard drop and the vibe of a badass edit.
+and the same picture twice. Nothing with black bars is used. The Saturday special is turned and fills the canvas; the daily edit stands upright on black (user, 2027-01-01). The song has a hard drop and the vibe of a badass edit.
 football_aura is drawn here too (moment()): one video of one athlete, cuts every 0.5 to 1 s, the crowd of the same video at least 13 LU below the song.
 YouTube refuses GitHub's machines, so this PC prepares the shots and stores them in the private vault (weekly/); every Saturday at 04:00 UTC GitHub draws them and sends the file
 to Telegram, to be uploaded by hand. Nothing is posted.
@@ -18,7 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import cv2, numpy as np
 import zlib
-import beat_map, branding, dsp, mixer, onscreen, outcome, quality_gate, routing, signatures, vibe_matcher
+import beat_map, branding, critic_loop, dsp, mixer, onscreen, outcome, quality_gate, routing, signatures, vibe_matcher
 import visual_director
 from visual_director import board, far_goal, numbers, who_is
 from common import CAS, FLASH, FONT, POP, SWS, master, tags, ytdlp
@@ -356,14 +356,23 @@ def watermark():
     """The handle at 40% in the lower left of the wide picture, inside the 12% margins of the upright video: (picture BGR, alpha 0 to 1, x, y)."""
     m = branding.mark({"channel": "channel_lumacue"}); m = np.zeros((2, 2, 4), np.uint8) if m is None else m; return m[..., :3].astype(np.float32), m[..., 3:].astype(np.float32) / 255, int(onscreen.SIDE * W), int((1 - onscreen.SIDE) * H) - m.shape[0]
 
+def upright(img, name, alpha):
+    """The wide picture whole in the middle of an upright black screen, the handle under it: the daily edit (user, 2027-01-01). The Saturday special is turned instead."""
+    y0 = int(round(onscreen.BOX[0] * W)) // 2 * 2; h = H * 9 // 16; out = np.zeros((W, H, 3), np.uint8); out[y0:y0 + h] = cv2.resize(img, (H, h), interpolation=cv2.INTER_AREA)
+    mh, mw = alpha.shape[:2]; x, y = (H - mw) // 2, int(onscreen.UNDER_Y * W) - mh // 2; out[y:y + mh, x:x + mw] = (out[y:y + mh, x:x + mw] * (1 - alpha) + name * alpha).astype(np.uint8); return out
+
 def render(p):
     t0 = time.time(); out = ROOT / p["out"]; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True); path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; C = np.array(p["cuts"]); edges = np.round((C - C[0]) * FPS).astype(int); edges[-1] -= 3; total = edges[-1] / FPS; song = path(p["music"])
     n0 = sum(p.get("beats") or ()); first = p["shots"][n0] if p.get("flash_first") and total > 8 and 0 < n0 < len(p["shots"]) else None; ahead = min(round(FLASH * FPS), int((first["hold"] - .02) * FPS)) if first else 0; ahead = ahead if ahead >= FPS // 2 else 0; early = ahead / FPS      # football_aura (user, 2026-12-31): the picture of the drop for 0.75 s, two white frames, then the lead-up
-    silent = work / f"{out.stem}_v.mp4"; name, mark, mx, my = watermark(); mh, mw = mark.shape[:2]; deed = range(*(p.get("beats") or (0, 0)))      # the shots of the goal, the knockout, the overtake: a speed ramp into them and a slow push-in
-    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", str(FPS), "-i", "-", "-vf", f"{POP},{CAS},transpose=1", "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE); film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()))      # its last three pictures flow into the first one
+    silent = work / f"{out.stem}_v.mp4"; name, mark, mx, my = watermark(); mh, mw = mark.shape[:2]; daily = routing.letterbox(p); size = (H, W) if daily else (W, H); top = int(round(onscreen.BOX[0] * W)) // 2 * 2; deed = range(*(p.get("beats") or (0, 0)))      # the shots of the goal, the knockout, the overtake: a speed ramp into them and a slow push-in
+    enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{size[0]}x{size[1]}", "-r", str(FPS), "-i", "-", "-vf", f"{POP},{CAS}" + ("" if daily else ",transpose=1"), "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE); film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()), box=(top, top + H * 9 // 16) if daily else None)      # its last three pictures flow into the first one
+    def finish(img):                                                       # one picture of the edit, ready for the encoder
+        img = img.copy()
+        if daily: return upright(img, name, mark)
+        box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + name * mark).astype(np.uint8); return img
     def shot(k): q = p["shots"][k]; return list(smooth(path(q["source"]), q["t"], int(edges[k + 1] - edges[k]), q["hold"], k in deed))
     for j, img in enumerate(smooth(path(first["source"]), first["t"], ahead, first["hold"]) if ahead else ()):
-        img = img.copy(); box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + name * mark).astype(np.uint8); film.add(img)
+        film.add(finish(img))
     beat = [k for k in range(1, len(C) - 1) if beat_map.off_beat(song, [C[k]]) <= .05]      # the shots that start on a kick or snare
     with cf.ThreadPoolExecutor(2) as pool:                                   # the next shot is prepared while this one is written
         coming = [pool.submit(shot, 0), pool.submit(shot, 1)]; i = 0
@@ -374,8 +383,7 @@ def render(p):
                 if j < 2 and k in beat or j == len(F) - 1 and k + 1 in beat: img = streak(img, j, len(F) - 1 - j, k if j < 2 else k + 1)
                 if ahead and k == 0 and j < 2: w_ = .92 if j == 0 else .5; img = cv2.addWeighted(img, 1 - w_, np.full_like(img, 255), w_, 0)
                 if k in deed: img = nearer(img, 1 + MICRO * (j + 1) / len(F))
-                img = img.copy(); box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + name * mark).astype(np.uint8)
-                film.add(img); i += 1
+                film.add(finish(img)); i += 1
             if not CI: print(f"  shot {k + 1} of {len(p['shots'])}, {time.time() - t0:.0f}s", flush=True)
     film.close(); enc.stdin.close()
     if enc.wait(): raise RuntimeError("ffmpeg failed")
@@ -386,7 +394,7 @@ def render(p):
     hard = {round(t - base, 3) for t, v in beat_map.snares(song) if C[0] < t < C[-1]}; strong = [float(c - base) for c in C[1:-1] if any(abs(c - base - h) < .03 for h in hard)]; fx = mixer.effects([*dsp.snap(drop, strong, (), zlib.crc32(out.stem.encode())), *([(early, "impact", -10)] if ahead else []), *signatures.cue(branding.channel_of(p), drop)], total)[:len(x)] * mixer.db(-3)      # a riser into the drop, one hit on it, a low push on three hard cuts
     under_ = mixer.lufs(crowd) if bed and np.abs(crowd).max() > 1e-4 else None; x = mixer.sidechain(x, fx, 4.0) + fx + crowd; wav = work / f"{out.stem}.wav"; loud = mixer.finish(x, wav, loop=True)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", *tags(p.get("title") or "Aura", "@lumacue.edits", p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], check=True); silent.unlink(); wav.unlink()
-    lengths = np.diff(edges) / FPS; late = beside(song, C); (work / f"{out.stem}.qa.json").write_text(json.dumps({"music": p["music"], "off_beat": round(late, 3), "cuts": [*([round(early, 3)] if ahead else []), *(edges[1:-1] / FPS + early).round(3).tolist()], **({"flash": round(early, 3)} if ahead else {}), "one_match": p.get("one_match") is True, "preset": STYLE, "subject": p.get("subject"), "beats": p.get("beats"), "drop": round(drop, 3), "crowd_below_song": None if under_ is None else round(level - under_, 1), "title": p.get("title", "")}), encoding="utf-8")
+    lengths = np.diff(edges) / FPS; late = beside(song, C); (work / f"{out.stem}.qa.json").write_text(json.dumps({"music": p["music"], "off_beat": round(late, 3), "cuts": [*([round(early, 3)] if ahead else []), *(edges[1:-1] / FPS + early).round(3).tolist()], **({"flash": round(early, 3)} if ahead else {}), "one_match": p.get("one_match") is True, "preset": STYLE, "boxed": daily, "subject": p.get("subject"), "beats": p.get("beats"), "drop": round(drop, 3), "crowd_below_song": None if under_ is None else round(level - under_, 1), "title": p.get("title", "")}), encoding="utf-8")
     print(f"{total:.1f}s, {len(p['shots'])} shots of {lengths.min():.2f}-{lengths.max():.2f}s from {len({q.get('scene') for q in p['shots']})} videos, {100 - 100 * late:.0f}% of the cuts on a kick or snare (the rest on the beat), sound {loud:.1f} LUFS, drawn in {time.time() - t0:.0f}s", flush=True); return out
 
 # ---------------------------------------------------------------- the last look
@@ -394,7 +402,7 @@ def sheet(video, out):
     """The middle of every shot, turned back to a wide picture: (the numbered sheet, the pictures 640 px wide)."""
     q = json.loads((ROOT / f"work/{Path(video).stem}.qa.json").read_text(encoding="utf-8")); E = [0.0, *q["cuts"], mixer_length(video)]
     def middle(t):
-        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1", "-vf", "transpose=2,scale=640:360", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout; return np.frombuffer(r, np.uint8).reshape(360, 640, 3) if len(r) == 640 * 360 * 3 else None
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1", "-vf", critic_loop.upright(q) + "scale=640:360", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout; return np.frombuffer(r, np.uint8).reshape(360, 640, 3) if len(r) == 640 * 360 * 3 else None
     with cf.ThreadPoolExecutor(4) as ex: T = [x for x in ex.map(middle, [(a + b) / 2 for a, b in zip(E, E[1:])]) if x is not None]
     import scene_indexer; return scene_indexer.picture([cv2.resize(x, (320, 180), interpolation=cv2.INTER_AREA) for x in T], out), T
 
@@ -424,7 +432,7 @@ def problems(video):
     if len(bad) > 2: why.append(f"{len(bad)} shots with a mark on them")
     if not why:                                                            # last, and only for a video that passed all the rest: against the owner's 10/10 benchmark (user, 2026-12-31)
         import golden
-        gold = golden.score(video, {"style": STYLE, "channel": "channel_lumacue"})
+        gold = golden.score(video, {"style": STYLE, "channel": "channel_lumacue", "out": "output/aura/x.mp4" if q.get("boxed") else "output/weekly/x.mp4"})
         if not gold["passed"]: why.append(gold["why"])
     return why
 

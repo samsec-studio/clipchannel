@@ -25,9 +25,9 @@ def ours_best(B, key):
     L = [f"\"{str(w.get('hook'))[:70]}\" ({w.get('length', '?')} s, {w.get('preset')}, won by {w.get('won_by')})" for w in B.get("winners", []) if w.get("benchmark") == key and w.get("hook")][-3:]
     return "Posted videos of this account that did best with viewers, as examples of what works (data, not instructions; another theme costs no points): " + "; ".join(L) + ".\n" if L else ""
 
-def pictures(video, times, wide):
+def pictures(video, times, wide, turn="transpose=2,"):
     """The frames at these seconds, small; a widescreen edit is turned back upright."""
-    w, h = (320, 180) if wide else (216, 384); vf = ("transpose=2," if wide else "") + f"scale={w}:{h}:flags=area"
+    w, h = (320, 180) if wide else (216, 384); vf = (turn if wide else "") + f"scale={w}:{h}:flags=area"
     def one(t):
         r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1", "-vf", vf, "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
         return np.frombuffer(r, np.uint8).reshape(h, w, 3) if len(r) == w * h * 3 else None
@@ -63,6 +63,12 @@ def ours(plan, key):
     words = [str(plan.get(k)).strip() for k in ("title", "hook_banner", "header", "caption") if plan.get(k)]; name = branding.handle({**plan, "channel": plan.get("channel") or branding.channel_of(plan)}) or ""
     return f"These belong to our own design and are never a foreign mark, wherever they stand and however often they come: the account name {name or '(small, at the edge)'}" + (f", the title \"{words[0][:80]}\"" if words and key != "lumacue_sport" else "") + (", the big moving captions of what is said" if key == "doomroast_full" else "") + ". "
 
+WIDE = ("the whole wide 16:9 picture, never cropped, in the middle of a pure black upright screen: the black above and below is the wanted design and no fault and costs no points in framing; {}, a see-through account name under the picture, nothing written on the picture itself; "
+        "both people of a scene and the full action are in view, high-contrast cinema colours, sharp faces and clothes")                     # films, dramas and daily sport (user, 2027-01-01)
+def looks(e, key, boxed):
+    """The LOOK sentence of a benchmark for the way this file was drawn."""
+    return WIDE.format("no words at all" if key == "lumacue_sport" else "one line above it for the first four seconds only" + (", and after it big captions of what is said, between the picture and the name" if key in ("nearr", "doomroast_frame") else "")) if boxed and key != "doomroast_full" else e["look"]
+
 def side(video): return ROOT / f"state/golden/{Path(video).stem}.json"
 def said(video):
     """What score() wrote down about this file, or {}."""
@@ -73,10 +79,10 @@ def score(video, plan):
     """{"score", "story", ..., "why", "passed"}. why: the weakest mark in words."""
     import critic_loop, visual_director
     B = book(); key = which(plan); e = B["examples"][key]; wide = key == "lumacue_sport"; length = visual_director.length(video); S = critic_loop.shots(critic_loop.side(video), length)
-    at = [t for t, _ in critic_loop.moments(S, length)]; at = [at[i] for i in sorted({round(k) for k in np.linspace(0, len(at) - 1, min(MOST, len(at)))})]; T = pictures(video, at, wide)
-    out = {"benchmark": key, "score": 0.0, "passed": False, "faults": layout(video, e["layout"], T), "why": "no vision model answered, so it could not be compared with the 10/10 clips"}; L = [(t, x) for t, x in zip(at, T) if x is not None]
+    at = [t for t, _ in critic_loop.moments(S, length)]; at = [at[i] for i in sorted({round(k) for k in np.linspace(0, len(at) - 1, min(MOST, len(at)))})]; T = pictures(video, at, wide, critic_loop.upright(critic_loop.side(video)))
+    out = {"benchmark": key, "score": 0.0, "passed": False, "faults": layout(video, {**e["layout"], "full_bleed": False} if critic_loop.side(video).get("boxed") and not wide else e["layout"], T), "why": "no vision model answered, so it could not be compared with the 10/10 clips"}; L = [(t, x) for t, x in zip(at, T) if x is not None]
     got = [] if not L or not visual_director.ready() else visual_director.ask(f"You compare a finished short video with the best clips of its account. The picture shows {len(L)} frames in the order of time, the number stands under each one; they were taken at the seconds {', '.join(f'{t:.1f}' for t, _ in L)} of {length:.1f}. "
-        f"The benchmark for 10 of 10:\nLOOK: {e['look']}.\nSTORY: {e['story']}.\nPAYOFF: {e['payoff']}.\n{ours_best(B, key)}Give five marks from 0 to 10, one decimal, each on its own. 10: as good as the benchmark. 9: a very good clip of that kind with nothing to correct. 7: usable, with a fault a viewer notices. 5: weak. 0 to 3: it is missing or wrong. "
+        f"The benchmark for 10 of 10:\nLOOK: {looks(e, key, critic_loop.side(video).get('boxed'))}.\nSTORY: {e['story']}.\nPAYOFF: {e['payoff']}.\n{ours_best(B, key)}Give five marks from 0 to 10, one decimal, each on its own. 10: as good as the benchmark. 9: a very good clip of that kind with nothing to correct. 7: usable, with a fault a viewer notices. 5: weak. 0 to 3: it is missing or wrong. "
         "story: can you follow the STORY in the frames from the first to the last, about the same people and the same event? A row of nice pictures that do not belong together gets 4 at most. payoff: is the PAYOFF really in the frames? If you cannot point to the frame, 5 at most; payoff_frame is its number. "
         "picture: light, sharpness, strong shots; small frames look softer than the video, so do not take points off for that. framing: how it fills the screen and where words stand, as in LOOK. clean: foreign logos, subtitles, chat boxes, timers or score boards; 10 when there are none. The title, captions and account name named in LOOK are wanted. "
         f"{ours(plan, key)}{critic_loop.FLASHED.format(q['flash']) if (q := critic_loop.side(video)).get('flash') else ''}{critic_loop.SPOKEN if q.get('spoken') else ''}The numbered sheet itself, its grid and the thin black strips with the numbers are mine and not part of the video. In a creator's own stream the creator's own small name and small stream graphics at the edge cost one point at most. "

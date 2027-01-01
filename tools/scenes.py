@@ -119,7 +119,7 @@ def plan(url, p, channel, folder="scenes"):
     w, h = info.get("width") or 0, info.get("height") or 0; neat = channel in routing.CLEAN
     if off := routing.off_niche(title, channel): return None, off
     if w < h: return None, "no wide 1080p version"
-    weak = quality_gate.source(info, wide=p.get("look") == "action_cinema") or quality_gate.proof(info, channel=channel)            # before a single byte of footage (user, 2026-12-31)
+    weak = quality_gate.source(info, wide=routing.letterbox({"preset": p.get("look"), "scene": p["kind"]})) or quality_gate.proof(info, channel=channel)            # before a single byte of footage (user, 2026-12-31)
     if weak: return None, weak
     if dur > p.get("max_minutes", 15) * 60: return None, "too long: whole films and episodes are never fetched"
     window = min(90.0, max(65.0, float(p.get("window", WINDOW)))); a = 0.0 if dur <= window + 5 else director.hot_window(info.get("heatmap"), dur, window)
@@ -183,16 +183,16 @@ def build(f, off, info, p, channel, url, folder):
         if seen.get("zoomed"): return None, "the footage is already zoomed in on faces"
         share, opening = kdrama.tight_share(g, s, e)
         if opening > .5 or share > TIGHT: return None, f"tight face close-ups {'at the start' if opening > .5 else f'in {share:.0%} of it'}"
-    look = p.get("look"); hook = seen["line"]; box = look == "action_cinema"; hits = sorted(((t, v) for t, v in H if s + .5 <= t < e - .5), key=lambda q: -q[1])[:max(3, int((e - s) / 5))]
-    track = [[round(off + t, 2), x] for t, x in director.movement_track(g, s, e - s)] if look == "action_cinema" or p["kind"] == "anime" else "auto"; at = off
+    look = p.get("look"); hook = seen["line"]; box = look == "action_cinema"; wide = routing.letterbox({"preset": look, "scene": p["kind"], "wide_scene": seen.get("wide_scene")}); hits = sorted(((t, v) for t, v in H if s + .5 <= t < e - .5), key=lambda q: -q[1])[:max(3, int((e - s) / 5))]
+    track = [[round(off + t, 2), x] for t, x in director.movement_track(g, s, e - s)] if p["kind"] == "anime" and not wide else "fit" if wide else "auto"; at = off
     if (h > 1080 or w > 1920) and quality_gate.cap() > 1080: g, at = sharper(url, min([s, *(q["see"] for q in acts or [] if "see" in q)]) + off, e + off, g, off, W)
-    if not box and size(g)[1] < 1080: return None, "the film is too low for a full screen (black bars)"
+    if not wide and size(g)[1] < 1080: return None, "the film is too low for a full screen (black bars)"
     if box and not hook: hook = director.brain_hook(title, said)
     pace = min(1.0, .15 + .8 * sum(s < t < e for t in cuts) / max(1.0, e - s))      # many camera cuts want a driving song
     music = "auto" if p.get("music") in (None, "off") else p["music"]; own = None if music in (None, "off") else mood_matcher.choose(look or "action_cinema", anchor=c - s, total=e - s, kind=p["kind"], vibe=seen.get("vibe"), energy=pace) if music == "auto" else music
     if not own: return None, vibe_matcher.NO_SONG
     captions = lang == "en" and (bool(p.get("captions")) and not neat or channel in ("channel_doomroast", "channel_nearr") and speaks([w for w in W if s <= w["s"] < e], e - s))      # only words the speech model heard in English; Lumacue never has them (user, 2026-12-31)
-    d = {"preset": look, "style": "hype", "scene": p["kind"], "vibe": seen.get("vibe"), "pillar": p["name"], "channel": channel, "niche": "action_cinema" if channel is None else None, "title": hook or p.get("title", ""), "music": own and (Path(own).relative_to(ROOT).as_posix() if Path(own).is_absolute() else own),
+    d = {"preset": look, "style": "hype", "scene": p["kind"], **({"wide_scene": True} if p["kind"] == "anime" and wide else {}), "vibe": seen.get("vibe"), "pillar": p["name"], "channel": channel, "niche": "action_cinema" if channel is None else None, "title": hook or p.get("title", ""), "music": own and (Path(own).relative_to(ROOT).as_posix() if Path(own).is_absolute() else own),
          "gate": "off", "captions": captions, "cta_text": None, "page": None, "reaction_pip": False, "fps": 60 if channel else 30, "source_title": title, **({"own_channel": True} if p.get("own_channel") else {}), "credit": "" if p.get("own_channel") else info.get("uploader") or "", "source_url": url, "out": f"output/{folder}/{vid}.mp4",
          ("header" if box else "hook_banner"): hook, "climax_time": round(c + off, 2), "climax_seg": 0,
          "segments": [{"source": str(g), "offset": at, "start": round(s + off, 2), "end": round(e + off, 2),

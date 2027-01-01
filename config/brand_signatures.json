@@ -11,6 +11,7 @@
   "colour": "POP",
   "letters": {"font": "Montserrat Black", "words": "2 or 3, white, a crisp 3 px outline, the spoken word vermilion", "accent": "#FF4500", "caption_y": 1229, "handle_y": 0.82, "line": "4 to 7 words, a normal sentence or lowercase, deadpan, one emoji at the end, y 22%, gone after 4.2 s", "badge": false},
   "stream": {"accent": "#FFE600", "y": 0.68, "handle": 0.78, "outline": 7},
+  "wide": {"title": 0.265, "y": 0.688, "handle": 0.74},
   "sound": {"name": "bwomp", "at": "intro", "db": -18}
  },
  "channel_lumacue": {
@@ -18,6 +19,7 @@
   "wordmark": "LUMACUE",
   "colour": "POP",
   "letters": {"font": "Montserrat Black", "words": "none", "title_y": 0.64, "handle_y": 0.82, "line": "4 to 7 words, a normal sentence for that scene, no label, gone after 4.2 s, no words on sport", "badge": false},
+  "wide": {"title": 0.265, "y": 0.688, "handle": 0.74},
   "sound": {"name": "blade", "at": "drop", "db": -17}
  },
  "channel_nearr": {
@@ -25,6 +27,7 @@
   "wordmark": "NEARR",
   "colour": "POP",
   "letters": {"font": "Montserrat Black", "words": "only where English is really spoken, the spoken word ivory-rose", "accent": "#FFE4E6", "caption_y": 1229, "title_y": 0.64, "handle_y": 0.82, "line": "one sentence of 4 to 7 words, gone after 4.2 s", "badge": false},
+  "wide": {"title": 0.265, "y": 0.688, "handle": 0.74},
   "sound": {"name": "two_notes", "at": "drop", "db": -18}
  }
 }

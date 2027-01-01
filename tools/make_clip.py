@@ -247,7 +247,9 @@ def main():
     if natural:
         for q in P: q["trans"] = "whip" if q["trans"] == "zoom" else q["trans"]
     near = sorted({x for x, _ in events("punch")} | ({co} if co is not None and co < total else set())) if p.get("scene") in ("movie_action", "anime") else []      # the blows of a fight or a chase: the picture comes 7% nearer there and goes back. Talk and love scenes stay at 1.00x
-    box = R.get("frame"); y0 = int(box[0] * H) // 2 * 2 if box else 0; y1 = int(box[1] * H) // 2 * 2 if box else H   # a cinema frame on black
+    box = onscreen.BOX if routing.letterbox(p) else None; y0, y1 = (int(round(v * H)) // 2 * 2 for v in box) if box else (0, H)      # the whole wide picture on black
+    if box:                                                                # a cinema picture (2.39:1) stays whole too: it is as wide as the screen and a little lower
+        w_, h_ = min((info[q["src"]][0][:2] for q in P), key=lambda d: d[0] / d[1]); tall = min(y1 - y0, int(W * h_ / w_ / 2) * 2); y0 = (H - tall) // 4 * 2; y1 = y0 + tall
     view = (W, y1 - y0); aspect = view[0] / view[1]
     stickers = [look.Sticker(q, x) for x, q in events("stickers")]; labels = events("labels"); freeze = next((q for q in P if q["kind"] == "freeze"), None)
     if freeze and cold.get("text"): labels.insert(0, (freeze["at"], {"text": onscreen.quiet(cold["text"]), "dur": freeze["n"] / fps, "color": "red", "size": 150, "y": .6}))
@@ -295,8 +297,10 @@ def main():
 
     # ---- picture
     part = series.of(branding.channel_of(p), p.get("title"), p.get("hook_banner"), p.get("source_title"), vibe=p.get("vibe") or "") if not p.get("page") else ""; mark = None if p.get("page") else branding.mark({**raw, **p, "series": part}); mark_x, mark_y = W / 2, (onscreen.UNDER_Y if box else place["handle"]) * H
+    if box:
+        for q in P: q["focus"] = "fit"                                     # nothing is cropped, so nobody has to be followed
     card = None; line = routing.title(p.get("title"), p.get("vibe"), branding.channel_of(p)) if clean else ""
-    if line: import kdrama; card = kdrama.title_layer(line, float(p.get("title_y") or onscreen.LOW_Y))      # the line at y 64%, gone before the climax
+    if line: import kdrama; card = kdrama.title_layer(line, place["title"] if box else float(p.get("title_y") or onscreen.LOW_Y))      # the line at y 64%, gone before the climax
     step = min(R.get("step", .13), place["step"]); peak = co if co is not None and co < total else .6 * total; peak_img = None
     clip_title = line if clean else p.get("title") or p.get("hook_banner") or p.get("header") or ""
     out = path(p.get("out", f"output/{name}.mp4")); out.parent.mkdir(parents=True, exist_ok=True); vig = look.Vignette() if p.get("vignette", hyped) else None; speech = np.zeros(int(total * fps) + 2, bool); t1 = time.time(); shot = None
@@ -355,8 +359,8 @@ def main():
             img = look.flash(img, t, flashes, fps)
             for x in exposures:                                             # short white burst, like an over-exposed frame
                 if 0 <= t - x < .12: k = .75 * (1 - (t - x) / .12); img = cv2.addWeighted(img, 1 - k, np.full_like(img, 255), k, 0)
-            if card: img = img.copy(); onscreen.draw(img, card[0], card[1] + card[0].shape[1] / 2, card[2] + card[0].shape[0] / 2, t, hook_end)
             if box: img = img.copy(); img[:y0] = 0; img[y1:] = 0           # effects stay inside the frame; the margins stay pure black
+            if card: img = img.copy(); onscreen.draw(img, card[0], card[1] + card[0].shape[1] / 2, card[2] + card[0].shape[0] / 2, t, hook_end)
             if top_text or mark is not None or logo or pip is not None or hud or badge and t >= badge.at or debate and t >= debate.at or any(s.at <= t < s.end for s in stickers): img = img.copy()
             if hud: hud.draw(img, t)
             for s in stickers: s.draw(img, t)
@@ -382,7 +386,7 @@ def main():
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "layout": p.get("layout"), "caption_bottom": place["bottom"], **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "layout": p.get("layout"), "caption_bottom": place["bottom"], "boxed": bool(box), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
     cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")
     if not a.no_qa and not a.seconds:
