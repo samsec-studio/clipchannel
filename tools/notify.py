@@ -58,7 +58,15 @@ def fit(f, limit=47_000_000):
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(f), "-c:v", "libx264", "-preset", "medium", "-b:v", str(rate), "-maxrate", str(int(rate * 1.15)), "-bufsize", str(rate * 2), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", str(out)], check=True)
     return out
 
-CARDS = {}                                              # id of a clip -> the words for each platform, sent right after its video
+def note(path, channel, hook, source=""):
+    """All that stands under a preview (user, 2027-01-01): three lines, "@handle | 31 s | 9.1/10", the hook and the source. The words for the platforms, the credits and the receipt lie with the clip in the vault (clips/<id>.json), for the Worker and the Studio; no second message follows."""
+    import branding, golden
+    one = lambda s, n: re.sub(r"\s*https?://\S+", "", " ".join(str(s or "").split()))[:n].strip()
+    try: long = f"{float(subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', str(path)], capture_output=True, text=True, check=True).stdout):.0f} s"
+    except (OSError, ValueError, subprocess.CalledProcessError): long = ""
+    score = golden.said(path).get("score"); name = (branding.channels().get(channel) or {}).get("handle") or str(channel or "").replace("channel_", "")
+    return "\n".join([" | ".join(x for x in (name, long, f"{score:g}/10" if isinstance(score, (int, float)) else "") if x), f"Hook: {one(hook, 120) or 'none on this one'}", f"Source: {one(source, 120) or 'not noted'}"])
+
 RELEASE = "cloud-drop"                                  # where clips wait for approval, encrypted: a public repository's files can be downloaded by anyone
 
 def gh(*args): return subprocess.run(["gh", "release", *args], capture_output=True, text=True, check=True).stdout
@@ -90,7 +98,7 @@ def hold(path, post, meta):
     vid = hmac.new(os.environ["ARTIFACT_KEY"].encode(), str(post).encode(), "sha256").hexdigest()[:16]
     import r2
     if r2.ready():                                          # since 2027-01-01 every clip waits in the vault, so that the Worker can schedule it the moment you tap
-        try: shelve(path, vid, meta); CARDS[vid] = hook_lab.card(meta); return vid
+        try: shelve(path, vid, meta); return vid
         except (subprocess.CalledProcessError, RuntimeError, OSError, KeyError, ValueError) as x: print(f"the vault did not take the clip, so it waits in the release ({type(x).__name__})")
     try:
         with tempfile.TemporaryDirectory() as d:
@@ -101,10 +109,10 @@ def hold(path, post, meta):
             except subprocess.CalledProcessError: gh("create", RELEASE, "--title", RELEASE, "--notes", "Encrypted clips waiting for approval.", "--latest=false")
             gh("upload", RELEASE, str(locked), "--clobber")
     except (subprocess.CalledProcessError, OSError) as x: print(f"the clip could not be held for approval ({type(x).__name__})"); return None
-    CARDS[vid] = hook_lab.card(meta); return vid
+    return vid
 
 def video(path, caption="", approve=None, skip=None):
-    """approve: an id from hold() (a NEARR Reddit clip), "one:<id>" for a held clip of any account, or "drip:<id>" for a clip in the vault, puts the Approve button under the video, "like:<id>" one that only says "good" (a clip that is never posted). skip: the id for the Reject button, which teaches the harvester (tools/patterns.py)."""
+    """caption: notify.note(). approve: an id from hold() (a NEARR Reddit clip), "one:<id>" for a held clip of any account, or "drip:<id>" for a clip in the vault, puts the Approve button under the video, "like:<id>" one that only says "good" (a clip that is never posted). skip: the id for the Reject button, which teaches the harvester (tools/patterns.py)."""
     if not ready() or not cleared(path): return False
     f = Path(path)
     if f.stat().st_size > 49_000_000: f = fit(f)
@@ -114,9 +122,7 @@ def video(path, caption="", approve=None, skip=None):
     b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1440"), ("height", "2560"),
         *([("reply_markup", json.dumps({"inline_keyboard": [row]}, ensure_ascii=False))] if row else [])))
     body += f'--{b}\r\nContent-Disposition: form-data; name="video"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
-    sent = _post("sendVideo", body, f"multipart/form-data; boundary={b}"); words = CARDS.pop(skip, None)
-    if sent and words: _text(words)                         # belongs to the video above it, so it makes no second sound
-    return sent
+    return _post("sendVideo", body, f"multipart/form-data; boundary={b}")
 
 def document(path, caption="", rate=None):
     """rate: an id for the buttons Approve and Reject, which here only teach (tools/patterns.py). The untouched file (Telegram shows it as a file, not as a compressed preview). Bots may send 50 MB."""

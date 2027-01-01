@@ -73,11 +73,11 @@ def other_line(plan, note, channel):
 
 def other_song(plan, kind):
     """The plan cut to a song it never had, or None."""
-    import vibe_matcher
+    import story_arc, vibe_matcher
     old = weights.flat(Path(str(plan.get("music"))).stem); other = lambda k, t: weights.flat(Path(k).stem) != old; style = plan.get("style")
     if style == "cinema_landscape_90": return wide_song(plan, other)
     where = plan.get("climax_time") and plan.get("segments") and max(0.0, plan["climax_time"] - plan["segments"][0].get("start", 0))
-    key = vibe_matcher.match(plan.get("world") or plan.get("scene") or plan.get("preset") or kind, plan.get("vibe"), where or None, only=other)
+    key = vibe_matcher.match(story_arc.music(plan.get("story_arc_type")) or plan.get("world") or plan.get("scene") or plan.get("preset") or kind, plan.get("vibe"), where or None, only=other)
     if not key: return None
     plan = {**plan, "music": key}
     if style == "kdrama_velocity": import kdrama; plan["shots"] = kdrama.timed(plan["shots"], key)

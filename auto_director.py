@@ -248,7 +248,7 @@ def aura(url=None, yes=False, send=False):
         except (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, KeyError, SystemExit) as x: tried.append(outcome.reason(x) or f"could not be used ({type(x).__name__})"); print("skipped: " + tried[-1] + ("" if quiet else f": {str(x)[:200]}"), flush=True); continue
         finally: used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-400:]), encoding="utf-8")
         print("football aura: an edit was made", flush=True)
-        if send: import fetch_vault; held = fetch_vault.held(p, video, f"football_aura_{vid}"); sent = notify.ready() and notify.video(video, "football_aura for lumacue\nFOR REVIEW, not posted", approve=held and f"one:{held}", skip=held); print("sent to Telegram:", bool(sent)); return 0 if sent else 1
+        if send: import fetch_vault; held = fetch_vault.held(p, video, f"football_aura_{vid}"); sent = notify.ready() and notify.video(video, (lambda q: notify.note(video, "channel_lumacue", q.get("title"), q.get("source_channel") or q.get("credit") or q.get("source_title")))(json.loads(p.read_text(encoding="utf-8"))), approve=held and f"one:{held}", skip=held); print("sent to Telegram:", bool(sent)); return 0 if sent else 1
         return 0
     tried = tried or [outcome.reason(said) or "the search found no match clip that was not used before"]
     print("SKIPPED: no football clip passed the checks."); outcome.note("; ".join(dict.fromkeys(tried))[:300])
@@ -398,7 +398,8 @@ def direct(parts, W, f, off, lo, cap, title="", channel=None, hits=(), eye=None)
     Returns (parts, score, None) or (None, 0, why it was passed over). eye: a dict that gets everything the model said. Without a vision model the parts stay as they are (such a clip never gets past notify.cleared anyway)."""
     import visual_director
     if not visual_director.ready(): return parts, None, None
-    a, b = parts[0][0], parts[-1][1]; v = visual_director.judge(f, text([w for w in W if a <= w["s"] < b]), "stream", start=a - off, end=b - off, title=title, span=(min(lo, b - a), min(cap, b - a)), channel=channel, hits=hits, edit=eye is not None)
+    import story_arc
+    a, b = parts[0][0], parts[-1][1]; V = [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in W]; v = visual_director.judge(f, text([w for w in W if a <= w["s"] < b]), "stream", start=a - off, end=b - off, title=title, span=(min(lo, b - a), min(cap, b - a)), channel=channel, hits=hits, edit=eye is not None, script=story_arc.script(V, story_gate.energy(f), a - off, b - off) if eye is not None else None)
     if eye is not None: eye.update(v or {})
     if not v: return None, 0, "no vision model answered, so nobody could check the story"
     if not v["passed"]: return None, 0, visual_director.verdict(v)
@@ -431,11 +432,31 @@ def plan(ms, files, niche, out, cta=None, want=5):
         if len(top) == n: break
         _, s, m, f, off, W = q; end = off + story_gate.words_end(f); parts = widen(s["parts"], W, off, end, (lo + 1) / n, hi / n); full = whole(parts, W, off, end, STORY) if kind == "single" else parts; parts = resolve(full, W, end, max(hi / n + 14, min(STORY, story_gate.length(full) + 14)) if kind == "single" else hi / n + 14, 3.5 if kind == "single" else 2.0)
         if not parts: why = "it stops before the outcome"; print("  passed over: " + why); continue
-        import cut_points, extras, quality_gate, visual_director
+        import cut_points, extras, hook_lab, quality_gate, story_arc, visual_director
         once = visual_director.LOOKS == 1; eye = {} if once else None; x, y = parts[0][0] - off, parts[-1][1] - off      # one look for the story, the end and the graphics together (user, 2027-01-01)
-        parts, seen, no = direct(parts, W, f, off, lo if kind == "single" else 5.0, STORY, m.get("stream", ""), branding.channel_of({"niche": niche}), [t for t, _ in cut_points.peaks(story_gate.energy(f), x, y)] if once else (), eye)
+        whole_ = kind == "single" and niche == "streamers"                 # a streamer's story from what led up to it to the end of the reaction, 20 to 40 s (tools/story_arc.py; user, 2027-01-01)
+        if whole_:
+            parts = [[round(max(off, s["climax"] - story_arc.BACK), 2), round(min(end, s["climax"] + story_arc.ON), 2)]]; x, y = parts[0][0] - off, parts[-1][1] - off; eye = {} if eye is None else eye
+            if y - x < story_arc.LEAST: why = "the footage is too short for a whole story"; print("  passed over: " + why); continue
+        parts, seen, no = direct(parts, W, f, off, story_arc.LEAST if whole_ else lo if kind == "single" else 5.0, story_arc.MOST if whole_ else STORY, m.get("stream", ""), branding.channel_of({"niche": niche}), [t for t, _ in cut_points.peaks(story_gate.energy(f), x, y)] if once else (), eye)
         if no: why = no; print("  passed over: " + (no if not os.environ.get("GITHUB_ACTIONS") else "no hook, build-up and payoff")); continue
-        if kind == "single":                                               # the setup and the whole reaction: seen, heard and then held by hard rules (user, 2027-01-01)
+        if whole_ and eye:
+            if not eye.get("arc"): why = "nobody could say what kind of story it is"; print("  passed over: " + why); continue
+            V = [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in W]; peak = eye["climax_sec"]; E = story_gate.energy(f); cuts = None
+            for S_ in ([eye["segments"]] if eye.get("segments") else []) + [None]:      # first with the edit list of the model, then the plain stretch
+                a_, b_ = (S_[0]["start"], S_[-1]["end"]) if S_ else (eye["setup_start"], eye["end_sec"]); out_ = sum(v - u for u, v in story_arc.gaps(S_, V, a_, b_, peak)); no = None
+                got = story_arc.bounds(a_, b_, peak, V, max(0.0, x), end - off)
+                if got: got, no = cut_points.lock(f, V, *got, peak, hi=end - off, least=story_arc.LEAST, cap=story_arc.MOST + out_, seen={**eye, "setup_start": got[0], "end_sec": got[1]} if "closed" in eye else None)
+                else: no = "the footage is too short for a whole story"
+                if got and not no and S_: got = (got[0], story_arc.linger(got[1], V, E, peak, end - off)); cuts = story_arc.cut(S_, V, *got, peak)
+                if cuts: break
+            if got and got[1] - got[0] < story_arc.LEAST - .3: no = "its story is shorter than 20 seconds"
+            if no: why = no; print("  passed over: " + no); continue
+            s["climax"] = min(got[1] + off - 1, max(got[0] + off + 1, peak + off)); parts = resolve([[round(p + off, 2), round(q + off, 2)] for p, q in cuts] if cuts else story_arc.parts(round(got[0] + off, 2), round(got[1] + off, 2), W, E, s["climax"], off), W, end, story_arc.MOST)
+            s["zooms"] = [round(q["start"] + off, 2) for q in eye["segments"] if q["zoom"]][:2] if cuts else []; print(f"  edit list: {len(parts)} pieces, {story_gate.length(parts):.1f} s" + ("" if cuts else " (the plain stretch)"))
+            if not parts: why = "it stops before the outcome"; print("  passed over: " + why); continue
+            s["arc"], s["vibe"] = eye["arc"], eye.get("vibe")
+        elif kind == "single":                                             # the setup and the whole reaction: seen, heard and then held by hard rules (user, 2027-01-01)
             got, no = cut_points.lock(f, [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in W], parts[0][0] - off, parts[-1][1] - off, s["climax"] - off, hi=end - off, least=lo, cap=STORY, seen=eye)
             if no: why = no; print("  passed over: " + no); continue
             parts = cut_points.refit(parts, round(got[0] + off, 2), round(got[1] + off, 2))
@@ -454,11 +475,13 @@ def plan(ms, files, niche, out, cta=None, want=5):
             g = {"source": f, "offset": off, "source_url": m["url"], "start": q[0], "end": q[1], "hype_words": s["hype_words"], "tension": .7}
             if len(q) > 2: g["speed_ramp"] = [{"start": q[0], "end": q[1], "speed": q[2]}]
             if i: g["transition"] = "none" if abs(q[0] - parts[i - 1][1]) < .06 else "cut"
-            if q[0] <= c < q[1]: g.update(climax_time=c, punch=[c], shake=[c])
+            if hits := [max(z, q[0]) + .05 for z in s.get("zooms") or [] if q[0] - .6 <= z < q[1] - .5 and abs(z - c) > 1.5]: g["punch"] = hits      # zoom_punch of the edit list
+            if q[0] <= c < q[1]: g.update(climax_time=c, punch=[*g.get("punch", []), c], shake=[c])
             seg.append(g)
-        more = s.get("extras") or {}; info = meta(used, niche, [], "clip", more.get("hook")); doom = branding.channel_of({"niche": niche}) == "channel_doomroast"
-        if doom: seg[-1]["linger"] = 3.5                                   # 3.5 s past the punchline's pause, so the talk finishes (user, 2026-12-30)
-        return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": not doom, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c, **({"extras": more} if more else {})}, used, info
+        more = s.get("extras") or {}; info = meta(used, niche, [], "clip", more.get("hook")); arc = s.get("arc"); info["title"] = story_arc.line(info["title"], arc) if arc else info["title"]; doom = branding.channel_of({"niche": niche}) == "channel_doomroast"
+        if arc: seg[-1]["linger"] = 0                                      # the end was looked for and checked: nothing is added and nothing taken away
+        elif doom: seg[-1]["linger"] = 3.5                                   # 3.5 s past the punchline's pause, so the talk finishes (user, 2026-12-30)
+        return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": not doom, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c, **({"extras": more} if more else {}), **({"story_arc_type": arc, "vibe": s.get("vibe"), **({"hook_banner": info["title"]} if hook_lab.good_line(info["title"]) else {})} if arc else {})}, used, info
     seg, labels = [], []
     for k, (s, m, f, off, parts, _) in enumerate(reversed(top)):                # the best one last, as #1
         r = n - k; l = label(s["words"], s["climax"] - off, labels); labels.append(l); c = s["climax"]

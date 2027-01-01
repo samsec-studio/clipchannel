@@ -7,7 +7,7 @@ import cv2, numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import caps, look, mixer, onscreen, speech as talk, story_gate, style
 import hud as overlays
-import acts, branding, cover_maker, hook_lab, promo, routing, series, signatures
+import acts, branding, cover_maker, hook_lab, promo, routing, series, signatures, story_arc
 import beat_physics, extras, hook_optimizer, notify, split_hook, sponsor
 from common import CAS, FLASH, FONTS, LOOP, POP, SWS, hear, master, payoff_first, rate, tags
 from caps import key
@@ -16,6 +16,8 @@ from look import U, W, H
 
 ROOT = Path(__file__).resolve().parent.parent; SR = mixer.SR
 DENOISE, SHARP = "hqdn3d=1.2:1.2:5:5", CAS          # light denoise, then sharpen; on the footage only, never on text
+WARM = "colortemperature=temperature=5700:mix=0.4:pl=0.4,vibrance=intensity=0.15"      # a warm story (tools/story_arc.py; user, 2027-01-01): its natural colours, a touch warmer, instead of POP
+SOFT = 20                                                                  # pictures in which it dissolves into its opening
 CUT_SOUND = {"zoom": "whoosh", "whip": "whoosh_fast", "flash": "impact", "glitch": "glitch", "vblur": "whoosh_fast", "white": "impact"}
 EMO = look.EMO
 def run(c, **k): return subprocess.run(c, check=True, capture_output=True, **k).stdout
@@ -145,9 +147,10 @@ def main():
     climax = p.get("climax_time"); cs = p.get("climax_seg", next((i for i, s in enumerate(p["segments"]) if climax is not None and s["start"] <= climax < s["end"]), None)); cold = p.get("hook_cold_open")
     if cold:
         s = p["segments"][cs or 0]; st = cold.get("start", (climax if climax is not None else s["end"]) - 1.1); piece("cold", -1, s, st, st + cold.get("dur", 1.5)); piece("freeze", -1, s, st, st + cold.get("freeze", .4))
+    warm = story_arc.warm(p) and onscreen.streamer(p) and a.mode != "ranking"      # a celebration, something kind, a speech (tools/story_arc.py; user, 2027-01-01): no flash, no shake, no bass, no skull; it dissolves into its opening
     three = onscreen.three_acts(p) and a.mode != "ranking"                   # a streamer or IRL clip told in three acts (tools/acts.py; user, 2027-01-01): it begins with its setup, without a flash of the climax
     ahead = None                                                           # Doomroast (user, 2026-12-31): the action of the climax for 0.75 s, a white flash of two frames, then the video from its start
-    if not cold and climax is not None and cs is not None and branding.channel_of(p) == "channel_doomroast" and not (p.get("ranks") or p.get("four_acts") or p.get("variant") or three) and p.get("flash_first", True):
+    if not cold and climax is not None and cs is not None and branding.channel_of(p) == "channel_doomroast" and not (p.get("ranks") or p.get("four_acts") or p.get("variant") or three or story_arc.arc(p)) and p.get("flash_first", True):
         s = p["segments"][cs]; f, o = src_of(s); ahead = payoff_first(climax, p["segments"][0]["start"] if src_of(p["segments"][0]) == (f, o) else climax - 99, sum(q["end"] - q["start"] for q in p["segments"]), [(w["s"] + o, w["e"] + o) for w in info[f][1]])
         if ahead is not None and ahead + FLASH <= s["end"]: piece("ahead", -1, {**s, "mute": True, "see": None, "smooth": False}, ahead, ahead + FLASH)
         else: ahead = None
@@ -183,10 +186,10 @@ def main():
     def source(t):
         """The footage at second t of the clip: (its second on the clock of the plan, the segment, the piece)."""
         q = next((q for q in P if q["kind"] == "main" and q["at"] <= t < q["at"] + q["n"] / fps), None); return (q["a"] + (t - q["at"]) * q["speed"], q["seg"], q) if q else None
-    if three and P:                                                        # it stops on its last word (or on the climax, when that comes later) and stands still there
+    if three and P:                                                        # it stops on its last word (or on the climax, when that comes later) and stands still there; a story whose end was looked for (story_arc_type) stops where its reaction is over
         W_ = heard(); q = P[-1]; last = max((w["e"] for w in W_ if w["piece"] == len(P) - 1), default=None); stop = [q["a"] + (last - q["at"]) * q["speed"] + .3] if last is not None else []
         if climax is not None and q["a"] <= climax < q["b"]: stop.append(climax + 1.5)
-        if stop and q["a"] + 1 < max(stop) < q["b"] - .1: q["b"] = max(stop); total = layout()
+        if stop and not story_arc.arc(p) and q["a"] + 1 < max(stop) < q["b"] - .1: q["b"] = max(stop); total = layout()
         def look_at(times):
             O = []
             for t in times:
@@ -211,7 +214,7 @@ def main():
     if want == "auto":
         import mood_matcher, weights
         weights.at(branding.channel_of(p))
-        want = mood_matcher.choose(p.get("preset") or "streamer_hype", quiet=False, anchor=anchor, total=total, kind=p.get("scene") or p.get("preset") or "streamer_hype", vibe=p.get("vibe"))
+        want = mood_matcher.choose(p.get("preset") or "streamer_hype", quiet=False, anchor=anchor, total=total, kind=story_arc.music(story_arc.arc(p)) or p.get("scene") or p.get("preset") or "streamer_hype", vibe=p.get("vibe"))
         if not want: sys.exit("Not rendered: " + vibe_matcher.NO_SONG + ".")      # no song of the right feeling: no video, never a wrong one
     if want:
         music = mixer.pick(anchor, total, want); beat = music[1]
@@ -282,6 +285,7 @@ def main():
     exposures = [x for x, _ in events("exposures")]
     if D:                                                                  # act 1 is calm; the turn comes closer like a second camera; the colours of tools/acts.py replace the beat flashes
         flashes, exposures = [], []; quiet = lambda L: [x for x in L if x > D["turn"] + .5 and (still_at is None or x < still_at)]; punch = sorted([*quiet(punch), D["turn"]]); jumps, shakes = quiet(jumps), quiet(shakes)
+    if warm: flashes, exposures, punch, jumps, shakes, hype = [], [], [], [], [], {}
     pulse = R.get("pulse"); pulse_at = []                                   # a calm preset: no bursts or beat flicker, one soft push-in on the climax
     if pulse: flashes, exposures = [], []; pulse_at = [co] if co is not None and co < total else []
     tight = p.get("max_zoom", 1.02 if p.get("ranks") else None)             # a ranking keeps the natural framing: 100% to 102%, never more
@@ -325,17 +329,20 @@ def main():
         if freeze: cues += [(freeze["at"], "riser_1s", -13), (freeze["at"], "boom", -8)]
         cues += [(x, "boom" if r == 1 else "ding", -12 if r == 1 else -16) for x, r, _ in ranks]
     bed = None; strong = []
+    if warm: cues, cutout = [(x, q["sound"], q.get("db", -11)) for x, q in events("sfx")], None      # the song and the real voices alone
     if D:                                                                  # the words leave the middle when faces are there and none lower down (user, 2027-01-01): measured, and where no face is found the vision model's word counts
         F = extras.faces([(q["src"], q["a"] - q["offset"], q["b"] - q["offset"], (0, 0, *info[q["src"]][0][:2])) for q in P if q["kind"] == "main"][:6]); c_ = more.get("covered") or {}
         if (extras.over_face(F, .46, .54) or not any(F) and c_.get("center")) and not extras.over_face(F, .63, .71) and not c_.get("bottom"): p["words_low"] = True
         strong = acts.write(work_ / f"{name}.ass", D, [w for w in words if not D["cues"] or w["s"] >= D["turn"] - .05], still_at or total, {**{k: c for k, c in hype.items() if c in acts.TONES}, **D["hot"]}, onscreen.places(p)["y"]); bed = None if more.get("mood") in ("raw_original_only", "comedic_pause") else acts.underscore(D["turn"], SR, more.get("mood")); cutout = (0, max(0, D["turn"] - .02))
         cues = [(q["at"], CUT_SOUND[q["trans"]], -15) for q in P if q["trans"] in CUT_SOUND] + [(x, q["sound"], q.get("db", -11)) for x, q in events("sfx")] + [(D["turn"], "riser_1s", -15), (D["turn"], "sub_drop", -7), (D["turn"], "impact", -11)] + [(x, "impact", -18) for x, _ in strong] + ([(still_at, "boom", -6), (still_at, "sub_drop", -6)] if still_at is not None else [])
     if clean: import dsp, zlib; cues = [(x, n, d - 4) for x, n, d in dsp.snap(co if co is not None else .6 * total, (), (), zlib.crc32(name.encode()))]      # one quiet riser into the drop and one hit on it, nothing else
-    cues += signatures.cue(branding.channel_of(p), co)                        # the short sound of the account (config/brand_signatures.json)
+    cues += [] if warm else signatures.cue(branding.channel_of(p), co)                        # the short sound of the account (config/brand_signatures.json)
     cues = [q for q in cues if q[0] < total]; P = [q for q in P if q["at"] < total]
     for q in P: q["n"] = min(q["n"], int(round((total - q["at"]) * fps)))
-    pause = (max(0, co - .7), co + .03) if more.get("mood") == "comedic_pause" and not natural and onscreen.streamer(p) and co is not None and co < total - .5 and (not D or co > D["turn"] + 1.5) else None      # the song holds its breath before the punchline
-    drop = still_at if D else to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, extras.ducked(more, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16)))), clean, co, loop, bed, pause); loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75), loop=loop)
+    pause = (max(0, co - .7), co + .03) if more.get("mood") == "comedic_pause" and not natural and not warm and onscreen.streamer(p) and co is not None and co < total - .5 and (not D or co > D["turn"] + 1.5) else None      # the song holds its breath before the punchline
+    drop = still_at if D else to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, extras.ducked(more, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16)))), clean, co, loop and not warm, bed, pause)
+    if warm and loop: n_ = min(len(sound) // 4, int(.9 * SR)); sound[-n_:] *= np.linspace(1, 0, n_, dtype=np.float32)[:, None] ** .7      # it goes out softly
+    loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75), loop=loop)
     (work / f"{path(p.get('out', f'output/{name}.mp4')).stem}.words.json").write_text(json.dumps(phrases(words), ensure_ascii=False), encoding="utf-8")      # for global_twin.py
     if p.get("subtitle_twin"): words = split(p["subtitle_twin"])          # translated subtitles; cuts and effects stay as they were
     behind = [look.BehindText(p["hook"], freeze["at"] + freeze["n"] / fps if freeze else 0, 2.6)] if p.get("text_behind_subject") and p.get("hook") else []; h0 = freeze["at"] + freeze["n"] / fps if freeze else 0
@@ -354,7 +361,7 @@ def main():
     if line: import kdrama; card = kdrama.title_layer(line, place["title"] if box else float(p.get("title_y") or onscreen.LOW_Y))      # the line at y 64%, gone before the climax
     step = min(R.get("step", .13), place["step"]); peak = co if co is not None and co < total else .6 * total; peak_img = None
     clip_title = line if clean else p.get("title") or p.get("hook_banner") or p.get("header") or ""
-    out = path(p.get("out", f"output/{name}.mp4")); out.parent.mkdir(parents=True, exist_ok=True); vig = look.Vignette() if p.get("vignette", hyped) else None; speech = np.zeros(int(total * fps) + 2, bool); t1 = time.time(); shot = None
+    out = path(p.get("out", f"output/{name}.mp4")); out.parent.mkdir(parents=True, exist_ok=True); vig = look.Vignette() if p.get("vignette", hyped and not warm) else None; speech = np.zeros(int(total * fps) + 2, bool); t1 = time.time(); shot = None
     for w in words: speech[int(w["s"] * fps):int(w["e"] * fps) + 3] = True
     logo = sponsor.logo(); pip = None; pip_x, pip_y = int(36 * U), int((.40 if p.get("ranks") else .16) * H)        # a ranking keeps its leaderboard on top
     if not D and split_hook.wanted(p, co):
@@ -364,9 +371,9 @@ def main():
     blur_at.update({x: False for x, _, _ in ranks if x > 0 and x not in blur_at})
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.5f}", "-i", "-", "-i", f"{name}.wav", "-vf", f"ass={name}.ass:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), *tags(clip_title, branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, cwd=work)
     pic = acts.skull() if still_at is not None else None
-    film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()), loop)
+    film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()), loop, soft=SOFT if warm or story_arc.arc(p) in story_arc.ROAST else 0)
     import speaker
-    grade = p.get("tune", {}).get("grade"); table = f"lut3d={style.lut(grade)}" if grade else POP      # one look for every preset; "tune" is only for tests
+    grade = p.get("tune", {}).get("grade"); table = f"lut3d={style.lut(grade)}" if grade else WARM if warm else POP      # one look for every preset; "tune" is only for tests
     for k, q in enumerate(P):
         safe = 0; sw, sh, _ = info[q["src"]][0]; dh = min(sh, 2160) // 2 * 2; own = info[q["src"]][0][2]; own = own if own <= 60.5 else own / 2; dw = int(round(sw * dh / sh / 2) * 2); shown = q["a"] if q.get("see") is None else q["see"]; st = shown - q["offset"];      # see: the picture of another moment (a listener) while the voices run on
         nxt = P[k + 1] if k + 1 < len(P) else None; f0 = int(round(q["at"] * fps))
@@ -443,7 +450,7 @@ def main():
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "stream": onscreen.streamer(p), "source_least": __import__("quality_gate").least_lines(p), "layout": p.get("layout"), "caption_bottom": place["bottom"], "boxed": bool(box), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), **({"acts": {"turn": round(D["turn"], 3), "still": still_at and round(still_at, 3), "cues": [c["text"] for c in D["cues"]], "washes": strong}} if D else {}), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "stream": onscreen.streamer(p), "source_least": __import__("quality_gate").least_lines(p), "layout": p.get("layout"), "caption_bottom": place["bottom"], "boxed": bool(box), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), **({"warm": True} if warm else {}), "arc": story_arc.arc(p), **({"acts": {"turn": round(D["turn"], 3), "still": still_at and round(still_at, 3), "cues": [c["text"] for c in D["cues"]], "washes": strong}} if D else {}), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
     cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")
     if not a.no_qa and not a.seconds:

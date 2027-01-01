@@ -253,12 +253,6 @@ def caption(meta):
     if title and rest.startswith(title): rest = rest[len(title):].strip()
     return "\n\n".join(x for x in (first, rest) if x)
 
-def card(meta):
-    """The words to copy, as one Telegram message."""
-    import series
-    meta = {**meta, "next": f"{n} (the number is given when it is posted)" if (n := series.coming(meta.get("channel"), meta.get("series"))) else ""}
-    return "\n\n".join(f"{name}\n{meta[k]}" for name, k in (("📺 Series", "next"), ("▶️ YouTube title", "youtube_title"), ("📸 Instagram", "instagram"), ("🎵 TikTok", "tiktok"), ("💬 First comment", "comment"), ("🔥 Line to argue about (stands in the caption)", "debate"), ("🎆 Line of the day (stands in the caption, only on these days)", "wave"), ("📤 Share line (stands in the caption)", "cta")) if meta.get(k))
-
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     if len(sys.argv) < 2: sys.exit(__doc__)

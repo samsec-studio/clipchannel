@@ -243,13 +243,12 @@ def streamers(n):
         p = cut(m)
         if p: made += 1; yield p
 
-SLICE = 20                                                                 # seconds of a stream that come through the proxy for one moment (user, 2027-01-01: 15 to 20)
 def cut(m, after=45, files=None):
     """The plan of one moment of a stream, its footage downloaded and looked at, or None. files: [(file, offset)] that lie here already (Twitch clips)."""
     import auto_director as director, promo, slices, vod_miner, youtube_scheduler as yts
     vid = f"{m['video']}_{int(m['start'])}"; cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8"))
     a, b = max(0, m["start"] - 15), m["end"] + after
-    if tube_proxy.on(): m = {**m, "end": min(m["end"], m["start"] + SLICE - 3)}; a, b = m["start"] + 1, m["start"] + SLICE - 3      # paid data: the replayed place and nothing round it (slices.PAD adds two seconds on each side)
+    import story_arc; a, b = min(a, max(0, m["start"] - story_arc.BACK)), m["end"] + (story_arc.ON if tube_proxy.on() else max(after, story_arc.ON))      # 60 to 90 s round the moment (user, 2027-01-01): what led up to it, the peak and the whole reaction; the file is deleted as soon as the cut is stored
     try: files = files or slices.fetch_all([(m["url"], a, b)], vod_miner.yt, easy=True); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
     except (*SLOW, director.Unresolved) as x:
         skipped(outcome.reason(x) or str(x)[:120])
@@ -280,8 +279,8 @@ def by_words(M):
         except (TypeError, KeyError, ValueError): return 0.0
     return [M[i] for i in sorted(range(len(M)), key=lambda i: -rate(i))] if isinstance(R, dict) else M
 
-def streams(urls, yes, most=99, share=1.0):
-    """Up to twelve places of each stream that was picked by hand (user, 2027-01-01), through the same story, graphics and quality checks as every other clip. Packages stored."""
+def streams(urls, yes, most=99, share=1.0, only=None):
+    """only: the places ("video_second") that are wanted, no others. Up to twelve places of each stream that was picked by hand (user, 2027-01-01), through the same story, graphics and quality checks as every other clip. Packages stored."""
     import fastslice, vod_miner, youtube_scheduler as yts
     kept = 0; L = []; seen = json.loads(MINED.read_text(encoding="utf-8")) if MINED.exists() else {}; parts = ROOT / "temp/slices"
     for url in urls:
@@ -291,7 +290,7 @@ def streams(urls, yes, most=99, share=1.0):
             skipped(outcome.reason(x) or str(x)[:140])
             if tired(WHY[-1]): return 1
             continue
-        M = [m for m in M if f"{m['video']}_{int(m['start'])}" not in seen]; print(f"{vod_miner.video_id(url)}: {len(M)} places, chosen by: {how}", flush=True)
+        M = [m for m in M if f"{m['video']}_{int(m['start'])}" not in seen and (only is None or f"{m['video']}_{int(m['start'])}" in only)]; print(f"{vod_miner.video_id(url)}: {len(M)} places, chosen by: {how}", flush=True)
         for m in M: print(f"  {vod_miner.hms(m['start'])}-{vod_miner.hms(m['end'])}  {m['score']:.2f}", flush=True)
         if M: L.append(M)
     def one(m):
@@ -338,12 +337,29 @@ def diary(save=False):
     for n, v in (r2.get_json("state/youtube_diary.json") or {}).items():
         if DIARY.match(n): (D / n).write_text(json.dumps(v, ensure_ascii=False), encoding="utf-8")
 
-def youtube():
+AGAIN = "state/stream_redo.json"                                              # in the vault: places ("video_second") that are fetched and cut once more, for example because their clip was only a fragment
+def redo():
+    """The places on that list, before all others. Each stays there until it was stored or refused for good. How many are left."""
+    want = set(r2.get_json(AGAIN) or [])
+    if not want: print("youtube: nothing to make again"); return 0
+    import youtube_scheduler as yts
+    name = lambda u: f"{u['video']}_{int(u['start'])}"; h = yts.history(); h["used"] = [u for u in h.get("used", []) if name(u) not in want]; yts.save(h)
+    if MINED.exists(): MINED.write_text(json.dumps({k: v for k, v in json.loads(MINED.read_text(encoding="utf-8")).items() if k not in want}, indent=1), encoding="utf-8")
+    WHY.clear()
+    try: streams([f"https://www.youtube.com/watch?v={v}" for v in sorted({w[:11] for w in want})], True, only=want)
+    except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
+    except Exception as x: skipped(outcome.where(x))
+    stored_ = {name(u) for u in yts.history().get("used", [])}; no_ = json.loads(MINED.read_text(encoding="utf-8")) if MINED.exists() else {}; left = sorted(w for w in want if w not in stored_ and w not in no_); r2.put_json(AGAIN, left); diary(save=True)
+    print(f"youtube: {len(want)} places to make again, {TAKEN} stored, {len(left)} left" + told()); return len(left)
+
+def youtube(again=False):
     """The cloud's own YouTube harvest (user, 2027-01-01): short slices of the long streams the user picked, for Doomroast, and the search lanes of "lanes" in the config (none since the same day: Lumacue and NEARR live on Telegram, Mega and Google Drive, which cost nothing). Lines that start with "youtube:" hold numbers only."""
     if not tube_proxy.on(): print("youtube: the free tunnel does not stand, so nothing is asked"); return 0
     import auto_director as director
     if not director.awake(): print("youtube: " + director.ASLEEP); return 0
-    cfg = sources()["youtube_cloud"]; diary(); book = ROOT / "state/stream_taken.json"; taken = json.loads(book.read_text(encoding="utf-8")) if book.exists() else {}; total = 0
+    cfg = sources()["youtube_cloud"]; diary(); redo()
+    if again: return 0
+    book = ROOT / "state/stream_taken.json"; taken = json.loads(book.read_text(encoding="utf-8")) if book.exists() else {}; total = 0
     for g in cfg["streams"]:
         mine = taken.setdefault(g["name"], {"stored": 0, "done": False}); left = min(cfg["a_run"], g["most"] - mine["stored"])
         if mine["done"] or left <= 0: print(f"youtube: {g['name']}: finished, {mine['stored']} stored"); continue
@@ -512,14 +528,14 @@ def telegram():
     except (*SLOW, r2.R2Error) as x: print(f"  telegram: {type(x).__name__}", flush=True)
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); ap.add_argument("--youtube", action="store_true", help="GitHub only: the harvest through the proxy"); ap.add_argument("--twitch", action="store_true", help="GitHub only: the week's most watched Twitch clips for Doomroast, without the proxy"); ap.add_argument("--stream", nargs="+", metavar="URL", help="up to 12 places of each of these streams, for Doomroast"); ap.add_argument("--most", type=int, default=99, help="with --stream: stop after so many packages"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--redo", action="store_true", help="with --youtube: only the places of state/stream_redo.json"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); ap.add_argument("--youtube", action="store_true", help="GitHub only: the harvest through the proxy"); ap.add_argument("--twitch", action="store_true", help="GitHub only: the week's most watched Twitch clips for Doomroast, without the proxy"); ap.add_argument("--stream", nargs="+", metavar="URL", help="up to 12 places of each of these streams, for Doomroast"); ap.add_argument("--most", type=int, default=99, help="with --stream: stop after so many packages"); a = ap.parse_args()
     global LIBRARY
     LIBRARY = a.library
     if os.environ.get("GITHUB_ACTIONS"): import visual_director; visual_director.LOOKS = 1      # looking for footage asks once; the finished video is looked at three times (user, 2027-01-01)
     if not r2.ready(): sys.exit("The vault is not set up yet. Missing in .env: " + ", ".join(r2.missing()) + "\nThe steps are in CLOUDFLARE_SETUP.md.")
     if a.youtube:
         if not a.yes: sys.exit("Add --yes: this one downloads.")
-        return youtube()
+        return youtube(a.redo)
     if a.twitch:
         if not a.yes: sys.exit("Add --yes: this one downloads.")
         return twitch()

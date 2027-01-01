@@ -108,7 +108,7 @@ def pick(keep, niche="", review=False):
         f.with_suffix(".txt").write_text(f"{r['title']}\n\n{r['description']}\n\nTags: {', '.join(r['tags'])}\n", encoding="utf-8")
         h.setdefault("used", []).append({**r["moment"], "made": f"auto_{time.strftime('%Y%m%d_%H%M')}_{r['niche']}"}); yts.save(h)
         held = None if review or os.environ.get("UPLOAD") == "true" else notify.hold(f, f"{r['moment']['video']}_{int(r['moment']['start'])}", {**r.get("words", {}), "title": r["title"], "description": r["description"], "tags": r["tags"], "niche": r["niche"], "features": r.get("features") or {}, "channel": os.environ.get("CHANNEL") or insta.channel_for(r["niche"])})      # waits for "Approve & Schedule All"
-        if notify.ready(): print("  sent to Telegram" if notify.video(f, f"{r['title']}\n" + ("FOR REVIEW, not posted\n" if review or held else "") + (f"vision {r['vision']}/100, " if r.get("vision") is not None else "") + f"picture and sound {r['score']}", approve=held and f"one:{held}", skip=held) else "  not sent")
+        if notify.ready(): print("  sent to Telegram" if notify.video(f, notify.note(f, os.environ.get("CHANNEL") or insta.channel_for(r["niche"]), r["title"], r["moment"].get("who") or r["moment"].get("full")), approve=held and f"one:{held}", skip=held) else "  not sent")
         if not review and not held: vault_scheduler.add(f, False, r["niche"], r["title"], r["description"], r["tags"]); h = yts.history()
     if review: return
     if os.environ.get("UPLOAD") == "true" and won: reel(won[0], win / winner_name(won[0]))

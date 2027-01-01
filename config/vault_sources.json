@@ -1,7 +1,7 @@
 {
  "_help": "What each account is made of. fetch_vault.py (this PC) takes the pillars of an account in turns: the one used longest ago comes first. engine: scene = one whole scene, as long as the story needs, inside 'seconds'; velocity = the fast two-act drama edit; streamers = moments of the creators' own streams; football = one athlete as the full widescreen edit (cinema_landscape_90); reddit = made on GitHub by the couples / chaos jobs, also in turns. A video with a logo or subtitles burned in is passed over. 'off': true switches a pillar off. Rights holders can mute, block or strike clips.",
  "tries": 5,
- "_youtube_cloud": "What harvest_vault.yml takes from YouTube through the user's proxy (fetch_vault.py --youtube). streams: long videos picked by the user, most = packages from each line in all, a_run = at most so many in one run, so that all get their turn. Each moment is one slice of 20 seconds at the most. lanes: accounts whose YouTube searches may use the proxy too (none: 3 GB have to last two weeks, and a pack is large). The daily limit for everything stands in tools/tube_proxy.py (DAY).",
+ "_youtube_cloud": "What harvest_vault.yml takes from YouTube through the free tunnel (fetch_vault.py --youtube). streams: long videos picked by the user, most = packages from each line in all, a_run = at most so many in one run, so that all get their turn. Each moment is one slice of 60 to 90 seconds (tools/story_arc.py: BACK, ON), deleted as soon as its cut is stored. lanes: accounts whose YouTube searches may use the tunnel too (none). The daily limit for everything stands in tools/tube_proxy.py (DAY).",
  "youtube_cloud": {"a_run": 4, "lanes": [], "streams": [
   {"name": "speed 1", "most": 12, "urls": ["https://www.youtube.com/watch?v=VnK2QEnDGjw"]},
   {"name": "kai", "most": 10, "urls": ["https://www.youtube.com/watch?v=EvQsm3loY4I", "https://www.youtube.com/watch?v=TyuRq9LhaGo"]},
@@ -11,7 +11,7 @@
   {"name": "caseoh", "usual": true, "most": 8, "urls": ["https://www.youtube.com/watch?v=HkvosUZZsF4"]},
   {"name": "fanum", "usual": true, "most": 6, "urls": ["https://www.youtube.com/watch?v=eeB4ruWBre8", "https://www.youtube.com/watch?v=XNEIGhaTdsU"]}]},
  "_twitch_clips": "What harvest_vault.yml takes from Twitch for Doomroast, free and without the proxy (fetch_vault.py --twitch; user, 2027-01-01). streamers: whose most watched clips of the last 24 hours are asked for, then those of the week; seconds = how long a clip may be; telegram: public channels whose newest posts link to Twitch clips; a_run = packages in one run, each = of one streamer, looks = clips that are downloaded and looked at, most = packages that may wait. A clip needs views_a_day like every streamer video.",
- "twitch_clips": {"a_run": 6, "each": 3, "looks": 30, "seconds": [15, 45], "most": 20, "telegram": ["livestreamfail"], "streamers": [
+ "twitch_clips": {"a_run": 6, "each": 3, "looks": 30, "seconds": [20, 45], "most": 20, "telegram": ["livestreamfail"], "streamers": [
   {"name": "Speed", "full": "IShowSpeed", "login": "ishowspeed"},
   {"name": "Kai Cenat", "login": "kaicenat"},
   {"name": "CaseOh", "login": "caseoh_"},

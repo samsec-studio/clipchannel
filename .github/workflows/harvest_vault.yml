@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "What to harvest. memes: Reddit posts and the videos of Telegram meme channels; youtube test: one short part through the free tunnel; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
+        description: "What to harvest. memes: Reddit posts and the videos of Telegram meme channels; youtube redo: only the places of state/stream_redo.json once more; youtube test: one short part through the free tunnel; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
         type: choice
-        options: [all, mega, twitch, youtube, youtube test, link test, mega check, memes]
+        options: [all, mega, twitch, youtube, youtube redo, youtube test, link test, mega check, memes]
         default: all
 permissions:
   contents: read
@@ -155,7 +155,7 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
-  youtube:                          # slices of 20 seconds from the user's streams for Doomroast, through a free Cloudflare WARP tunnel on the machine itself (user, 2027-01-01: nothing is paid any more). Without the tunnel nothing is asked
+  youtube:                          # whole moments (about a minute round each place) from the user's streams for Doomroast, through a free Cloudflare WARP tunnel on the machine itself (user, 2027-01-01: nothing is paid any more). Without the tunnel nothing is asked
     name: YouTube
     if: ${{ inputs.only != 'link test' && inputs.only != 'mega check' && inputs.only != 'mega' && inputs.only != 'twitch' && inputs.only != 'memes' }}
     runs-on: ubuntu-latest
@@ -193,10 +193,11 @@ jobs:
           YT_PROXY_URL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_URL || '' }}
           YT_PROXY_POOL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_POOL || '' }}
           PAID_PROXY_MB: ${{ vars.PAID_PROXY_MB }}
+          ONLY: ${{ inputs.only }}
         run: |
           mkdir -p temp logs plans work state
           python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
-          python fetch_vault.py --yes --youtube > logs/youtube.txt 2>&1 || python tools/outcome.py logs/youtube.txt
+          python fetch_vault.py --yes --youtube $([ "$ONLY" = "youtube redo" ] && echo --redo) > logs/youtube.txt 2>&1 || python tools/outcome.py logs/youtube.txt
           grep -E "^youtube: " logs/youtube.txt | tee counts.txt || true      # numbers and general reasons only: this log is public
           { echo "## YouTube"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
       - name: Wipe logins and temporary files

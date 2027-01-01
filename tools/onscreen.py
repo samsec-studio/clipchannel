@@ -2,7 +2,7 @@
   Where    12% of the width stays free left and right (the buttons of TikTok and Instagram); no hook or subtitle above y 16% or below y 70%
   Hook     Doomroast at y 22%, Lumacue drama and anime and NEARR at y 64%; in with a small pop of 0.15 s, gone between 3.8 and 4.2 s, so that the climax plays on a clean picture. The wide sport edit has none
   Words    what is said, two or three words at y 64%, the spoken one in the colour of the account
-  Stream   clips cut from a stream or a creator's video on Doomroast (STREAM; user, 2027-01-01): words centred at y 68%, a thick outline, the spoken word in bright yellow, the handle right under them at y 78%, softer pushes
+  Stream   clips cut from a stream or a creator's video on Doomroast (STREAM; user, 2027-01-01): words centred at y 68%, a thick outline, the spoken word in bright yellow, the handle far below them at y 86%, clear of chests and faces, softer pushes
   Wide     films, dramas and daily sport stand as a whole 16:9 picture on black (BOX, BOXED): the line above it at y 26%, words at y 69% and the handle at y 74% under it
   Memes    have their own places: y 12% and 86% on upright clips, 40 px above and below a wide one (meme.py; user, 2027-01-01)
   Handle   the account name, 40%, centred at y 82%, or at y 74% right under a wide picture: nobody can cut it away without cutting the clip
@@ -10,7 +10,7 @@
   Loop     the last three pictures flow into the first one through a soft flash, the last 0.25 s of sound swell into the opening (mixer.bridge)
 Places are shares of the screen, times are seconds."""
 import re
-import numpy as np
+import cv2, numpy as np
 
 SIDE, TOP, BOTTOM = .12, .16, .70
 HOOK_Y, LOW_Y, LOWEST = .22, .64, .665                                       # LOWEST: how far down captions may go to leave a face free; two lines still end above BOTTOM
@@ -23,9 +23,9 @@ WARM = (232, 246, 255)                                                       # B
 SHORT = {"I", "TV", "UK", "US", "USA", "EU", "UAE", "UFC", "MMA", "NBA", "NFL", "WWE", "F1", "VAR", "KO", "GOAT", "POV", "FC", "PSG", "FIFA", "UEFA", "OK", "OMG", "WTF", "LOL", "BMW", "AI", "PC", "PS5", "FBI", "CIA", "IRL", "NPC", "NYC", "LA", "DJ", "MVP", "HR", "PR", "ID", "ATM"}
 
 PLAIN = {"y": LOW_Y, "lowest": LOWEST, "bottom": BOTTOM, "handle": HANDLE_Y, "outline": 3, "step": .13}
-STREAM = {"y": .68, "lowest": .70, "bottom": .74, "handle": .78, "outline": 7, "step": .07, "accent": "#FFE600"}      # bottom: where a tilted line may end, still clear of the handle
+STREAM = {"y": .68, "lowest": .70, "bottom": .74, "handle": .86, "outline": 7, "step": .07, "accent": "#FFE600"}      # bottom: where a tilted line may end, still clear of the handle
 
-ACTS = {"y": .50, "lowest": .50, "bottom": .62, "handle": .78, "outline": 3, "step": .07, "accent": "#FFE600"}      # streamer and IRL clips told in three acts (tools/acts.py; user, 2027-01-01): every word in the middle of the picture
+ACTS = {"y": .50, "lowest": .50, "bottom": .62, "handle": .86, "outline": 3, "step": .07, "accent": "#FFE600"}      # streamer and IRL clips told in three acts (tools/acts.py; user, 2027-01-01): every word in the middle of the picture
 
 BOX = (.341796875, .658203125)                                                # the whole 16:9 picture in the middle of black: 810 of 2560 lines (user, 2027-01-01)
 BOXED = {"y": .688, "lowest": .688, "bottom": .725, "handle": UNDER_Y, "outline": 3, "step": .13, "title": .265}      # words, line and handle stand on the black, never on the picture
@@ -36,8 +36,9 @@ def streamer(plan):
     import branding
     return plan.get("style") == "hype" and plan.get("preset") in (None, "streamer_hype") and plan.get("scene") in (None, "skit") and not plan.get("page") and branding.channel_of(plan) == "channel_doomroast"
 def three_acts(plan):
-    """Is it one of the clips that are told in three acts (tools/acts.py): a single moment of a streamer, not a ranking?"""
-    return streamer(plan) and plan.get("acts") is not False and not (plan.get("ranks") or plan.get("variant") or plan.get("hook_cold_open") or any("rank" in s for s in plan.get("segments") or []))
+    """Is it one of the clips that are told in three acts (tools/acts.py): a single moment of a streamer, not a ranking, and a story of the dark kind (tools/story_arc.py; user, 2027-01-01)? A plan with its own "acts" counts too."""
+    import story_arc
+    return streamer(plan) and plan.get("acts") is not False and not story_arc.warm(plan) and (story_arc.dark(plan) or isinstance(plan.get("acts"), dict)) and not (plan.get("ranks") or plan.get("variant") or plan.get("hook_cold_open") or any("rank" in s for s in plan.get("segments") or []))
 def places(plan):
     """Where the words and the handle of this plan stand, and how the spoken word looks."""
     import branding, routing
@@ -92,14 +93,15 @@ def bridge(img, first, left):
 
 class Loop:
     """Takes every picture of a video on its way to the encoder and lets the last three flow into the first one, however many there are."""
-    def __init__(s, write, on=True, box=None): s.write, s.on, s.box, s.first, s.wait = write, on, box, None, []      # box: (first, last) line of a wide picture on black; the flash stays inside it
+    def __init__(s, write, on=True, box=None, soft=0): s.write, s.on, s.box, s.first, s.wait, s.soft = write, on, box, None, [], soft      # soft: so many pictures dissolve slowly into the opening, without any flash (warm stories); box: (first, last) line of a wide picture on black; the flash stays inside it
     def add(s, img):
         if not s.on: return s.write(img)
         if s.first is None: s.first = img.copy()
         s.wait.append(img)
-        if len(s.wait) > len(BRIDGE): s.write(s.wait.pop(0))
+        if len(s.wait) > (s.soft or len(BRIDGE)): s.write(s.wait.pop(0))
     def close(s):
         for i, img in enumerate(s.wait):
+            if s.soft: x = (i + 1) / (len(s.wait) + 1); s.write(cv2.addWeighted(img, 1 - x * x * (3 - 2 * x), s.first, x * x * (3 - 2 * x), 0)); continue
             new = bridge(img, s.first, len(s.wait) - 1 - i)
             if s.box and new is not img: new[:s.box[0]] = img[:s.box[0]]; new[s.box[1]:] = img[s.box[1]:]
             s.write(new)

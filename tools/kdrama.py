@@ -670,7 +670,7 @@ def run(url=None, channel="both", title=None, yes=False, send=False):
         if send:
             import fetch_vault
             held = fetch_vault.held(p, video, f"kdrama_{channel}_{v['url'].split('v=')[-1][:11]}")
-            sent = notify.ready() and notify.video(video, f"kdrama_velocity for {channel}\nFOR REVIEW, not posted\nfootage collected by: {json.loads(p.read_text(encoding='utf-8')).get('credit') or '?'}", approve=held and f"one:{held}", skip=held)
+            sent = notify.ready() and notify.video(video, (lambda q: notify.note(video, channel, q.get("title"), q.get("credit") or q.get("source_channel")))(json.loads(p.read_text(encoding="utf-8"))), approve=held and f"one:{held}", skip=held)
             print("sent to Telegram:", bool(sent)); return 0 if sent else 1
         return 0
     if send: notify.message(outcome.report(who, tried))

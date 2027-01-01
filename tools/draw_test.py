@@ -1,5 +1,5 @@
 """Draws a few seconds of every kind of video from made-up footage and measures the result: nothing of anybody else's is used, nothing is sent and nothing is stored. Runs on GitHub (draw_test.yml), because this PC does not render (user, 2026-12-31).
-   python tools/draw_test.py stream|meme|wide|weekly|spoken|drama"""
+   python tools/draw_test.py stream|warm|meme|wide|weekly|spoken|drama"""
 import json, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
@@ -41,10 +41,11 @@ def main(kind):
         p = {**base, "style": "kdrama_velocity", "channel": "channel_lumacue", "world": "lumacue", "title": "He warned them twice already.", "vibe": "dark_high_tension", "moods": [], "music": "auto", "setup": [at(t) for t in (2, 7, 12, 17)], "shots": [at(t) for t in range(22, 58, 4)]}
     else:
         f = footage(name, 16, kind != "meme"); cut = {"source": str(f), "start": .2, "end": 14.0}
-        p = {"stream": {**base, "preset": "streamer_hype", "style": "hype", "gate": "edges", "music": "auto", "hook_banner": "bro really thought nobody was recording", "climax_time": 9.0, "segments": [cut], "extras": {"zooms": [11.5], "mood": "comedic_pause", "duck": 20, "covered": {"top": False, "center": False, "bottom": False}},
+        p = {"stream": {**base, "preset": "streamer_hype", "style": "hype", "gate": "edges", "music": "auto", "story_arc_type": "chaos_fail", "hook_banner": "bro really thought nobody was recording", "climax_time": 9.0, "segments": [cut], "extras": {"zooms": [11.5], "mood": "comedic_pause", "duck": 20, "covered": {"top": False, "center": False, "bottom": False}},
                         "acts": {"fixed": True, "turn": 5.0, "cues": [{"t": .4, "text": "WALKS IN", "key": "WALKS", "color": "red"}, {"t": 2.8, "text": "NOBODY SAYS A WORD", "key": "NOBODY", "color": "yellow"}], "hot": [{"word": "nobody", "color": "red"}]}},
+             "warm": {**base, "style": "hype", "gate": "edges", "music": "auto", "story_arc_type": "emotional_celebration", "hook_banner": "his name was on the whole tower", "climax_time": 9.0, "segments": [{**cut, "end": 4.6}, {**cut, "start": 5.6, "transition": "cut", "linger": 0, "climax_time": 9.0, "punch": [9.0], "shake": [9.0]}], "extras": {"mood": "hard_drop", "duck": 14}},
              "meme": {**base, "style": "wasted_meme", "caption": "bro really thought nobody was watching", "music": "auto", "punch": 10.0, "source": str(f), "segments": [{"start": .2, "end": 14.0}], "extras": {"zooms": [10.2], "duck": 14, "covered": {"top": False, "center": False, "bottom": False}}},
-             "spoken": {**base, "channel": "channel_nearr", "title": "he said it far too late", "scene": "romance", "spoken": True, "vibe": "heartbreak_emotional", "music": "auto", "climax_time": 10.0, "segments": [cut]}}[kind]; short = ["--seconds", "8"] if kind not in ("meme", "stream") else []      # a clip in three acts is drawn to its end
+             "spoken": {**base, "channel": "channel_nearr", "title": "he said it far too late", "scene": "romance", "spoken": True, "vibe": "heartbreak_emotional", "music": "auto", "climax_time": 10.0, "segments": [cut]}}[kind]; short = ["--seconds", "8"] if kind not in ("meme", "stream", "warm") else []      # a clip in three acts is drawn to its end
     plan.write_text(json.dumps(p), encoding="utf-8")
     r = subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa", *short], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace"); ok("it was drawn", not r.returncode and out.exists(), r.stderr.strip()[-700:] if r.returncode else "")
     if bad: return 1
@@ -70,6 +71,11 @@ def main(kind):
         fine = lambda t: float(cv2.Laplacian(cv2.cvtColor(frame(out, t), cv2.COLOR_BGR2GRAY), cv2.CV_64F)[40:250].std()); ok("it stops in a blur and clears", fine(still + .15) < .6 * fine(still + .95), f"{fine(still + .15):.0f} {fine(still + .95):.0f}")
         mid = lambda t: int((frame(out, t)[270:345, 145:215].min(2) > 225).sum()); ok("the skull stands there", mid(still + .95) > 900, mid(still + .95))
         if (ROOT / "temp").is_dir(): cv2.imwrite(str(ROOT / "output/check/stream_sheet.jpg"), cv2.hconcat([frame(out, t) for t in (1.3, 4.2, turn + .03, turn + 1.5, still + .1, still + .95)]))
+    elif kind == "warm":                                                     # a warm story (tools/story_arc.py; user, 2027-01-01)
+        ok("no acts, no flash, no skull", q.get("warm") is True and not q.get("acts") and not q.get("flash")); ok("two pieces with a hard cut, shown to the end", 12.3 < length < 13.95 and len(q.get("cuts") or []) == 1, f"{length:.2f} {q.get('cuts')}")
+        L = [light(t) for t in np.arange(.5, length - .4, .5)]; ok("no flash anywhere", max(L) - min(L) < 60, f"{min(L):.0f} to {max(L):.0f}")
+        t = vibe_matcher.songs().get(q.get("music")); ok("a soft song", t and vibe_matcher.fits(t, vibe_matcher.ALLOWED["stream_warm"]) > 0, q.get("music")); tail = last_pictures(out, length); part = [shares(x, frame(out, 0), tail[0])[0] for x in tail[-20:]]; ok("the end dissolves into the opening", part[-1] > .85 and part[0] < .2 and all(b > a - .06 for a, b in zip(part, part[1:])), " ".join(f"{a:.2f}" for a in part[::4])); ok("without white", float(tail[-3:].mean()) < float(tail[0].mean()) + 35)
+        v_ = mixer.read(out); r_ = lambda a, b: float(np.sqrt((v_[int(a * 48000):int(b * 48000)] ** 2).mean())); ok("it goes out softly", r_(length - .12, length) < .5 * r_(length - 2, length - 1), f"{r_(length - .12, length):.3f} {r_(length - 2, length - 1):.3f}")
     elif kind in ("spoken", "drama"): ok("no flash before a drama", not q.get("flash")); kind == "drama" or ok("words may stand on it", q.get("spoken") is True)
     else:
         x = q.get("flash") or 0; ok("the payoff comes first", abs(x - FLASH) < .02, x); L = [light(x + k / 60 - .004) for k in (-3, 0, 1, 4)]; ok("two white frames", L[1] > L[0] + 40 and L[1] > L[2] > L[3], " ".join(f"{i:.0f}" for i in L))
@@ -82,7 +88,8 @@ def main(kind):
         T = [l for l in (ROOT / f"work/{name}.ass").read_text(encoding="utf-8-sig").splitlines() if l.startswith("Dialogue: 2") and ",caption," in l]; ok("words, one at a time", len(T) >= 4, len(T)); y = round(onscreen.places(p)["y"] * 1920); ok("in their place", T and all(f",{y})" in l for l in T), y)
         if kind == "spoken": ok("the title is gone before the first word", T and min(float(l.split(",")[1].split(":")[-1]) for l in T) >= onscreen.GONE - .01)
         else: C = [float(l.split(",")[1].split(":")[-1]) for l in T if ",C,caption" in l]; ok("the spoken words begin with act 2", C and min(C) >= turn - .06, min(C, default=""))
-    if kind in ("stream", "meme"): ok("it belongs to a series", q.get("series") in [r["id"] for r in series.rows("channel_doomroast")], q.get("series"))
+    if kind in ("stream", "warm"): u = next(u for u in q["ui"] if u["name"] == "watermark")["box"]; ok("the name stands at y 86%", abs((u[1] + u[3]) / 2 - .86) < .003, f"{(u[1] + u[3]) / 2:.3f}")
+    if kind in ("stream", "warm", "meme"): ok("it belongs to a series", q.get("series") in [r["id"] for r in series.rows("channel_doomroast")], q.get("series"))
     ok("the locked signatures", not signatures.drift(), "; ".join(signatures.drift()))
     import qa_check; top = qa_check.loudness(out)[1]; ok("the true peak", top <= -1, f"{top:.1f} dBTP")
     ok("loudness", abs(mixer.lufs(mixer.read(out)) + 14) < 2.5, f"{mixer.lufs(mixer.read(out)):.1f} LUFS")
@@ -90,5 +97,5 @@ def main(kind):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    if len(sys.argv) != 2 or sys.argv[1] not in ("stream", "meme", "wide", "weekly", "spoken", "drama"): sys.exit(__doc__)
+    if len(sys.argv) != 2 or sys.argv[1] not in ("stream", "warm", "meme", "wide", "weekly", "spoken", "drama"): sys.exit(__doc__)
     sys.exit(main(sys.argv[1]))

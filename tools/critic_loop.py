@@ -18,9 +18,13 @@ KNOWS = {"kdrama_velocity": "a fast two-act drama edit: a slow build-up with one
 FLASHED = "Its first {:.2f} seconds are a flash of its own climax, cut to the real beginning by two white frames: that is on purpose, and so is that the same picture comes back later. "
 ACTS = ("It is told in three acts, and all of this is its wanted design and no fault: to second {turn:.1f} a darker, paler picture with slanted stage directions in capitals between asterisks in the middle of it ({cues}); then a white flash, and what is said stands in big capitals in the middle of the picture, one word of each phrase in green, yellow or red, also where it lies over a face; now and then the whole picture turns red, green or yellow for half a second; for the last 1.2 seconds the picture is frozen, blurred and clears again, with a white skull in its middle. "
         "Text in the middle costs no points and is never listed in text_over_face; list a shot in bad_shots when a stage direction says something that is not seen. ")
+WARM = ("It tells a moving or happy moment, and all of this is its wanted design and no fault: no effects, no flashes, no shaking, natural warm colours, a soft song under the real voices, and for the last third of a second the picture dissolves into the first one, because it plays in a loop. ")
+CUTS = "It was cut together from a few pieces of one longer moment: the hard cuts inside it, where dull seconds were left out, are on purpose. "
 def story(q):
-    """What the judges are told about a clip in three acts (tools/acts.py), or ""."""
-    d = q.get("acts"); return ACTS.format(turn=d["turn"], cues=", ".join(f"*{c}*" for c in d["cues"]) or "none in this one") if d else ""
+    """What the judges are told about a clip in three acts (tools/acts.py) or a warm one (tools/story_arc.py), or ""."""
+    cut = CUTS if q.get("arc") and q.get("cuts") else ""
+    if q.get("warm"): return WARM + cut
+    d = q.get("acts"); return ACTS.format(turn=d["turn"], cues=", ".join(f"*{c}*" for c in d["cues"]) or "none in this one") + cut if d else cut
 SPOKEN = "When its title is gone, big captions of what is said stand in the same place: they are wanted. "
 
 def side(video): f = ROOT / f"work/{Path(video).stem}.qa.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}

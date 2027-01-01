@@ -444,7 +444,7 @@ def send(video, credit="", subject=None):
     g = golden.said(video); vid = hashlib.sha256(Path(video).read_bytes()).hexdigest()[:16]; one = (subject or {}).get("name", "")
     try: patterns.remember(vid, {"channel": "channel_lumacue", "source": credit, "query": one, "title": one, "golden": {k: v for k, v in g.items() if k in ("score", *golden.MARKS)}})
     except RuntimeError: pass
-    song = mixer.credit_of(video); note = f"\n\nRECEIPT\nstory arc: {g.get('story', '?')}/10, payoff: {g.get('payoff', '?')}/10\nagainst your 10/10 clips: {g.get('score', '?')}/10\npreset: {STYLE}"; return notify.ready() and notify.document(video, f"{CAPTION}\n\n@lumacue.edits\nTurn your phone 📱↻ {(subject or {}).get('name', '')} 🥶\n{(subject or {}).get('tags', '#edit')} #edit #fyp" + (f"\n\n{song}" if song else "\n\nThe song has no licence: TikTok may mute it. You can pick the same sound inside TikTok instead.") + (f"\n\nfootage collected by: {credit}" if credit else "") + note, rate=vid)
+    song = mixer.credit_of(video); return notify.ready() and notify.document(video, f"{CAPTION}\n\n@lumacue.edits\nTurn your phone 📱↻ {(subject or {}).get('name', '')} 🥶\n{(subject or {}).get('tags', '#edit')} #edit #fyp" + (f"\n\n{song}" if song else "\n\nThe song has no licence: TikTok may mute it. You can pick the same sound inside TikTok instead.") + (f"\n\nfootage collected by: {credit}" if credit else ""), rate=vid)      # posted by hand, so its words to copy stay under it
 
 # ---------------------------------------------------------------- football_aura: the same wide edit from ONE video of one athlete (user, 2026-12-31)
 def loudest(files):

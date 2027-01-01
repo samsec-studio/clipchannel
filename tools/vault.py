@@ -90,11 +90,11 @@ def retune(plan_file, note):
 def pack(plan_file, channel, caption, kind, title="", credit=""):
     """One package in the vault. Returns its key, or None when the vault is full."""
     if channel not in CHANNELS: raise SystemExit("Only the three app channels have a vault.")
-    import branding, routing, vibe_matcher
+    import branding, routing, story_arc, vibe_matcher
     plan = routing.route({**json.loads(Path(plan_file).read_text(encoding="utf-8")), "channel": channel}); wrong = branding.wrong_channel({**plan, "channel": channel})
     if wrong: raise SystemExit(wrong)
     if plan.get("music") in (None, "off", "auto"):                         # the song is chosen here, where the library is, and travels with the footage
-        plan["music"] = vibe_matcher.match(plan.get("world") or plan.get("scene") or plan.get("preset") or kind, plan.get("vibe"), plan.get("climax_time") and plan.get("segments") and max(0.0, plan["climax_time"] - plan["segments"][0].get("start", 0)))
+        plan["music"] = vibe_matcher.match(story_arc.music(plan.get("story_arc_type")) or plan.get("world") or plan.get("scene") or plan.get("preset") or kind, plan.get("vibe"), plan.get("climax_time") and plan.get("segments") and max(0.0, plan["climax_time"] - plan["segments"][0].get("start", 0)))
         if not plan["music"]: raise SystemExit(vibe_matcher.NO_SONG)
     import quality_gate                                                    # the last look before anything is uploaded (user, 2026-12-31)
     spans = {}; easy = quality_gate.ease(quality_gate.relaxed(plan))
@@ -179,12 +179,11 @@ def deliver(video, meta, about=None):
     rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *(meta[k] for k in ("debate", "wave", "cta") if meta.get(k)), *rest]), video)}   # the song's credit goes with it
     with tempfile.TemporaryDirectory() as d:
         cover = cover_maker.lock(video); vid = meta["id"]; r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d))
-    record = {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series", "search") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}; r2.put_json(f"clips/{vid}.json", record)
+    record = {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series", "search", "receipt") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}; r2.put_json(f"clips/{vid}.json", record)
     import golden, patterns, remaster
     if meta.get("package"): remaster.keep(meta["package"], words, about.get("hook") or meta["title"])      # its footage stays, for a remaster of a winner
     f = meta.get("footage") or {}; patterns.remember(vid, {"channel": meta["channel"], "source": f.get("channel"), "query": f.get("query"), "video": f.get("video"), "title": f.get("from"), "line": meta.get("title"), "look": meta.get("kind"), "length": about.get("length") if isinstance(about, dict) else None, "golden": {k: v for k, v in golden.said(video).items() if k in ("score", *golden.MARKS)}})      # so that a tap on Reject knows what to blame
-    notify.CARDS[vid] = hook_lab.card(meta); handle = insta.channels()[meta["channel"]]["handle"]; credit = f"\n\nfootage: {meta['credit']}" if meta.get("credit") else ""
-    sent = notify.ready() and notify.video(video, f"{handle}\n{meta['title']}\nFOR REVIEW, not posted{credit}" + (f"\n{mixer.credit_of(video)}" if mixer.credit_of(video) else "") + (f"\n\n{meta['receipt']}" if meta.get("receipt") else ""), approve=f"drip:{vid}", skip=vid)
+    sent = notify.ready() and notify.video(video, notify.note(video, meta["channel"], about.get("hook") or meta["title"], " - ".join(dict.fromkeys(x for x in (str(f.get("channel") or "").strip(), str(f.get("from") or "").strip()) if x and x != meta["title"])) or str(meta.get("credit") or "").split("\n")[0]), approve=f"drip:{vid}", skip=vid)
     if not sent: r2.put_json(f"clips/{vid}.json", {**record, "unseen": True})      # you never saw it, so "Approve & Schedule All" leaves it out
     return sent
 
