@@ -89,16 +89,16 @@ def bring(files, folder, key, entry):
     import subprocess, telethon_harvester as H
     F, S = [], []
     for n, f in enumerate(files):
-        to = Path(folder) / f"{key}_{n:02d}.mp4"; far = tg_links.Remote(tuple(f["link"]))
+        to = Path(folder) / f"{key}_{n:02d}.mp4"; far = tg_links.Remote(tuple(f["link"])); how = H.calm(entry.get("channel"))
         if why := no({**f, "size": far.size}, entry): raise Refused(why)       # a folder on Google Drive is listed without sizes
         if f["path"].lower().endswith(".mkv"):
             raw = to.with_suffix(".mkv"); far.download_media(None, str(raw)); done = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", str(to)], stdin=subprocess.DEVNULL, capture_output=True).returncode; raw.unlink(missing_ok=True)
             if done or not to.exists(): raise Refused("not a video file")
-            if to.stat().st_size > H.PART * 1.25: big = to.with_name("whole_" + to.name); to.rename(big); got = H.stretches(tg_links.Disk(big), types.SimpleNamespace(file=types.SimpleNamespace(size=big.stat().st_size), media=None), to, 10); S.append(H.digest(big)); big.unlink(); F += got
+            if to.stat().st_size > H.PART * 1.25: big = to.with_name("whole_" + to.name); to.rename(big); got = H.stretches(tg_links.Disk(big), types.SimpleNamespace(file=types.SimpleNamespace(size=big.stat().st_size), media=None), to, 10, **how); S.append(H.digest(big)); big.unlink(); F += got
             else: S.append(H.digest(to)); F.append(to)
             continue
         m = types.SimpleNamespace(file=types.SimpleNamespace(size=far.size, duration=(f["media"] or (0, 0, 600))[2]), media=None)
-        if sha := H.grab(far, m, to, 10): S.append(sha); F += H.parts(to)
+        if sha := H.grab(far, m, to, 10, **how): S.append(sha); F += H.parts(to)
         if len(files) > 1: time.sleep(1)
     return F, (S[0] if len(S) == 1 else hashlib.sha256("".join(S).encode()).hexdigest()) if S else ""
 

@@ -598,7 +598,7 @@ def compose(files, info, url, cfg, channel, title=None, world=None):
     pool = shot_pool(files); show = characters.show_of(info.get("title", ""), c.get("match", []))
     if len(pool) < 9: return None, f"only {len(pool)} different camera angles"
     if zoomed(pool): return None, "the footage is already zoomed in on faces"
-    pic = sheet(pool, ROOT / f"work/kdrama_{vid}_shots.jpg"); scene_indexer.rate(pool, pic)
+    pic = sheet(pool, ROOT / f"work/kdrama_{vid}_shots.jpg"); scene_indexer.rate(pool, pic, f"channel_{channel}")
     v = visual_director.arc(pic, len(pool), world, info.get("title", ""), characters.before(show, channel), f"channel_{channel}", scene_indexer.notes(pool))      # all shots together, sorted into the two acts
     if v and not CI: print(f"  the edit: {v['score']}/100 {v.get('scores')}{', text on screen' if v['burned_text'] else ''}: {v['what'][:110]}", flush=True)
     if not v and visual_director.ready(): return None, "no vision model answered, so nobody could judge the shots"

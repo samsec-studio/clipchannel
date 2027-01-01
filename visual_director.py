@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import cv2
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
-import auto_director as brain, caption_linter, characters, hook_lab, quality_gate, reference_learner, routing, vibe_matcher
+import auto_director as brain, caption_linter, characters, hook_lab, quality_gate, reference_learner, routing, scene_indexer, vibe_matcher
 
 MIN_SCORE, LOOKS, STEP, MOST, COLUMNS, TILE = 82, 3, 1.5, 16, 4, 320
 WIDE = (26.0, 30, 6)                                                       # over 26 s: 30 frames in 6 columns, so that a whole scene is still seen every 2 to 3 s
@@ -169,6 +169,7 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(),
     account = channel or HOME.get(kind); niche = routing.NICHE.get(account)      # what this account is about (user, 2026-12-31)
     line_wanted = f"and {key} ({how}" + (f"; give three different drafts in a list, best first, and count the words of each: {hook_lab.MEME_LEAST} to {hook_lab.MEME_MOST}" if kind in MEMES else "") + "). " if key else ""
     basis = "counts what you see together with the words said" if kind in ("stream", "wasted_meme", "skit") else "counts only what you can SEE: physical action, comedy or clear emotion. People merely standing or sitting and talking score under 50"
+    if account in scene_indexer.QUIET: basis = "counts only what you can SEE. This is a quiet scene of talk and feeling, and that is what is wanted: faces that can be seen well, two people in one frame who look at each other, a close view with a feeling one can read, a line that lands and the silent reaction to it. Never take points off because nobody moves or nothing is loud; faces without any feeling score under 50"
     answers = ask("The picture is a grid of frames from one video, in time order, left to right and top to bottom. Each frame has its time in its top-left corner. " + want +
                     f" visual_score is 0 to 100 and {basis}.{SCALE} {WORTH}{PHONE if account == 'channel_doomroast' and kind in ROUGH else ''}"
                     "complete (true only if the action, stunt, fight move or punchline of the peak moment is shown to its end, with the reaction to it, inside these frames; false if the video stops first), "
@@ -203,7 +204,7 @@ ARC = {        # the two worlds of a velocity edit
     "nearr": ("a fast, very emotional romance edit", "longing before the turn: tears, distance, a missed look, waiting, an argument, a goodbye",
               "the payoff: running to each other, eyes meeting, a hug, a kiss, a hand held, wiping a tear, a soft smile, someone being protected", "",
               "a tearful or longing person from the chest up", "the feeling between the two is strongest", "alone, crying, longing or waiting", "no lonely shot in act2",
-              "In act2 prefer frames with both of them close together, with a clear feeling in face and hands. Score over 82 only for moments a viewer would feel: tears, a kiss, an embrace, a look full of love; when they mostly stand and talk, score under 60. ")}      # high emotion or lovely moments (user, 2026-12-30)
+              "In act2 prefer frames with both of them close together, with a clear feeling in face and hands. Score over 82 only for moments a viewer would feel: tears, a kiss, an embrace, a look full of love; quiet talk is fine when the faces carry it: two people who look at each other, a feeling one can read; only faces without a feeling score under 60. ")}      # high emotion or lovely moments (user, 2026-12-30)
 
 FEELS = "vibe (the one feeling the music under it must have: " + ", ".join(f"{k} = {d}" for k, d in vibe_matcher.VIBES.items()) + ")"
 def feeling(v, answers):

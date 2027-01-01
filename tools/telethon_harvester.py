@@ -92,9 +92,14 @@ def digest(f):
         while b := g.read(1 << 20): h.update(b)
     return h.hexdigest()
 
-def stretches(c, m, to, most):
+def spots(S, W, most):
+    """The seconds W at which a stretch may start, in the order to try them, for quiet footage: all over the pack instead of where most moves (user, 2027-01-01). S: bytes of picture in every second. Black and still cards come out."""
+    V = {i: sum(S[i:i + SCENE]) for i in W}; mid = sorted(V.values())[len(V) // 2]; n = max(1, min(most, int(PART / max(1.0, 1.1 * mid)))); lo, hi = min(W), max(W) + 1; L = [lo + (k + .5) * (hi - lo) / n for k in range(n)]
+    return sorted((i for i in W if V[i] >= .25 * mid), key=lambda i: (round(min(abs(i - x) for x in L)), i))
+
+def stretches(c, m, to, most, calm=False):
     """The busiest stretches of a large pack without fetching the rest: the index of the mp4 comes first, it says how many bytes every second takes (much movement takes many), then only those seconds are fetched.
-    Files <name>_s1.mp4 ... in the order of the film, or [] when the file has no such index."""
+    Files <name>_s1.mp4 ... in the order of the film, or [] when the file has no such index. calm: for NEARR, evenly from all over the pack (`spots`), because much movement says nothing about a quiet scene."""
     size = m.file.size; raw = to.with_name("raw_" + to.name); have = set()
     def need(f, a, b):
         L = [i for i in range(int(a) // BLOCK, -(-int(min(b, size)) // BLOCK)) if i not in have]
@@ -131,7 +136,7 @@ def stretches(c, m, to, most):
             if T < 2 * SCENE or len(K) < 4: return []
             S = [0] * (int(T) + 1)
             for t, a, b, v in A: S[max(0, int(t))] += (b - a) if v else 0
-            edge = int(T * .03); W = sorted(range(edge, max(edge + 1, int(T) - SCENE - edge)), key=lambda i: -sum(S[i:i + SCENE])); P, room = [], PART      # not the title at the start, not the credits at the end
+            edge = int(T * .03); W = sorted(range(edge, max(edge + 1, int(T) - SCENE - edge)), key=lambda i: -sum(S[i:i + SCENE])); W = spots(S, W, most) if calm else W; P, room = [], PART      # not the title at the start, not the credits at the end
             for i in W:
                 if len(P) >= most: break
                 if any(abs(i - x) < SCENE + 5 for x, *_ in P): continue
@@ -147,11 +152,11 @@ def stretches(c, m, to, most):
             return files
     finally: raw.unlink(missing_ok=True)
 
-def grab(c, m, to, most=10):
+def grab(c, m, to, most=10, **how):
     """Fetches a pack, or parts of a large one, and gives its SHA-256 ("" when it did not work): `to`, or up to `most` stretches beside it (parts). Without an index that can be read, the beginning is fetched; it often stands at the end of an mp4, so the end comes first."""
     size = m.file.size or 0
     if size <= PART * 1.25: c.download_media(m, str(to)); return digest(to) if to.exists() else ""
-    if F := stretches(c, m, to, most): return hashlib.sha256("".join(map(digest, F)).encode()).hexdigest()
+    if F := stretches(c, m, to, most, **how): return hashlib.sha256("".join(map(digest, F)).encode()).hexdigest()
     raw = to.with_name("raw_" + to.name); tail = int(size - 3e6) // BLOCK * BLOCK
     with open(raw, "wb") as f:
         f.seek(tail); [f.write(b) for b in c.iter_download(m.media, offset=tail, request_size=BLOCK, file_size=size)]; f.seek(0); got = 0
@@ -159,6 +164,8 @@ def grab(c, m, to, most=10):
             f.write(b); got += len(b)
             if got >= PART: break
     sha = digest(raw); subprocess.run(["ffmpeg", "-y", "-v", "error", "-t", f"{m.file.duration * got / size * .93:.2f}", "-i", str(raw), "-map", "0:v:0", "-map", "0:a:0?", "-c", "copy", str(to)], capture_output=True); raw.unlink(missing_ok=True); return sha if to.exists() else ""
+
+def calm(channel): import scene_indexer; return {"calm": True} if channel in scene_indexer.QUIET else {}
 
 def parts(f): return [f] if f.exists() else sorted(f.parent.glob(f"{f.stem}_s*.mp4"), key=lambda g: int(g.stem.rsplit("_s", 1)[1]))
 
@@ -265,11 +272,11 @@ def look(c, st, yes=True):
 
 def linked(q, st, to, most):
     """(why a linked file is of no use or "", its files, its SHA-256): asked about, fetched, measured like a file on Telegram, and a long one cut to its busiest stretches. Raises tg_links.Later when it may be tried again."""
-    _, m, k, *_ = q; st["links"][k] = st["links"].get(k, 0) + 1; keep(st)
+    _, m, k, *_ = q; how = calm(q[3] if len(q) > 3 else ""); st["links"][k] = st["links"].get(k, 0) + 1; keep(st)
     if not tg_links.look(m.link):                  # a long pack is read in pieces, nothing of it that is not needed
         if m.link[0] == "mega" and "/" not in m.link[2]: tg_links.tree(m.link)
         far = tg_links.Remote(m.link); long = tg_links.KNOWN.get(k) or 0
-        if far.size > PART * 1.25 and (long or m.link[0] != "mega" and PACK.search(getattr(m, "part", "") or words(m))) and (F := stretches(far, types.SimpleNamespace(file=types.SimpleNamespace(size=far.size), media=None), to, most)):
+        if far.size > PART * 1.25 and (long or m.link[0] != "mega" and PACK.search(getattr(m, "part", "") or words(m))) and (F := stretches(far, types.SimpleNamespace(file=types.SimpleNamespace(size=far.size), media=None), to, most, **how)):
             st["links"][k] = tg_links.TRIES; m.file = tg_links.about(F[0]); no = "not a video file" if not m.file else fits(m.file) or wanted({"home": 1}, m) or ("a whole film or episode" if long > PLAIN and not PACK.search(getattr(m, "part", "") or words(m)) else "")
             return (no, [], "") if no else ("", F, hashlib.sha256("".join(map(digest, F)).encode()).hexdigest())
     no = tg_links.look(m.link) or tg_links.fetch(m.link, to); st["links"][k] = tg_links.TRIES      # an answer, whatever it is: never again
@@ -277,7 +284,7 @@ def linked(q, st, to, most):
     m.file = tg_links.about(to)
     if no := "not a video file" if not m.file else fits(m.file) or wanted({"home": 1}, m) or ("a whole film or episode" if hasattr(m, "part") and m.file.duration > PLAIN and not PACK.search(m.part) else ""): return no, [], ""
     if m.file.size <= PART * 1.25: return "", [to], digest(to)
-    big = to.with_name("whole_" + to.name); to.rename(big); F = stretches(tg_links.Disk(big), types.SimpleNamespace(file=m.file, media=None), to, most) or [big]; return "", F, digest(big)
+    big = to.with_name("whole_" + to.name); to.rename(big); F = stretches(tg_links.Disk(big), types.SimpleNamespace(file=m.file, media=None), to, most, **how) or [big]; return "", F, digest(big)
 
 def turns(L, got, tries, each, have, full):
     """The next pack: from the account that has the least footage, and of two that have the same from the one that was tried less often (user, 2027-01-01: until then NEARR waited until Lumacue had used up its tries). None when nobody may.
@@ -325,7 +332,7 @@ def run(yes=True, each=EACH):
                         no, F, sha = linked(pick, st, f, 5 if a in WHOLE else 10); links += "linked file" not in no      # refused by its size or name: nothing was downloaded
                         if links >= tg_links.EACH: L[:] = [q for q in L if q[1].file]
                         if no: no_[no] += 1; continue
-                    else: sha = grab(c, m, f, 5 if a in WHOLE else 10); F = parts(f)
+                    else: sha = grab(c, m, f, 5 if a in WHOLE else 10, **calm(a)); F = parts(f)
                 except tg_links.Later:
                     links += 1; slow[link[0]] += 1; no_["linked files that did not come this time"] += 1
                     if slow[link[0]] >= 2: L[:] = [q for q in L if q[1].file or q[1].link[0] != link[0]]      # its limit for today, most likely

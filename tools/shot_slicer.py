@@ -12,6 +12,7 @@ import cut_points
 SHORT, LONG, EDGE = 1.5, 5.0, .1                                           # seconds of a shot, and how far inside the cuts it stays
 MOST, GOOD = 24, 55                                                        # shots of one arc, and the rating a shot needs. How much room they may take: tools/stock.py
 LEAST, KEPT, ARCS, SEEN = 12, 9, 8, 160                                    # shots of one lead that make an arc, how many must still be there after the last checks, arcs of one pack, shots of one pack that are looked at
+REACT, SAID = 2.5, 8                                                     # NEARR: seconds of reaction kept after a spoken line, and what a shot with the end of a line in it gets on top of its rating (user, 2027-01-01)
 PER = {"sport": 18}                                                        # shots for each arc when a lead has enough for several; everything else 14 (an edit uses 11 to 13)
 
 def cuts(src):
@@ -24,9 +25,29 @@ def cuts(src):
         return [(a.seconds, b.seconds) for a, b in L]
     except Exception as x: print(f"  PySceneDetect could not read it ({type(x).__name__}); the built-in detector does", flush=True); return None      # noqa: BLE001 - it raises many kinds
 
-def shots(src):
-    """[(start, end)] of 1.5 to 5 s, a touch inside the cuts. A longer shot gives several."""
+def lines(src):
+    """[(start, end)] of every line that is spoken in a pack; empty when nobody speaks or nothing could be heard. Found by the speech model, however quiet the sound is."""
+    import scenes, speech
+    try: return speech.phrases(scenes.words_of(src)[0])
+    except (OSError, ValueError, KeyError, subprocess.CalledProcessError): return []
+
+def divide(a, b, said=()):
+    """A long shot of a quiet scene in pieces: the end of a line with REACT seconds of reaction after it stays in one piece, the line with the longest silence after it first. What is left, and a shot without words, is divided evenly."""
+    ends = [(e, next((s for s, _ in said if s >= e - .01), 1e9) - e) for _, e in said if a + .5 <= e <= b - 1]; got = []
+    for e, _ in sorted(ends, key=lambda q: (-min(REACT, q[1]), q[0])):
+        y = min(b, e + REACT); x = max(a, y - LONG)
+        if y - x >= SHORT and all(y <= u or x >= v for u, v in got): got.append((x, y))
+    out, at = [], a
+    for x, y in [*sorted(got), (b, b)]:
+        if x - at >= SHORT: n = max(1, int(np.ceil((x - at) / LONG - 1e-6))); out += [(at + i * (x - at) / n, at + (i + 1) * (x - at) / n) for i in range(n)]
+        if y > x: out.append((x, y))
+        at = y
+    return [(round(x, 3), round(y, 3)) for x, y in out]
+
+def shots(src, said=None):
+    """[(start, end)] of 1.5 to 5 s, a touch inside the cuts. A longer shot gives several. said: the spoken lines of a quiet scene (NEARR): they decide where a long shot is divided, and the loudness is never asked."""
     import kdrama
+    if said is not None: return sorted((x, y) for a, b in cuts(src) or [(a - EDGE, b + EDGE) for a, b in kdrama.own_cuts(src)] if b - a - 2 * EDGE >= SHORT for x, y in ([(round(a + EDGE, 3), round(b - EDGE, 3))] if b - a - 2 * EDGE <= LONG else divide(a + EDGE, b - EDGE, said)) if y - x >= SHORT - .01)
     L = cuts(src) or [(a - EDGE, b + EDGE) for a, b in kdrama.own_cuts(src)]; out = []; loud = None
     for a, b in L:
         a, b = a + EDGE, b - EDGE; n = max(1, int(np.ceil((b - a) / LONG - 1e-6)))
@@ -51,13 +72,14 @@ def spread(L, most=SEEN, run=20):
     if len(L) <= most: return L
     n = most // run; step = (len(L) - run) / (n - 1); return [q for i in range(n) for q in L[round(i * step):round(i * step) + run]]
 
-def tiles(src):
-    """[{"src", "from", "to", "tile"}]: the shots of one file and a small picture of each. Nothing is encoded yet."""
+def tiles(src, channel=""):
+    """[{"src", "from", "to", "tile"}]: the shots of one file and a small picture of each. Nothing is encoded yet. For a quiet channel also "line": a spoken line ends in this shot or just before it, so it shows the words or the reaction to them."""
+    import scene_indexer; said = lines(src) if channel in scene_indexer.QUIET else None
     from concurrent.futures import ThreadPoolExecutor
     def one(s):
         r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{(s[0] + s[1]) / 2:.3f}", "-i", str(src), "-frames:v", "1", "-vf", "scale=300:168", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
-        return {"src": Path(src), "from": s[0], "to": s[1], "tile": np.frombuffer(r, np.uint8).reshape(168, 300, 3)} if len(r) == 300 * 168 * 3 else None
-    with ThreadPoolExecutor(4) as ex: return [q for q in ex.map(one, spread(shots(src))) if q and q["tile"].mean() > 12]
+        return {"src": Path(src), "from": s[0], "to": s[1], "tile": np.frombuffer(r, np.uint8).reshape(168, 300, 3), **({} if said is None else {"line": any(s[0] - 1 <= e <= s[1] - .8 for _, e in said)})} if len(r) == 300 * 168 * 3 else None
+    with ThreadPoolExecutor(4) as ex: return [q for q in ex.map(one, spread(shots(src) if said is None else shots(src, said))) if q and q["tile"].mean() > 12]
 
 def piece(q, folder):
     """One shot as a file of its own, without sound, at 1080 lines at most: a 1440p or 4K pack is made smaller here, in the same single step that cuts it."""
@@ -114,9 +136,11 @@ def store(files, channel, vid, title="", credit="", url="", kind="kdrama", sourc
     if stock.full(channel): print("  enough footage lies in the vault", flush=True); return 0
     (ROOT / "temp").mkdir(exist_ok=True); made = 0
     with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
-        L = [q for f in files for q in tiles(f)]; fine = []; sheets = [L[i:i + scene_indexer.SHEET] for i in range(0, len(L), scene_indexer.SHEET)]
-        with ThreadPoolExecutor(3) as ex: said = list(ex.map(lambda a: scene_indexer.tag(scene_indexer.picture([q["tile"] for q in a[1]], Path(d) / f"s{a[0]}.jpg"), len(a[1])), enumerate(sheets)))
+        L = [q for f in files for q in (tiles(f, channel) if channel in scene_indexer.QUIET else tiles(f))]; fine = []; sheets = [L[i:i + scene_indexer.SHEET] for i in range(0, len(L), scene_indexer.SHEET)]
+        with ThreadPoolExecutor(3) as ex: said = list(ex.map(lambda a: scene_indexer.tag(scene_indexer.picture([q["tile"] for q in a[1]], Path(d) / f"s{a[0]}.jpg"), len(a[1]), *([channel] if channel in scene_indexer.QUIET else [])), enumerate(sheets)))
         for g, s in zip(sheets, said): fine += [{**q, **s[n]} for n, q in enumerate(g, 1) if n in s and s[n].get("clean")]      # not seen by the model: not kept
+        for q in fine:
+            if q.get("line") and q.get("faces"): q["rate"] = min(100, q["rate"] + SAID)
         good = [q for q in fine if q.get("rate", 0) >= GOOD]; groups = []
         if len(fine) < LEAST: print(f"  only {len(fine)} clean shots, so none were stored", flush=True); return 0
         A = stories(good, d, kind, channel, groups) if len(good) >= LEAST else []
@@ -133,7 +157,7 @@ def store(files, channel, vid, title="", credit="", url="", kind="kdrama", sourc
                 made += 1; base = f"raw/{channel}/shots/{vid}_a{made}/"
                 for n, q in enumerate(kept): r2.put(f"{base}{n:02d}.mp4", q["file"])
                 r2.put_json(base + "index.json", {"id": f"{vid}_a{made}", "pack": vid, "channel": channel, "kind": kind, "title": title[:150], "loose": not whole, "credit": credit, "url": url, "from": source, "query": query, "source": facts, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "shots": [{"file": f"{n:02d}.mp4", "seconds": round(q["to"] - q["from"], 2), **{k: q[k] for k in ("rate", "feeling", "action", "frame") if k in q}} for n, q in enumerate(kept)]})      # last, so that a broken upload is never used
+                    "shots": [{"file": f"{n:02d}.mp4", "seconds": round(q["to"] - q["from"], 2), **{k: q[k] for k in ("rate", "feeling", "action", "frame", "faces", "eyes", "emotion", "line") if k in q}} for n, q in enumerate(kept)]})      # last, so that a broken upload is never used
             for f in F: f.unlink(missing_ok=True)
             if stock.full(channel): break
     print(f"  {made} arcs kept in the vault ({len(good)} good shots)", flush=True); return made

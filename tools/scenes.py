@@ -60,6 +60,12 @@ def bounds(start, climax, end, words, cuts, length, span=(LEAST, LONGEST)):
     # whatever was chosen: never through the middle of a word
     return round(s, 2), round(e, 2)
 
+def linger(s, e, words, length, most, hold=2.5):
+    """The end of a quiet scene (NEARR): `hold` seconds of reaction after the last line stay in, but never the start of the next line (user, 2027-01-01)."""
+    last = max((w["e"] for w in words if w["s"] < e - .03), default=None)
+    if last is None: return e
+    after = min((w["s"] for w in words if w["s"] >= last - .01), default=length); return round(max(e, min(last + hold + cut_points.LOOP, after - .05, length - .05, s + most)), 2)
+
 def impact(f, c, hits, reach=1.2):
     """The exact moment of the climax. The vision model reads it off pictures 2 to 3 s apart; the loudest hit near it, or the biggest movement, is where the drop belongs."""
     import kdrama, numpy as np
@@ -155,7 +161,7 @@ def plan_file(f, info, p, channel, folder="scenes"):
 
 def build(f, off, info, p, channel, url, folder):
     """The scene inside one window of footage. f: the file, off: the second of the video at which it starts."""
-    import auto_director as director, beat_map, hud, kdrama, mood_matcher, quality_gate, speech, vibe_matcher, visual_director
+    import auto_director as director, beat_map, hud, kdrama, mood_matcher, quality_gate, scene_indexer, speech, vibe_matcher, visual_director
     vid, title = info["id"], info.get("title") or ""; w, h = info.get("width") or 0, info.get("height") or 0; neat = channel in routing.CLEAN
     marked = None if p.get("own_channel") else hud.logo(f)                  # a creator's own upload has the creator's own graphics
     if marked: f.unlink(missing_ok=True); return None, marked + " (a mark is never cropped away)"
@@ -163,8 +169,8 @@ def build(f, off, info, p, channel, url, folder):
     if weak: return None, weak
     L = visual_director.length(g); W, lang = words_of(g, p.get("lang")); said = " ".join(q["w"] for q in W)
     if director.blocked(said): return None, "a blocked word in what is said"
-    H = beat_map.hits(g); span = tuple(p.get("seconds", (LEAST, LONGEST)))
-    seen = visual_director.judge(g, said if lang == "en" or p.get("lang") else "", p["kind"], title=title, hits=[t for t, _ in H][:12], span=span, channel=channel)
+    H = beat_map.hits(g); quiet = channel in scene_indexer.QUIET; span = tuple(p.get("seconds", (LEAST, LONGEST)))
+    seen = visual_director.judge(g, said if lang == "en" or p.get("lang") else "", p["kind"], title=title, hits=[] if quiet else [t for t, _ in H][:12], span=span, channel=channel)
     if not seen: return None, "no vision model answered, so nobody could judge the scene"
     if seen["burned_text"] and not p.get("own_channel"): return None, "marks or subtitles on screen"
     if not seen["passed"]: return None, visual_director.verdict(seen)
@@ -174,6 +180,7 @@ def build(f, off, info, p, channel, url, folder):
         got, no = cut_points.lock(g, W, s, e, c, hi=L, least=LEAST, cap=span[1])
         if no: return None, no
         s, e = got
+    if quiet: e = linger(s, e, W, L, min(LONGEST, span[1]))
     if e - s < LEAST - 1: return None, f"only {e - s:.0f} s of it can be used"
     acts = None
     if p["kind"] in FILM and e - s >= visual_director.LONG_SCENE[0] - 1 and len(speech.phrases(W)) >= 6:      # a long dialogue scene: four acts (user, 2026-12-31)
