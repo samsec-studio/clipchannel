@@ -415,14 +415,19 @@ def clips():
     L = [sorted(v, key=lambda m: -m["score"]) for v in by.values()]; L.sort(key=lambda v: -v[0]["score"]); return [v[i] for i in range(20) for v in L if i < len(v)]
 
 LEFT = []
-def twitch():
+def one_clip(url):
+    """The moment of one Twitch clip the user sent (tools/drops.py): no views are asked of it, every other check stays."""
+    import common
+    _, o, _ = common.ytdlp("-J", "--no-warnings", url, timeout=90, cookies=False); d = json.loads(o); who = d.get("channel") or d.get("uploader") or d.get("creator") or "?"; t = str(d.get("title") or "")[:140]
+    return {"video": "t" + str(d["id"]).zfill(10), "who": who, "full": who, "stream": t, "posted": d.get("timestamp") or 0, "url": url, "start": 0, "end": float(d["duration"]), "score": 1, "text": t, "why": "sent by the user"}
+def twitch(sent=None):
     """Whole Twitch clips for Doomroast through the same story, graphics, logo and quality checks as every stream moment, at their own 1080 lines. Lines that start with "twitch:" hold numbers only."""
     import common, slices, time
     import auto_director as director
     if not director.awake(): print("twitch: " + director.ASLEEP); return 0
-    cfg = sources()["twitch_clips"]; c = "channel_doomroast"; have = len(vault.waiting(c)); room = min(cfg["a_run"], cfg["most"] - have); parts = ROOT / "temp/slices"; parts.mkdir(parents=True, exist_ok=True)
+    cfg = sources()["twitch_clips"]; c = "channel_doomroast"; have = len(vault.waiting(c)); room = len(sent) if sent else min(cfg["a_run"], cfg["most"] - have); parts = ROOT / "temp/slices"; parts.mkdir(parents=True, exist_ok=True)
     if room <= 0: print(f"twitch: {have} packages wait already, enough"); return 0
-    M = clips(); kept = looked = 0; each = {}; seen = r2.get_json(CLIPPED) or []; end = time.time() + 60 * float(os.environ.get("TWITCH_MINUTES") or 60); WHY.clear(); print(f"twitch: {len(M)} clips of {len({m['who'] for m in M})} streamers fit")
+    M = sent or clips(); kept = looked = 0; each = {}; seen = r2.get_json(CLIPPED) or []; end = time.time() + 60 * float(os.environ.get("TWITCH_MINUTES") or 60); WHY.clear(); print(f"twitch: {len(M)} clips of {len({m['who'] for m in M})} streamers fit")
     file = lambda m: parts / f"{m['video']}_0_{int(m['end'])}.mp4"
     def one(m):
         """(the plan or None, what was said against it)."""
@@ -454,7 +459,8 @@ def twitch():
             except Exception as x: skipped(outcome.where(x))
             finally: file(m).unlink(missing_ok=True)
         r2.put_json(CLIPPED, seen[-3000:])
-    print(f"twitch: {looked} looked at, {kept} stored" + told()); return 0
+    global TAKEN
+    TAKEN = kept; print(f"twitch: {looked} looked at, {kept} stored" + told()); return 0
 def told():
     """Why things were passed over, as general words that may stand in a public log."""
     n = {}

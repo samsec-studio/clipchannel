@@ -4,6 +4,7 @@
 // What needs Python (teaching the harvester, /learn, older clips in the GitHub release) goes into inbox/, which tools/approvals.py reads. An update that fails here goes there too, so no tap is lost.
 // Only the owner's chat counts, and only requests that carry the secret this Worker gave Telegram. Logs hold ids only.
 import { CHANNELS, TIKTOK, mac, memory, same } from "./lib.js";
+import { drop } from "./drop.js";
 import SERIES from "../../../config/series_state.json" with { type: "json" };
 import RULES from "../../../config/negative_patterns.json" with { type: "json" };
 const SPORT = ["football_aura", "sport_aura", "cinema_landscape_90"], NICHE = { channel_doomroast: "streamer_hype", channel_lumacue: "cinematic_drama", channel_nearr: "couples_meme" };
@@ -150,8 +151,10 @@ export async function telegram(request, env, now) {
   try {
     if (q) await tapped(env, u, q, now);
     else if (/^\/studio(?:@\w+)?\s*$/i.test(m.text || "") && env.PUBLIC_URL) await bot(env, "sendMessage", { chat_id: m.chat.id, text: "📊 ClipChannel Studio: views, footage and the queue of all nine accounts.", reply_to_message_id: m.message_id, reply_markup: { inline_keyboard: [[{ text: "Open Studio", web_app: { url: `${env.PUBLIC_URL.replace(/\/+$/, "")}/studio` } }]] } });
+    else if (/^\/drop(?:@\w+)?(?:\s|$)/i.test(m.text || "")) await bot(env, "sendMessage", { chat_id: m.chat.id, text: await drop(env, m.text, now), reply_to_message_id: m.message_id, disable_web_page_preview: true });
     else await hand(env, u, { update: u });
   } catch (x) {
+    if (!q && /^\/drop/i.test(m.text || "")) { console.log(`a dropped link was not kept (${x.name})`); await bot(env, "sendMessage", { chat_id: m.chat.id, text: "The vault did not answer, so this link was NOT saved. Please send it again in a minute." }); return ok(); }
     console.log(`a tap was put aside (${x.name})`);
     try { await hand(env, u, { update: u }); if (q) await edit(env, m, "⏳ Got it. The vault is slow right now, so this is done at the next look.", m.reply_markup); } catch { await hi; return new Response("again", { status: 500 }); }
   }

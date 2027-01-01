@@ -162,13 +162,15 @@ def add(account, kind, name, url):
     if not files: sys.exit("The link is dead, private or empty.")
     e = {"channel": a, "name": name, "kind": kind, "link": list(q), "ok": []}; r2.put_json(LIST, [*L, e]); print(f"Added: {len(files)} files, {len(packs(files, e))} packs."); return 0
 
-def run(minutes=90):
+LAST = {"arcs": 0, "why": collections.Counter(), "limit": False, "failed": False}      # of the last run
+def run(minutes=90, only=None):
+    """only: these entries and no others (tools/drops.py); they may be for Doomroast too, which keeps whole stretches with their sound."""
     import patterns, quality_gate, r2, shot_slicer, stock, subprocess, telethon_harvester as H
     if not r2.ready(): print("mega: no vault"); return 0
     import auto_director as brain
     if not brain.awake(): print("mega: " + brain.ASLEEP); return 0
-    posted(); E = [e for e in [*(r2.get_json(LIST) or []), *hubs(r2.get_json(HUBS) or [])] if e.get("channel") in ("channel_lumacue", "channel_nearr") and not e.get("off")]; st = state(); tg = r2.get_json(H.STATE) or {}; gone = set(st["done"]) | {k for k, n in (tg.get("links") or {}).items() if n >= tg_links.TRIES}
-    sizes = {k.split("_")[0] for k in tg.get("files") or {}}; shas = set((tg.get("files") or {}).values()) | set(st.get("shas") or []); end = time.time() + 60 * minutes; C = ("channel_nearr", "channel_lumacue")
+    only or posted(); E = only or [e for e in [*(r2.get_json(LIST) or []), *hubs(r2.get_json(HUBS) or [])] if e.get("channel") in ("channel_lumacue", "channel_nearr") and not e.get("off")]; st = state(); tg = r2.get_json(H.STATE) or {}; gone = set(st["done"]) | {k for k, n in (tg.get("links") or {}).items() if n >= tg_links.TRIES}
+    sizes = {k.split("_")[0] for k in tg.get("files") or {}}; shas = set((tg.get("files") or {}).values()) | set(st.get("shas") or []); end = time.time() + 60 * minutes; C = tuple(dict.fromkeys(e["channel"] for e in only)) if only else ("channel_nearr", "channel_lumacue"); limit = False
     have = {a: len(stock.arcs(a)) for a in C}; full = {a: stock.full(a) for a in C}; got, tries = {a: 0 for a in C}, {a: 0 for a in C}; why, lists, strikes, arcs, resting, fails = collections.Counter(), {}, collections.Counter(), 0, set(), 0
     def keep(): st["shas"] = list(shas)[-6000:] if len(shas) < 6000 else list(shas)[:6000]; st["done"] = dict(list(st["done"].items())[-20000:]); r2.put_json(STATE, st)
     def over(files, said):
@@ -190,11 +192,11 @@ def run(minutes=90):
                     over(P, said); why[re.sub(r"\s*\(.*", "", said)] += 1; strikes[k] += said.startswith("somebody's logo")
                     if strikes[k] == STRIKES: resting.add(id(e)); why["links left for this run: they mark their packs"] += 1
                     keep(); continue
-                n = shot_slicer.store(F, a, key, title(e, P), f"{who} (scene pack)" if who else "fan scene pack", "", e["kind"], source=source, query=e["kind"])
+                about = (title(e, P), f"{who} (scene pack)" if who else "fan scene pack", ""); n = H.scenes_of(F, a, key, *about, source, e["kind"]) if a in H.WHOLE else shot_slicer.store(F, a, key, *about, e["kind"], source=source, query=e["kind"])
             over(P, f"{n} arcs"); got[a] += bool(n); have[a] += n; arcs += n; full[a] = stock.full(a); why["too few clean shots in it"] += not n; print(f"  mega: {n} arcs for {a.removeprefix('channel_')} ({e['kind']})", flush=True)
         except Refused as x: over(P, str(x)); why[str(x)] += 1
         except tg_links.Limit:
-            s = e["link"][0].removesuffix("folder"); resting |= {id(q) for q in E if q["link"][0].removesuffix("folder") == s}; print(f"mega: the free limit of {s} is reached, the rest waits for the next run", flush=True)
+            limit = True; s = e["link"][0].removesuffix("folder"); resting |= {id(q) for q in E if q["link"][0].removesuffix("folder") == s}; print(f"mega: the free limit of {s} is reached, the rest waits for the next run", flush=True)
         except (tg_links.Later, OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as x:
             why[f"did not work this time ({type(x).__name__})"] += 1; fails += 1
             if k not in lists: resting.add(id(e))
@@ -202,7 +204,7 @@ def run(minutes=90):
                 for f in P: m = tg_links.mark(f["link"]); st["tries"][m] = st["tries"].get(m, 0) + 1; gone.add(m); st["tries"][m] >= TRIES and st["done"].update({m: "failed three times"})
             if fails >= 4: print("mega: four failures in a row, so that is all for this run", flush=True); break
         keep(); time.sleep(2)
-    keep()
+    keep(); LAST.update(arcs=arcs, why=+why, limit=limit, failed=fails > 0)
     for a in C: print(f"mega: {a.removeprefix('channel_')}: {tries[a]} tried, {got[a]} stored")
     if +why: print("mega: passed over" + ",".join(f" {n} {w}" for w, n in (+why).most_common()))
     print(f"mega: {sum(got.values())} packs stored, {arcs} arcs, {len(st['done'])} files looked at so far", flush=True); return sum(got.values())

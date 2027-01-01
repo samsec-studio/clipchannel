@@ -229,7 +229,13 @@ def seen(): import r2; return r2.get_json(KNOWN) or []
 def note(ids): import r2; r2.put_json(KNOWN, list(dict.fromkeys([*seen(), *ids]))[-1500:])
 def shelf():
     """[{the entry of posts(), "raw": what Reddit says about the post}] of the posts that wait in the vault, oldest first."""
-    import r2; return [d for _, k in sorted((at, k) for k, _, at in r2.listing(SHELF) if k.endswith(".json")) if isinstance(d := r2.get_json(k), dict) and re.fullmatch(r"\w+", str(d.get("id")))]
+    import r2; L = [d for _, k in sorted((at, k) for k, _, at in r2.listing(SHELF) if k.endswith(".json")) if isinstance(d := r2.get_json(k), dict) and re.fullmatch(r"\w+", str(d.get("id")))]; return sorted(L, key=lambda d: not d.get("drop"))      # what the user sent with /drop first
+def post(pid):
+    """What Reddit says about one post, with the user's own login, else the Pullpush archive. None when neither knows it."""
+    jar = browser_login()[0]
+    try: d = patient(f"https://www.reddit.com/comments/{pid}.json?limit=1", jar)[0]["data"]["children"][0]["data"]
+    except (OSError, ValueError, KeyError, IndexError, TypeError): d = next(iter(pullpush(ids=pid)), None)
+    return {k: d[k] for k in (*WANTED, "media", "secure_media") if k in d} if d and d.get("id") == pid and d.get("permalink") and d.get("subreddit") else None
 def take_off(pid): import r2; [r2.delete(f"{SHELF}{pid}{x}") for x in (".json", ".mp4")]
 
 def stock(most=6, minutes=25):

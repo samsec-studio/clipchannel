@@ -8,13 +8,14 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "What to harvest. memes: Reddit posts and the videos of Telegram meme channels; youtube redo: only the places of state/stream_redo.json once more; youtube test: one short part through the free tunnel; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
+        description: "What to harvest. drops: only the links sent to the bot with /drop; memes: Reddit posts and the videos of Telegram meme channels; youtube redo: only the places of state/stream_redo.json once more; youtube test: one short part through the free tunnel; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
         type: choice
-        options: [all, mega, twitch, youtube, youtube redo, youtube test, link test, mega check, memes]
+        options: [all, mega, twitch, youtube, youtube redo, youtube test, link test, mega check, memes, drops]
         default: all
 permissions:
   contents: read
 env:
+  ONLY: ${{ inputs.only }}
   PYTHONUTF8: "1"
   PYTHONDONTWRITEBYTECODE: "1"
   R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
@@ -41,7 +42,7 @@ jobs:
           ONLY: ${{ inputs.only }}
   mega:                             # the user's own list of links to Mega, Google Drive, Pixeldrain and MediaFire (state/mega_sources.json in the vault; 2027-01-01): asked directly, without the proxy, the bot's key or the Telegram login
     name: Packs from links
-    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' || inputs.only == 'mega' }}
+    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' || inputs.only == 'mega' || inputs.only == 'drops' }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     concurrency:
@@ -58,15 +59,18 @@ jobs:
         run: |
           mkdir -p temp logs work state
           pip install -q pyaes==1.6.1 gdown==7.0.1
+          python tools/drops.py packs > logs/drops.txt 2>&1 || python tools/outcome.py logs/drops.txt      # links sent with /drop come first
+          grep -E "^drops: " logs/drops.txt | tee counts.txt || true
+          [ "$ONLY" = drops ] && { sed 's/^/- /' counts.txt >> "$GITHUB_STEP_SUMMARY"; exit 0; }
           python tools/mega_sources.py --yes > logs/mega.txt 2>&1 || python tools/outcome.py logs/mega.txt
-          grep -E "^mega: " logs/mega.txt | tee counts.txt || true      # numbers only: this log is public
+          grep -E "^mega: " logs/mega.txt | tee -a counts.txt || true      # numbers only: this log is public
           { echo "## Mega"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
       - name: Wipe temporary files
         if: always()
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   twitch:                           # the week's most watched clips of the streamers in config/vault_sources.json, for Doomroast: from Twitch directly, without the proxy
     name: Twitch clips
-    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' || inputs.only == 'twitch' }}
+    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' || inputs.only == 'twitch' || inputs.only == 'drops' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     concurrency:
@@ -81,8 +85,11 @@ jobs:
         run: |
           mkdir -p temp logs plans work state
           python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
+          python tools/drops.py twitch > logs/drops.txt 2>&1 || python tools/outcome.py logs/drops.txt      # links sent with /drop come first
+          grep -E "^drops: " logs/drops.txt | tee counts.txt || true
+          [ "$ONLY" = drops ] && { sed 's/^/- /' counts.txt >> "$GITHUB_STEP_SUMMARY"; exit 0; }
           python fetch_vault.py --yes --twitch > logs/twitch.txt 2>&1 || python tools/outcome.py logs/twitch.txt
-          grep -E "^twitch: " logs/twitch.txt | tee counts.txt || true      # numbers and general reasons only: this log is public
+          grep -E "^twitch: " logs/twitch.txt | tee -a counts.txt || true      # numbers and general reasons only: this log is public
           { echo "## Twitch"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
       - name: Wipe temporary files
         if: always()
@@ -122,7 +129,7 @@ jobs:
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   reddit:
     name: Reddit posts
-    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' || inputs.only == 'memes' }}
+    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' || inputs.only == 'memes' || inputs.only == 'drops' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     concurrency:
@@ -147,8 +154,11 @@ jobs:
           PAID_PROXY_MB: ${{ vars.PAID_PROXY_MB }}
         run: |
           mkdir -p temp logs work state source
+          python tools/drops.py reddit > logs/drops.txt 2>&1 || python tools/outcome.py logs/drops.txt      # links sent with /drop come first
+          grep -E "^drops: " logs/drops.txt | tee counts.txt || true
+          [ "$ONLY" = drops ] && { sed 's/^/- /' counts.txt >> "$GITHUB_STEP_SUMMARY"; exit 0; }
           python reddit_scout.py --stock > logs/reddit.txt 2>&1 || python tools/outcome.py logs/reddit.txt
-          grep -E "^reddit: ([0-9]+ posts stored|enough|[0-9]+ of its own lists|its own lists)" logs/reddit.txt | tee counts.txt || true      # numbers only
+          grep -E "^reddit: ([0-9]+ posts stored|enough|[0-9]+ of its own lists|its own lists)" logs/reddit.txt | tee -a counts.txt || true      # numbers only
           python tools/tg_memes.py > logs/memes.txt 2>&1 || python tools/outcome.py logs/memes.txt      # open pages of Telegram channels: no login, no proxy
           grep -E "^memes: " logs/memes.txt | tee -a counts.txt || true      # numbers only
           { echo "## Reddit and memes"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
@@ -197,8 +207,11 @@ jobs:
         run: |
           mkdir -p temp logs plans work state
           python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
+          python tools/drops.py youtube > logs/drops.txt 2>&1 || python tools/outcome.py logs/drops.txt      # links sent with /drop come first
+          grep -E "^drops: " logs/drops.txt | tee counts.txt || true
+          [ "$ONLY" = drops ] && { sed 's/^/- /' counts.txt >> "$GITHUB_STEP_SUMMARY"; exit 0; }
           python fetch_vault.py --yes --youtube $([ "$ONLY" = "youtube redo" ] && echo --redo) > logs/youtube.txt 2>&1 || python tools/outcome.py logs/youtube.txt
-          grep -E "^youtube: " logs/youtube.txt | tee counts.txt || true      # numbers and general reasons only: this log is public
+          grep -E "^youtube: " logs/youtube.txt | tee -a counts.txt || true      # numbers and general reasons only: this log is public
           { echo "## YouTube"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
       - name: Wipe logins and temporary files
         if: always()
