@@ -425,6 +425,8 @@ def problems(video):
     if not CI: print(f"  the finished edit: {S}, marked shots: {bad or 'none'}")
     if S and S[(len(S) - 1) // 2] < visual_director.MIN_SCORE: why.append(f"{S[(len(S) - 1) // 2]}/100 in the last look")
     if not lead["passed"]: why.append(lead["why"])
+    if not why:
+        import watch; why += watch.problems(watch.look(video, {"style": "cinema_landscape_90", "channel": "channel_lumacue"}))
     a, d = q.get("beats") or (0, 0); no = connected([cv2.resize(x, (320, 180), interpolation=cv2.INTER_AREA) for x in T[bool(q.get("flash")):]], (q.get("subject") or {}).get("look", "one athlete"), a, d)[0] if a and d and len(T) == len(q["cuts"]) + 1 else "not put together as one connected story"
     if no: why.append(no)
     if edges(T): why.append("black bars")

@@ -38,7 +38,7 @@ def save(d):
 def remember(vid, about):
     """What is known about a clip that goes to Telegram, so that a tap days later finds it."""
     import r2
-    if r2.ready() and re.fullmatch(r"[0-9a-f]{16}", str(vid)): r2.put_json(f"review/{vid}.json", {**{k: about.get(k) for k in ("channel", "source", "query", "video", "title", "golden")}, "at": time.strftime("%Y-%m-%d")})
+    if r2.ready() and re.fullmatch(r"[0-9a-f]{16}", str(vid)): r2.put_json(f"review/{vid}.json", {**{k: about.get(k) for k in ("channel", "source", "query", "video", "title", "golden", "line", "look", "length")}, "at": time.strftime("%Y-%m-%d")})
 
 def known(vid):
     import r2

@@ -145,6 +145,11 @@ def trimmed(plan, eye):
     said = [(w["s"] + off, w["e"] + off) for g in W for w in g["words"]]; climax = plan.get("climax_time", (s["start"] + s["end"]) / 2); a, b = s["start"] + eye["trim_start"], s["end"] - eye["trim_end"]
     if any(x < a < y for x, y in said) or any(s["start"] <= x < a for x, _ in said) or a > climax - 2.5: a = s["start"]
     if any(x < s["end"] and y > b - 1.5 for x, y in said) or b < climax + 2.35: b = s["end"]
+    if eye.get("extend"):                                                  # the video itself showed that the end breaks something off: longer, as far as the footage and the 58 s go
+        import visual_director
+        try: last = visual_director.length(ROOT / (s.get("source") or plan["source"])) + off
+        except (KeyError, OSError, ValueError, subprocess.CalledProcessError): last = s["end"]
+        b = max(s["end"], min(last - .05, s["end"] + eye["extend"], s["start"] + 57.5))
     if b - a >= scenes.LEAST: s["start"], s["end"] = round(a, 2), round(b, 2)
     return new
 
@@ -152,7 +157,7 @@ def adjust(plan, eye, q):
     """A changed plan for what the critic saw, or the same one when there is nothing to change."""
     if not eye: return plan
     if kind_of(plan) == "kdrama_velocity": return drama(plan, eye, q)
-    new = dict(trimmed(plan, eye) if kind_of(plan) == "scene" else plan); low = int(onscreen.places(plan)["lowest"] * 1920)
+    new = dict(trimmed(plan, eye) if kind_of(plan) == "scene" or eye.get("extend") and not plan.get("acts") else plan); low = int(onscreen.places(plan)["lowest"] * 1920)
     if routing.letterbox(plan): return new                                 # the words stand on black, no face can be under them
     if eye["text_on_face"] and new.get("layout") == "no_mercy": new["title_y"] = moved(new.get("title_y"))
     elif eye["text_on_face"] and new.get("hook_banner"): new["hook_at"] = onscreen.TOP if new.get("hook_at", onscreen.HOOK_Y) > onscreen.TOP else onscreen.HOOK_Y
@@ -181,7 +186,12 @@ def look(video, plan):
         import golden
         gold = golden.score(video, plan)
         if not gold["passed"]: r["problems"].append(gold["why"])
-    r = {**r, "passed": not r["problems"], "eye": eye, "protagonist": who, "golden": gold}; (ROOT / f"state/critic/{Path(video).stem}.json").write_text(json.dumps(r, indent=1, ensure_ascii=False), encoding="utf-8")
+    seen = {}
+    if not r["problems"]:                                                  # and then the video itself, with its sound (user, 2027-01-01)
+        import watch
+        seen = watch.look(video, plan); r["problems"] += watch.problems(seen)
+        if seen["faults"] and eye: eye = watch.notes(seen, eye)
+    r = {**r, "passed": not r["problems"], "eye": eye, "protagonist": who, "golden": gold, "watched": seen}; (ROOT / f"state/critic/{Path(video).stem}.json").write_text(json.dumps(r, indent=1, ensure_ascii=False), encoding="utf-8")
     print("critic: " + (f"{eye['score']}/100 {eye['scores']}" if eye else "measured only") + ("" if r["passed"] else ", " + "; ".join(r["problems"])) + (f" ({eye['notes']})" if eye and eye["notes"] and not CI else ""), flush=True); return r
 
 def worth(r): return (r["passed"], bool(r.get("golden")), r["eye"]["score"] if r["eye"] else 0, -len(r["problems"]))

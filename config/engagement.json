@@ -1,9 +1,14 @@
 {
- "_help": "Bio comments (user, 2026-12-31): tools/engagement_bot.py posts one line under each of our videos that passes 'views', once for each video. 'days': older videos are left alone. 'each_run': at most so many for one account at a time. An empty line switches a brand off. What a line promises must really be in that bio, and a line for one of our own apps starts with '#ad' (see 'disclosure' in promo_comments.json). 'rescue': a YouTube video that is 'from' to 'to' hours old with fewer views than 'under' gets one new title (tools/title_rescue.py). 'remaster': a clip over 'views' is made again with a new line and another song after 'days' (tools/remaster.py).",
+ "_help": "Bio comments (user, 2026-12-31): tools/engagement_bot.py posts one line under each of our videos that passes 'views', once for each video. 'days': older videos are left alone. 'each_run': at most so many for one account at a time. An empty line switches a brand off. 'cta': the fixed end of a line made for one clip: '#ad' + one sentence about that very clip + cta, word for word (user, 2027-01-01); without a good sentence the plain line is used. What a line promises must really be in that bio, and a line for one of our own apps starts with '#ad' (see 'disclosure' in promo_comments.json). 'rescue': a YouTube video that is 'from' to 'to' hours old with fewer views than 'under' gets one new title (tools/title_rescue.py). 'remaster': a clip over 'views' is made again with a new line and another song after 'days' (tools/remaster.py).",
  "breakout": {
   "views": 10000,
   "days": 60,
   "each_run": 2,
+  "cta": {
+   "doomroast": "Let Doomroast read your real iPhone Screen Time and roast you for it — free on App Store (link in bio) 💀",
+   "lumacue": "Want these cinematic looks on your iPhone camera? Try Lumacue (86 film looks + LUTs) — link in bio ↑",
+   "nearr": "A quiet space for just the two of you — send pings, hugs & time-capsule letters on NEARR (nearr.app in bio) 🤍"
+  },
   "lines": {
    "doomroast": "#ad You've been scrolling for hours. Let Doomroast read your real iPhone Screen Time and roast you for it — free on App Store (link in bio) 💀",
    "lumacue": "#ad Want these cinematic looks on your iPhone camera? Try Lumacue (86 film looks + LUTs) — link in bio ↑",

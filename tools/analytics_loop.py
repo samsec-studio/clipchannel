@@ -235,8 +235,8 @@ def digest(memory, good, bad, slots, why, now, days=7):
 
 def act(now):
     """What follows at once from fresh numbers: the bio line, a second title, the list for remasters. Each on its own, so that one that fails does not stop the others."""
-    import dashboard, engagement_bot, remaster, title_rescue
-    for job in (lambda: engagement_bot.breakouts(now), lambda: title_rescue.run(now), lambda: remaster.winners(r2.get_json(dashboard.MEMORY) or {}, now)):
+    import dashboard, engagement_bot, remaster, taste, title_rescue
+    for job in (taste.learn, lambda: engagement_bot.breakouts(now), lambda: title_rescue.run(now), lambda: remaster.winners(r2.get_json(dashboard.MEMORY) or {}, now)):
         try: job()
         except (RuntimeError, KeyError, ValueError, OSError) as x: print(f"one step stopped ({type(x).__name__})")
 

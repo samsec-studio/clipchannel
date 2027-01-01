@@ -9,8 +9,9 @@ AWAY, LOCK, USED, LIMITS = {}, threading.Lock(), {}, set()                      
 NEVER = float("inf")
 class Refused(OSError): "The key itself is not accepted."
 
-def call(key, model, prompt, image=None, timeout=45):
-    parts = [{"text": prompt}] + ([] if image is None else [{"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(image).decode()}}])
+def call(key, model, prompt, image=None, timeout=45, mime="image/jpeg", fps=None):
+    """mime, fps: a video instead of a picture, and how many of its pictures a second are looked at."""
+    parts = [{"text": prompt}] + ([] if image is None else [{"inline_data": {"mime_type": mime, "data": base64.b64encode(image).decode()}, **({"video_metadata": {"fps": fps}} if fps else {})}])
     body = {"contents": [{"parts": parts}], **({} if model.startswith("gemma") else {"generationConfig": {"responseMimeType": "application/json"}})}
     q = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", json.dumps(body).encode(), {"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": "clip-engine/1.0"})
     with urllib.request.urlopen(q, timeout=timeout) as r: d = json.loads(r.read())
@@ -27,14 +28,14 @@ def pause(code, text):
     if code == 429: L = re.findall(r'"quotaId":\s*"([^"]+)"', text); return NEVER if "limit: 0" in text or L and all("PerDay" in q for q in L) else REST
     return NEVER if code in (400, 404) else BUSY
 
-def ask(key, prompt, image=None, models=None, now=time.time, sleep=time.sleep):
+def ask(key, prompt, image=None, models=None, now=time.time, sleep=time.sleep, **film):
     """A dict, or None when no model answers in time. Refused when the key is not accepted."""
     end, models = now() + PATIENCE, models or MODELS
     while True:
         for m in models:
             with LOCK: free = AWAY.get(m, 0) <= now()
             if not free: continue
-            try: got = read(call(key, m, prompt, image))
+            try: got = read(call(key, m, prompt, image, **({"timeout": 150, **film} if film else {})))
             except urllib.error.HTTPError as x:
                 try: text = x.read(20000).decode("utf-8", "replace")
                 except (OSError, http.client.HTTPException): text = ""     # the refusal itself got lost on the way

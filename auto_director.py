@@ -307,7 +307,7 @@ def names(ms): w = list(dict.fromkeys(m["who"] for m in ms)); return w[0] if len
 def meta(ms, niche, labels, kind="ranking"):
     """Title, description and tags. Only says what is true: whose stream it is, that this is a fan edit, and where the original is."""
     import hook_lab; where = place(ms)
-    said = " ".join(m.get("text", "") for m in ms[-1:]); hook = brain_title(said, "ranked top clips video" if kind == "ranking" else "short clip") or hook_lab.fresh("", "channel_doomroast", said) or names(ms)      # short, curious, and only about what happens
+    said = " ".join(m.get("text", "") for m in ms[-1:]); hook = (kind != "ranking" and hook_lab.contest("channel_doomroast", "", said, ms[-1].get("stream", "")) or None) or brain_title(said, "ranked top clips video" if kind == "ranking" else "short clip") or hook_lab.fresh("", "channel_doomroast", said) or names(ms)      # short, curious, and only about what happens
     full = list(dict.fromkeys(m["full"] for m in ms)); tags = [x.lower() for x in dict.fromkeys([*full, *[m["who"] for m in ms], *([where] if where else []), *({"football": ["football", "football funny moments"], "streamers": ["streamer clips", "funny moments"], "mixed": ["funny moments", "viral moments"]}[niche]), "shorts"])]
     hashes = " ".join("#" + re.sub(r"\W", "", t) for t in ["Shorts", *full[:2], "football" if niche == "football" else "funny"]); d = f"Fan-made edit. Not run by {' or '.join(full)}.\nOriginal stream{'s' if len({m['video'] for m in ms}) > 1 else ''}:\n" + "\n".join(dict.fromkeys(f"{m['full']}: " + (m["url"] if "twitch.tv/" in m["url"] else f"https://youtu.be/{m['video']}?t={int(m['start'])}") for m in ms)) + "\n\n" + hashes
     return {"title": hook[:cover_maker.MAX], "description": d, "tags": tags}

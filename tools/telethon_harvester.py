@@ -92,13 +92,13 @@ def digest(f):
         while b := g.read(1 << 20): h.update(b)
     return h.hexdigest()
 
-def spots(S, W, most):
+def spots(S, W, most, room=PART):
     """The seconds W at which a stretch may start, in the order to try them, for quiet footage: all over the pack instead of where most moves (user, 2027-01-01). S: bytes of picture in every second. Black and still cards come out."""
-    V = {i: sum(S[i:i + SCENE]) for i in W}; mid = sorted(V.values())[len(V) // 2]; n = max(1, min(most, int(PART / max(1.0, 1.1 * mid)))); lo, hi = min(W), max(W) + 1; L = [lo + (k + .5) * (hi - lo) / n for k in range(n)]
+    V = {i: sum(S[i:i + SCENE]) for i in W}; mid = sorted(V.values())[len(V) // 2]; n = max(1, min(most, int(room / max(1.0, 1.1 * mid)))); lo, hi = min(W), max(W) + 1; L = [lo + (k + .5) * (hi - lo) / n for k in range(n)]
     return sorted((i for i in W if V[i] >= .25 * mid), key=lambda i: (round(min(abs(i - x) for x in L)), i))
 
-def stretches(c, m, to, most, calm=False):
-    """The busiest stretches of a large pack without fetching the rest: the index of the mp4 comes first, it says how many bytes every second takes (much movement takes many), then only those seconds are fetched.
+def stretches(c, m, to, most, calm=False, room=PART):
+    """room: how many bytes may be fetched. The busiest stretches of a large pack without fetching the rest: the index of the mp4 comes first, it says how many bytes every second takes (much movement takes many), then only those seconds are fetched.
     Files <name>_s1.mp4 ... in the order of the film, or [] when the file has no such index. calm: for NEARR, evenly from all over the pack (`spots`), because much movement says nothing about a quiet scene."""
     size = m.file.size; raw = to.with_name("raw_" + to.name); have = set()
     def need(f, a, b):
@@ -136,7 +136,7 @@ def stretches(c, m, to, most, calm=False):
             if T < 2 * SCENE or len(K) < 4: return []
             S = [0] * (int(T) + 1)
             for t, a, b, v in A: S[max(0, int(t))] += (b - a) if v else 0
-            edge = int(T * .03); W = sorted(range(edge, max(edge + 1, int(T) - SCENE - edge)), key=lambda i: -sum(S[i:i + SCENE])); W = spots(S, W, most) if calm else W; P, room = [], PART      # not the title at the start, not the credits at the end
+            edge = int(T * .03); W = sorted(range(edge, max(edge + 1, int(T) - SCENE - edge)), key=lambda i: -sum(S[i:i + SCENE])); W = spots(S, W, most, room) if calm else W; P = []      # not the title at the start, not the credits at the end
             for i in W:
                 if len(P) >= most: break
                 if any(abs(i - x) < SCENE + 5 for x, *_ in P): continue

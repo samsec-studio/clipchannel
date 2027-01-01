@@ -37,6 +37,11 @@ PAYOFF = {     # what a moment must be to count at all; "false" scores 0, howeve
 SCALE = (" Use the whole scale: 90 to 100 is a clip a stranger would rewatch or send to a friend, clear, complete and with a strong payoff; 75 to 89 is good but ordinary; 50 to 74 is weak; under 50 nothing happens.")
 WORTH = ("What counts most, in this order: how funny it is or how hard it hits emotionally; how clearly one sees what happens; and how strongly the picture plays together with one line of 4 to 7 words on the screen, so that the two say more than each alone. "
          "No face has to be visible: an action from behind or from far away, hands, an animal, an object or a crowd can carry a clip as long as it is clear what happens. ")      # user, 2027-01-01
+BRAND = {      # what each account looks at first (user, 2027-01-01)
+    "channel_nearr": "For this account look above all for two people in one wide picture and for their eyes: who looks at whom, who looks away, and whether the feeling can be read in their faces. ",
+    "channel_lumacue": "For this account the picture counts twice: sharp, strong in contrast, clearly composed, one thing to look at and nothing that hides it. ",
+    "channel_doomroast": "For this account the joke or the shock has to be seen at one glance, also without sound and without anybody explaining it. "}
+LINGER = 2.5                                                               # seconds after the place that are looked at too, so that an end never chops off a punchline or a silent look
 PHONE = "These clips are often filmed with a phone: low resolution, grain, a shaky hand or a soft picture are no fault as long as one sees what happens. "
 ROUGH = ("wasted_meme", "jaw_meme", "stream", "skit")                     # the kinds PHONE is about, on Doomroast
 MEMES = ("wasted_meme", "jaw_meme")                                       # these write a whole caption, in three drafts
@@ -173,6 +178,7 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(),
     if not ready(): return None
     easy = kind == "stream" and (routing.picked(video) if easy is None else easy)
     video = Path(video); end = min(end or 1e9, length(video)); (ROOT / "work").mkdir(exist_ok=True); picture = ROOT / f"work/{video.stem}_story_grid.jpg"
+    if edit: end = min(end + LINGER, length(video))
     if not grid(video, picture, start, end): return None
     want, key, how = KINDS[kind]
     if key in ("title", "hook") and (channel or HOME.get(kind)) in routing.LINES: how = routing.LINES[channel or HOME.get(kind)]      # one sentence about this scene
@@ -181,7 +187,7 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(),
     basis = "counts what you see together with the words said" if kind in ("stream", "wasted_meme", "skit") else "counts only what you can SEE: physical action, comedy or clear emotion. People merely standing or sitting and talking score under 50"
     if account in scene_indexer.QUIET: basis = "counts only what you can SEE. This is a quiet scene of talk and feeling, and that is what is wanted: faces that can be seen well, two people in one frame who look at each other, a close view with a feeling one can read, a line that lands and the silent reaction to it. Never take points off because nobody moves or nothing is loud; faces without any feeling score under 50"
     answers = ask("The picture is a grid of frames from one video, in time order, left to right and top to bottom. Each frame has its time in its top-left corner. " + want +
-                    f" visual_score is 0 to 100 and {basis}.{SCALE} {WORTH}{PHONE if account == 'channel_doomroast' and kind in ROUGH else ''}"
+                    f" visual_score is 0 to 100 and {basis}.{SCALE} {WORTH}{BRAND.get(account, '')}{PHONE if account == 'channel_doomroast' and kind in ROUGH else ''}"
                     "complete (true only if the action, stunt, fight move or punchline of the peak moment is shown to its end, with the reaction to it, inside these frames; false if the video stops first), "
                     + extent(span) + reference_learner.benchmarks(account, kind not in FILMED) +
                     f"payoff ({PAYOFF[kind]}). "
@@ -200,6 +206,7 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(),
     seen = [v for v in (look(got, kind, key, start, end, bool(niche), channel, easy) for got in answers) if v]
     if not seen: return None
     v = feeling(middle(seen), answers)
+    if key in ("title", "hook") and v["passed"] and LOOKS == 1: v["line"] = hook_lab.contest(account or "channel_doomroast", v["what"], said, title, picture.read_bytes(), v["line"]) or v["line"]      # five lines against each other, only while footage is chosen
     if key and v["passed"] and not v["line"]: v["line"] = hook_lab.fresh(v["what"], account or "channel_doomroast", said, title)      # its drafts broke the rules: asked once more, never a stock line
     try: v["thumb"] = thumb_offset(video, v, start)                      # best hook frame for the cover (Meta Reels thumb_offset)
     except Exception: pass                                               # noqa: BLE001 - a thumbnail hint must never fail the judge
@@ -457,6 +464,7 @@ def arc(picture, count, channel, title="", before=(), home=None, notes=""):
                      "line": line if line and not brain.blocked(line) else None, "what": str(g.get("what", ""))[:200]})
     if not seen: return None
     v = feeling(middle(seen), answers)
+    if v["passed"] and LOOKS == 1: v["line"] = hook_lab.contest(HOUSE[channel], v["what"], "", title, Path(picture).read_bytes(), v["line"]) or v["line"]
     if v["passed"] and not v["line"]: v["line"] = hook_lab.fresh(v["what"], HOUSE[channel], title=title)
     every = [n for s in seen for n in s["act2"]]
     v["spare"] = sorted({n for n in every if n not in v["act2"] and n not in v["act1"] and every.count(n) * 2 >= len(seen)}, key=lambda n: (-every.count(n), n)); return v      # picked by most looks, not by the middle one
