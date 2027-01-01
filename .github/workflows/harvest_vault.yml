@@ -10,7 +10,7 @@ on:
       only:
         description: "What to harvest. memes: Reddit posts and the videos of Telegram meme channels; youtube test: one short part through the free tunnel; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
         type: choice
-        options: [all, mega, twitch, youtube, youtube test, link test, mega check]
+        options: [all, mega, twitch, youtube, youtube test, link test, mega check, memes]
         default: all
 permissions:
   contents: read
