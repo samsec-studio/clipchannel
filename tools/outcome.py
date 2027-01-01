@@ -40,7 +40,7 @@ def where(x):
 
 PUBLIC = ((r"data limit", "the data limit was reached"), (r"proxy|tunnel", "the proxy did not answer"), (r"timed out|no answer in", "no answer in time"), (r"did not describe", "YouTube did not describe it"), (r"no direct|could not download|arrived broken", "the part could not be downloaded"),
           (r"logo|watermark|name in a corner|burned|subtitle", "a logo or writing"), (r"graphics|timer|chat|score box|covered", "graphics over the picture"), (r"only talk|talks", "only talk"), (r"kbit|too thin|bit rate|enlarged|soft|blur|sharp", "not sharp enough"), (r"views|replay|popular", "no proof that people like it"),
-          (r"nobody|no vision|got no answer", "nobody could look"), (r"story|hook|build|payoff|beginning|ending|complete", "no complete story"), (r"niche|does not fit", "does not fit the account"), (r"\d+\s*(?:/|of|out of)\s*100|score|under 82", "under the score"), (r"song|music", "no fitting song"), (r"lead|protagonist|person", "not one lead"), (r"close|face|zoomed", "framed too close"))
+          (r"nobody|no vision|got no answer", "nobody could look"), (r"story|hook|build|payoff|beginning|ending|complete", "no complete story"), (r"niche|does not fit|what this account", "does not fit the account"), (r"\d+\s*(?:/|of|out of)\s*100|score|under 82", "under the score"), (r"song|music", "no fitting song"), (r"lead|protagonist|person", "not one lead"), (r"close|face|zoomed", "framed too close"))
 def public(text):
     """The kind of reason, in our own words only, for a log that everybody can read."""
     if m := BROKE.search(str(text)): return m[0]
