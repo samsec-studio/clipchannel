@@ -7,6 +7,11 @@ on:
       models:
         description: "models, with spaces between them"
         default: "gemma-4-26b-a4b-it gemini-3.5-flash-lite"
+      what:
+        description: "shots: may it screen packs? clips: may it judge Doomroast clips alone?"
+        type: choice
+        options: [shots, clips]
+        default: shots
 permissions:
   contents: read
 jobs:
@@ -27,7 +32,8 @@ jobs:
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           MODELS: ${{ inputs.models }}
-        run: python tools/model_check.py $MODELS
+          WHAT: ${{ inputs.what }}
+        run: python "tools/$([ "$WHAT" = clips ] && echo judge || echo model)_check.py" $MODELS
       - name: Wipe the files
         if: always()
         run: rm -rf temp output work raw
