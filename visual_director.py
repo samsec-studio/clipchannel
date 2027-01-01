@@ -503,7 +503,7 @@ def look(got, kind, key, start, end, niche=False, home=None, easy=False):
     elif kind == "action": line = hook_lab.good_line(line, 60)
     else: line = line if line and not caption_linter.problems(line) and not brain.blocked(line) else None
     return {"score": score, "passed": score >= needs, "needs": needs, "why": why, "what": str(got.get("what", ""))[:200], "setup_start": at(got.get("setup_start"), start), "climax_sec": climax, "end_sec": at(got.get("end_sec"), end),
-         "hero_closeups": [t for t in (at(q, None) for q in (heroes if isinstance(heroes, list) else [])) if t is not None][:8], "burned_text": got.get("burned_text") is True, "zoomed": got.get("source_zoomed") is True, "wide_scene": got.get("wide_scene") is True, "line": line, **({"arc": story_arc.read(got)} if story_arc.read(got) else {}), **({"segments": S_} if (S_ := story_arc.segments(got, start, end)) else {}), **edited(got)}
+         "hero_closeups": [t for t in (at(q, None) for q in (heroes if isinstance(heroes, list) else [])) if t is not None][:8], "burned_text": got.get("burned_text") is True, "zoomed": got.get("source_zoomed") is True, "wide_scene": got.get("wide_scene") is True, "line": line, **({"arc": story_arc.read(got), "warm_line": story_arc.soft_line(got)} if story_arc.read(got) else {}), **({"segments": S_} if (S_ := story_arc.segments(got, start, end)) else {}), **edited(got)}
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8"); ap = argparse.ArgumentParser(); ap.add_argument("video"); ap.add_argument("--kind", choices=list(KINDS), default="kdrama"); ap.add_argument("--start", type=float, default=0.0); ap.add_argument("--end", type=float); a = ap.parse_args()

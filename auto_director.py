@@ -436,7 +436,8 @@ def plan(ms, files, niche, out, cta=None, want=5):
         once = visual_director.LOOKS == 1; eye = {} if once else None; x, y = parts[0][0] - off, parts[-1][1] - off      # one look for the story, the end and the graphics together (user, 2027-01-01)
         whole_ = kind == "single" and niche == "streamers"                 # a streamer's story from what led up to it to the end of the reaction, 20 to 40 s (tools/story_arc.py; user, 2027-01-01)
         if whole_:
-            parts = [[round(max(off, s["climax"] - story_arc.BACK), 2), round(min(end, s["climax"] + story_arc.ON), 2)]]; x, y = parts[0][0] - off, parts[-1][1] - off; eye = {} if eye is None else eye
+            x = max(off, s["climax"] - story_arc.BACK); y = min(end, s["climax"] + story_arc.ON); y = off + story_arc.still(f, x - off, y - off); end = min(end, y); parts = [[round(x, 2), round(y, 2)]];      # never into the credits of a stream
+            x, y = parts[0][0] - off, parts[-1][1] - off; eye = {} if eye is None else eye
             if y - x < story_arc.LEAST: why = "the footage is too short for a whole story"; print("  passed over: " + why); continue
         parts, seen, no = direct(parts, W, f, off, story_arc.LEAST if whole_ else lo if kind == "single" else 5.0, story_arc.MOST if whole_ else STORY, m.get("stream", ""), branding.channel_of({"niche": niche}), [t for t, _ in cut_points.peaks(story_gate.energy(f), x, y)] if once else (), eye)
         if no: why = no; print("  passed over: " + (no if not os.environ.get("GITHUB_ACTIONS") else "no hook, build-up and payoff")); continue
@@ -455,13 +456,14 @@ def plan(ms, files, niche, out, cta=None, want=5):
             s["climax"] = min(got[1] + off - 1, max(got[0] + off + 1, peak + off)); parts = resolve([[round(p + off, 2), round(q + off, 2)] for p, q in cuts] if cuts else story_arc.parts(round(got[0] + off, 2), round(got[1] + off, 2), W, E, s["climax"], off), W, end, story_arc.MOST)
             s["focal"] = story_arc.focal(eye["segments"], parts or [], s["climax"], off, eye["arc"]) if cuts else []; print(f"  edit list: {len(parts)} pieces, {story_gate.length(parts):.1f} s" + ("" if cuts else " (the plain stretch)"))
             if not parts: why = "it stops before the outcome"; print("  passed over: " + why); continue
-            s["arc"], s["vibe"] = eye["arc"], eye.get("vibe")
+            s["arc"], s["vibe"], s["warm_line"] = eye["arc"], eye.get("vibe"), eye.get("warm_line")
         elif kind == "single":                                             # the setup and the whole reaction: seen, heard and then held by hard rules (user, 2027-01-01)
             got, no = cut_points.lock(f, [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in W], parts[0][0] - off, parts[-1][1] - off, s["climax"] - off, hi=end - off, least=lo, cap=STORY, seen=eye)
             if no: why = no; print("  passed over: " + no); continue
             parts = cut_points.refit(parts, round(got[0] + off, 2), round(got[1] + off, 2))
         if eye and "clutter" in eye: quality_gate.BUSY[Path(f).name] = quality_gate.busy(eye["clutter"] / 100, eye["talk"] / 100, eye["action"] / 100)
         s["extras"] = extras.moved((eye or {}).get("extras") or {}, off)
+        if s.get("warm_line"): s["extras"] = {**{k: v for k, v in s["extras"].items() if k != "runner_up"}, "hook": s["warm_line"]}      # the five lines are written for roasts
         if any(q[0] <= s["climax"] < q[1] for q in parts): top.append((s, m, f, off, parts, seen))
         else: why = "its peak fell out of the cut"; print("  passed over: " + why)
     if not top: raise Unresolved(why)
