@@ -2,8 +2,9 @@
    python tools/tube_proxy.py --test      one short 1080p part of a listed stream through the proxy, then it is deleted; prints numbers only
 One address stays with one video, because YouTube ties a download link to the address that asked for it; after a refusal another one is taken.
 The address, its name and its password are never printed and never stand in a command line (`hush`, `options`).
-The traffic is paid by the gigabyte: a run stops at YT_PROXY_MB (500 when nothing is set)."""
-import os, random, re, shlex, string, sys, threading, time, urllib.parse, urllib.request
+The traffic is paid by the gigabyte: all jobs of a day together stop at DAY (an account book in the vault), one job at YT_PROXY_MB. Without the vault nothing goes through.
+Reddit: only its lists (a few hundred kilobytes). Its videos, Telegram, Mega and Google Drive never use the proxy."""
+import atexit, os, random, re, shlex, string, sys, threading, time, urllib.parse, urllib.request, uuid
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; NAMES = ("YT_PROXY_POOL", "YT_PROXY_URL", "RESIDENTIAL_PROXY_URL")
 TURN = re.compile(r"(?i)([_-](?:session|sessid|sid)-)([a-z0-9]+)"); LIFE = re.compile(r"(?i)[_-](?:ttl|lifetime|sesstime)-(\d+)")
@@ -35,8 +36,8 @@ def old(key):
     """Is the address of this video about to change? Then its links are worth nothing any more and are asked for again."""
     u, since = NOW.get(key, (None, 0)); return bool(u) and time.time() - since > max(60, life(u) - 150)
 def key_of(args):
-    """What a yt-dlp call is about: the id of a YouTube video, "search" for a list or a search, "reddit" (one address for the whole job, because a login may go with it), None for every other site."""
-    if any(re.match(r"https?://(?:[\w-]+\.)*(?:reddit\.com|redd\.it)(?:[/:?]|$)", str(a)) for a in args): return "reddit"
+    """What a yt-dlp call is about: the id of a YouTube video, "search" for a list or a search, "reddit" (one address for the whole job, because a login may go with it; not its video server v.redd.it, which answers GitHub too), None for every other site."""
+    if any(re.match(r"https?://(?:(?:[\w-]+\.)*reddit\.com|(?:www\.)?redd\.it)(?:[/:?]|$)", str(a)) for a in args): return "reddit"
     for a in map(str, args):
         m = re.search(r"(?:youtube\.com/(?:watch\?v=|live/|shorts/|embed/)|youtu\.be/)([\w-]{11})", a)
         if m: return m[1]
@@ -73,15 +74,45 @@ def received():
     try: L = Path("/proc/net/dev").read_text().splitlines()[2:]
     except OSError: return 0
     return sum(int(l.split(":")[1].split()[0]) for l in L if not re.match(r"\s*(?:lo|docker|veth|br-)", l))
-def spent():
-    """Bytes since the first question of this job. It counts everything that arrives, so it says rather too much than too little."""
-    f = ROOT / "temp/proxy_start.txt"
-    if not f.exists(): f.parent.mkdir(exist_ok=True); f.write_text(str(received()))
-    return max(0, received() - int(f.read_text() or 0))
+
+# The account book. Every job writes what it used into a file of its own in the vault (state/proxy/<day>/), so that jobs that run at the same time never lose each other's numbers,
+# and a job that is stopped has written down all but its last few megabytes.
+DAY, EDGE, EXTRA = 250, 8e6, 1.08                                          # MB a day for all jobs together (user, 2027-01-01: 3 GB have to last 10 to 14 days); what is kept back for pieces already on their way; what the provider counts on top (requests, handshakes)
+COUNT = threading.Lock(); MINE = uuid.uuid4().hex[:8]; BOOK = {"used": 0.0, "written": 0.0, "others": None}
+def today(): return time.strftime("%Y-%m-%d", time.gmtime())
+def page(): return f"state/proxy/{today()}/{os.environ.get('GITHUB_RUN_ID', 'x')}_{MINE}.json"
+def read(prefix=""):
+    """MB in the book: of today, without this job. None when the vault does not answer: then nothing goes through the proxy."""
+    import r2
+    if not r2.ready(): return None
+    try: return sum(float((r2.get_json(k) or {}).get("mb") or 0) for k, _, _ in r2.listing(prefix or f"state/proxy/{today()}/") if MINE not in k)
+    except (r2.R2Error, OSError, ValueError): return None
+def write():
+    """Notes what this job has used so far, and looks what the others have used."""
+    if not on() or BOOK["used"] <= BOOK["written"]: return
+    import r2
+    try: r2.put_json(page(), {"mb": round(BOOK["used"] / 1e6, 1)}); BOOK["written"] = BOOK["used"]
+    except (r2.R2Error, OSError, ValueError): pass
+    BOOK["others"] = read()
+def count(n):
+    """n bytes came through the proxy."""
+    if not on() or n <= 0: return
+    with COUNT:
+        BOOK["used"] += n * EXTRA
+        if BOOK["used"] - BOOK["written"] >= 8e6: write()
+atexit.register(write)
+def spent(): return BOOK["used"]
 def limit():
-    try: return max(20, float(os.environ.get("YT_PROXY_MB") or 500)) * 1e6
-    except ValueError: return 500e6
-def full(share=1.0): return on() and spent() >= limit() * share
+    try: return max(1, float(os.environ.get("YT_PROXY_MB") or DAY)) * 1e6
+    except ValueError: return DAY * 1e6
+def left():
+    """Bytes that may still come today."""
+    if BOOK["others"] is None: BOOK["others"] = read()
+    return 0 if BOOK["others"] is None else max(0, min(DAY * 1e6 - BOOK["others"] * 1e6 - EDGE, limit()) - BOOK["used"])
+def full(share=1.0, need=0): return on() and (spent() >= limit() * share or left() <= need)
+def report():
+    """For the public log: numbers only."""
+    write(); every = read("state/proxy/"); return f"{spent() / 1e6:.0f} MB now, {(BOOK['others'] or 0) + spent() / 1e6:.0f} of {DAY} today" + (f", {(every + spent() / 1e6) / 1000:.2f} GB in all" if every is not None else "")
 ENOUGH = "the data limit for the proxy is reached"
 
 def test():

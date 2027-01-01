@@ -238,11 +238,14 @@ def streamers(n):
         p = cut(m)
         if p: made += 1; yield p
 
+SLICE = 20                                                                 # seconds of a stream that come through the proxy for one moment (user, 2027-01-01: 15 to 20)
 def cut(m, after=45):
     """The plan of one moment of a stream, its footage downloaded and looked at, or None."""
     import auto_director as director, promo, slices, vod_miner, youtube_scheduler as yts
     vid = f"{m['video']}_{int(m['start'])}"; cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8"))
-    try: files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + after)], vod_miner.yt, easy=True); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
+    a, b = max(0, m["start"] - 15), m["end"] + after
+    if tube_proxy.on(): m = {**m, "end": min(m["end"], m["start"] + SLICE - 3)}; a, b = m["start"] + 1, m["start"] + SLICE - 3      # paid data: the replayed place and nothing round it (slices.PAD adds two seconds on each side)
+    try: files = slices.fetch_all([(m["url"], a, b)], vod_miner.yt, easy=True); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
     except (*SLOW, director.Unresolved) as x: skipped(outcome.reason(x) or str(x)[:120]); return None
     if not r: skipped("no complete story in this moment"); return None
     dull = quality_gate.creator([f for f, _ in files], {f: (max(0.0, m["start"] - o), m["end"] - o + 4) for f, o in files})
@@ -285,7 +288,7 @@ def streams(urls, yes, most=99, share=1.0):
         if M: L.append(M)
     for m in by_words([M[i] for i in range(vod_miner.PEAKS) for M in L if i < len(M)]) if yes else ():      # the strongest of every stream first, those that promise the most before the others
         vid = f"{m['video']}_{int(m['start'])}"; print(f"{vid}:", flush=True); before = len(WHY); had = set(parts.glob("*")) if parts.exists() else set()
-        if kept >= most or tube_proxy.full(share) or not online(): break
+        if kept >= most or tube_proxy.full(share, 20e6) or not online(): break
         if m["video"] not in STREAMS:                                      # picked by the user: no proof of popularity is asked, only a sharp picture
             try: STREAMS[m["video"]] = quality_gate.source(fastslice.info(m["url"]), easy=True)
             except SLOW as x:
@@ -319,16 +322,17 @@ def diary(save=False):
         if DIARY.match(n): (D / n).write_text(json.dumps(v, ensure_ascii=False), encoding="utf-8")
 
 def youtube():
-    """The cloud's own YouTube harvest (user, 2027-01-01): first the long streams the user picked, for Doomroast, then the search lanes of the other accounts. Lines that start with "youtube:" hold numbers only."""
+    """The cloud's own YouTube harvest (user, 2027-01-01): short slices of the long streams the user picked, for Doomroast, and the search lanes of "lanes" in the config (none since the same day: Lumacue and NEARR live on Telegram, Mega and Google Drive, which cost nothing). Lines that start with "youtube:" hold numbers only."""
     if not tube_proxy.on(): print("youtube: no proxy is set"); return 0
     cfg = sources()["youtube_cloud"]; diary(); book = ROOT / "state/stream_taken.json"; taken = json.loads(book.read_text(encoding="utf-8")) if book.exists() else {}; total = 0
     for g in cfg["streams"]:
         mine = taken.setdefault(g["name"], {"stored": 0, "done": False}); left = min(cfg["a_run"], g["most"] - mine["stored"])
         if mine["done"] or left <= 0: print(f"youtube: {g['name']}: finished, {mine['stored']} stored"); continue
-        if tube_proxy.full(cfg["share"]): print(f"youtube: {g['name']}: waits for the next run"); continue
+        rest = sum(not (taken.get(q["name"]) or {}).get("done") for q in cfg["streams"][cfg["streams"].index(g):]); share = min(1.0, (tube_proxy.spent() + tube_proxy.left() / max(1, rest)) / tube_proxy.limit())      # every stream gets its part of what is left today
+        if tube_proxy.full(1.0, 40e6): print(f"youtube: {g['name']}: waits for the next day"); continue      # its details alone cost a good 10 MB
         global TAKEN, PLACES
         TAKEN = PLACES = 0; WHY.clear(); bad = 1
-        try: bad = streams(g["urls"], True, left, cfg["share"])
+        try: bad = streams(g["urls"], True, left, share)
         except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
         except Exception as x: skipped(outcome.where(x))
         mine["stored"] += TAKEN; total += TAKEN; mine["done"] = not bad and PLACES == 0 and not WHY; book.write_text(json.dumps(taken), encoding="utf-8"); diary(save=True)
@@ -348,7 +352,7 @@ def youtube():
             except Exception as x: skipped(outcome.where(x))
             diary(save=True)
         total += kept; print(f"youtube: {c.removeprefix('channel_')}: {need} needed, {kept} stored" + told())
-    print(f"youtube: {total} stored, {tube_proxy.spent() / 1e6:.0f} MB of {tube_proxy.limit() / 1e6:.0f} used"); return 0
+    print(f"youtube: {total} stored, proxy: {tube_proxy.report()}"); return 0
 def told():
     """Why things were passed over, as general words that may stand in a public log."""
     n = {}

@@ -1,8 +1,8 @@
 {
  "_help": "What each account is made of. fetch_vault.py (this PC) takes the pillars of an account in turns: the one used longest ago comes first. engine: scene = one whole scene, as long as the story needs, inside 'seconds'; velocity = the fast two-act drama edit; streamers = moments of the creators' own streams; football = one athlete as the full widescreen edit (cinema_landscape_90); reddit = made on GitHub by the couples / chaos jobs, also in turns. A video with a logo or subtitles burned in is passed over. 'off': true switches a pillar off. Rights holders can mute, block or strike clips.",
  "tries": 5,
- "_youtube_cloud": "What harvest_vault.yml takes from YouTube through the user's proxy (fetch_vault.py --youtube). streams: long videos picked by the user, most = packages from each line in all, a_run = at most so many in one run, so that the accounts behind them get their share of the data. share: the part of YT_PROXY_MB that the streams may use; the search lanes of the accounts in lanes get the rest.",
- "youtube_cloud": {"share": 0.6, "a_run": 4, "lanes": ["channel_lumacue", "channel_nearr"], "streams": [
+ "_youtube_cloud": "What harvest_vault.yml takes from YouTube through the user's proxy (fetch_vault.py --youtube). streams: long videos picked by the user, most = packages from each line in all, a_run = at most so many in one run, so that all get their turn. Each moment is one slice of 20 seconds at the most. lanes: accounts whose YouTube searches may use the proxy too (none: 3 GB have to last two weeks, and a pack is large). The daily limit for everything stands in tools/tube_proxy.py (DAY).",
+ "youtube_cloud": {"a_run": 4, "lanes": [], "streams": [
   {"name": "speed 1", "most": 12, "urls": ["https://www.youtube.com/watch?v=VnK2QEnDGjw"]},
   {"name": "kai", "most": 10, "urls": ["https://www.youtube.com/watch?v=EvQsm3loY4I", "https://www.youtube.com/watch?v=TyuRq9LhaGo"]},
   {"name": "speed 2", "most": 12, "urls": ["https://www.youtube.com/watch?v=QZqOLX2VQy4"]},

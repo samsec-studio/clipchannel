@@ -22,13 +22,20 @@ def _info(url):
         for f in INFO[url].get("formats") or []: f["of"] = k                # its links open only from the address that asked
     return INFO[url]
 
+def seed(url, d):
+    """The details yt-dlp gave a moment ago together with the captions: asking again would cost another 4 to 5 MB."""
+    k = tube_proxy.key_of([url])
+    if not d.get("formats") or tube_proxy.old(k): return
+    for f in d["formats"]: f["of"] = k
+    INFO[url] = d
+
 def get(f, a, b, tries=4):
     if tube_proxy.full(): raise RuntimeError(tube_proxy.ENOUGH)
     for i in range(tries):
         try:
-            with tube_proxy.opener(f.get("of"))(urllib.request.Request(f["url"], headers={**f.get("http_headers", {}), "Range": f"bytes={a}-{b}", "Accept-Encoding": "identity"}), timeout=15) as r: d = r.read()
+            with tube_proxy.opener(f.get("of"))(urllib.request.Request(f["url"], headers={**f.get("http_headers", {}), "Range": f"bytes={a}-{b}", "Accept-Encoding": "identity"}), timeout=15) as r: d = r.read(); tube_proxy.count(len(d))
             if len(d) == b - a + 1 or a == 0: return d
-        except (OSError, http.client.HTTPException) as x: err = x          # HTTPException: the line was cut in the middle of an answer
+        except (OSError, http.client.HTTPException) as x: err = x; tube_proxy.count(len(getattr(x, "partial", b"")))      # HTTPException: the line was cut in the middle of an answer
         else: err = "short answer"
         if getattr(err, "code", 0) == 403: raise Refused(f"bytes {a}-{b}: {err}")
         time.sleep(1 + i * 2)
@@ -81,7 +88,7 @@ def piece(f, url, tries=4):
     for i in range(tries):
         if tube_proxy.full(): raise RuntimeError(tube_proxy.ENOUGH)
         try:
-            with tube_proxy.opener(f.get("of"))(urllib.request.Request(url, headers={**f.get("http_headers", {}), "Accept-Encoding": "gzip"}), timeout=25) as r: d = r.read(); return gzip.decompress(d) if d[:2] == b"\x1f\x8b" else d
+            with tube_proxy.opener(f.get("of"))(urllib.request.Request(url, headers={**f.get("http_headers", {}), "Accept-Encoding": "gzip"}), timeout=25) as r: d = r.read(); tube_proxy.count(len(d)); return gzip.decompress(d) if d[:2] == b"\x1f\x8b" else d
         except (OSError, EOFError, http.client.HTTPException) as x: err = x
         if getattr(err, "code", 0) in (403, 410): raise Refused(f"a part of the stream: HTTP {err.code}")
         time.sleep(1 + i * 2)

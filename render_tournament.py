@@ -3,7 +3,7 @@
    python render_tournament.py pick --keep 2                          ranks every .json there and delivers the winners
    python render_tournament.py all --niche streamers                  all six one after another on this PC (slow)
    python render_tournament.py all --niche football --review          the same, but the winners only go to Telegram: never posted, never queued
-   python render_tournament.py chaos --keep 2                         Reddit fails, chaos and instant karma for Doomroast, to Telegram only, with the creator's name and link; no approval button
+   python render_tournament.py chaos --keep 2                         Reddit fails, chaos and instant karma for Doomroast, to Telegram with Approve and Reject; the creator's name and link stand in every caption
 The score is about picture and sound: the quality check, sharpness, movement, cuts on the beat, loudness. It cannot tell which moment is funnier."""
 import argparse, hashlib, json, os, shutil, subprocess, sys, time
 from pathlib import Path
@@ -137,7 +137,7 @@ def turns(lane, day=None):
 
 def reddit(keep, lane="chaos"):
     """Popular Reddit posts sent to Telegram with the creator's name and link: chaos for Doomroast in the meme look. NEARR takes nothing from Reddit since 2026-12-31.
-    They are other people's videos, so nothing here uploads or queues them. Public logs get no titles, names or links."""
+    They are other people's videos: each carries its creator and link, and is posted only after the owner's tap on Approve. Public logs get no titles, names or links."""
     import patterns, qa_check, reddit_scout
     import auto_director, visual_director                 # loaded before the output is muted: they set up the real one
     kind, handle, name = LANES[lane]; used_file = ROOT / f"state/{lane}_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
@@ -173,12 +173,14 @@ def reddit(keep, lane="chaos"):
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
         import golden, vault; done = json.loads(plan.read_text(encoding="utf-8")); g = golden.score(video, done)      # against the owner's 10/10 benchmark (user, 2026-12-31)
         if not g["passed"]: tried.append(g["why"]); print("passed over: " + (tried[-1] if not CI else "under the benchmark")); continue
-        vid = hashlib.sha256(f"reddit_{post['id']}".encode()).hexdigest()[:16]; about = {"channel": "channel_doomroast", "source": post["creator"], "query": f"r/{post['subreddit']}", "video": post["id"], "title": post.get("title"), "golden": {k: v for k, v in g.items() if k in ("score", *golden.MARKS)}}
-        try: patterns.remember(vid, about)
-        except RuntimeError: print("the vault did not answer, so a tap will not know the source")
+        vid = hashlib.sha256(f"reddit_{post['id']}".encode()).hexdigest()[:16]
         src = [Path(s) if Path(s).is_absolute() else ROOT / s for s in {str(q.get("source") or done.get("source") or "") for q in [done, *done.get("segments", [])]} if s]; import quality_gate; facts = quality_gate.facts([f for f in src if f.is_file()]) if any(f.is_file() for f in src) else {}
-        note = vault.receipt(video, done, {"title": caption, "credit": post["creator"], "footage": {**(facts or {}), "from": post.get("title"), "channel": post["creator"], "query": about["query"]}})
-        sent = notify.ready() and notify.video(video, f"{handle}\n{caption}\nFOR REVIEW, never posted by itself\n\n{credit}\n\n{note}", approve=f"like:{vid}", skip=vid)
+        meta = {"id": vid, "channel": "channel_doomroast", "kind": kind, "title": caption, "caption": f"{caption}\n\n{credit}\n\n#funny #fails #fyp", "credit": f"{post['creator']} (r/{post['subreddit']})\n{post['url']}", "source_title": post.get("title") or "", "vibe": done.get("vibe"), "footage": {**(facts or {}), "from": post.get("title"), "channel": post["creator"], "query": f"r/{post['subreddit']}", "video": post["id"]}}
+        meta["receipt"] = vault.receipt(video, done, {**meta, "credit": post["creator"]})
+        try:                                                               # into the vault, with Approve and Reject like every other clip (user, 2027-01-01): a tap puts it into the three queues, its credit stands in every caption
+            if not on: raise r2.R2Error("no vault")
+            with outcome.listen(): sent = vault.deliver(video, meta, vault.features(video, meta, done))
+        except (r2.R2Error, RuntimeError, OSError, subprocess.CalledProcessError, KeyError, ValueError) as x: tried.append(f"could not be put into the vault ({type(x).__name__})"); print("passed over: " + tried[-1]); continue
         made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
     try:

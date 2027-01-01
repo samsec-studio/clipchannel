@@ -35,7 +35,11 @@ jobs:
         env:
           YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
           YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
-          YT_PROXY_MB: ${{ vars.YT_PROXY_MB || '200' }}
+          YT_PROXY_MB: "10"                     # only Reddit's lists
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}      # the account book of the proxy lies in the vault
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: python3 trend_radar.py
@@ -59,14 +63,9 @@ jobs:
       - name: Write the logins
         env:
           YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
-          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
-          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
         run: python tools/ci_secrets.py
       - name: Make one fast clip and send it
         env:
-          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
-          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
-          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
           WHO: ${{ needs.look.outputs.who }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}

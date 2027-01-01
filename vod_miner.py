@@ -54,7 +54,9 @@ def stream(url, most=PEAKS, used=()):
     segs = radar.captions(vid) or []; f = TEMP / f"radar/{vid}.info.json"
     if not f.exists(): raise RuntimeError("YouTube did not describe this stream")
     info = json.loads(f.read_text(encoding="utf-8")); used = [u for u in used if u["video"] == vid]
-    if not info.get("heatmap"):                                            # a graph may have appeared since the details were kept
+    import tube_proxy
+    if tube_proxy.on(): import fastslice; fastslice.seed(f"https://www.youtube.com/watch?v={vid}", info)
+    elif not info.get("heatmap"):                                            # a graph may have appeared since the details were kept
         import fastslice
         new = fastslice.info(f"https://www.youtube.com/watch?v={vid}").get("heatmap")
         if new: info["heatmap"] = new; f.write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")

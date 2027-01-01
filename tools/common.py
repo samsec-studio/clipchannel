@@ -80,7 +80,7 @@ NO_PROXY = re.compile(r"(?i)proxy|tunnel connection|timed out|connection (?:rese
 
 def ytdlp(*args, timeout=900, cookies=True):
     """yt-dlp, asked again with other YouTube clients when YouTube refuses. All tries share the time limit. The first answer's error is the one returned.
-    On GitHub every question and download for YouTube and Reddit goes through the user's proxy (tools/tube_proxy.py), searches without the login, and each new try comes from another address."""
+    On GitHub every question and download for YouTube, and Reddit's lists, go through the user's proxy (tools/tube_proxy.py), searches without the login, and each new try comes from another address."""
     import tube_proxy
     t = time.time(); key = tube_proxy.key_of(args) if tube_proxy.on() else None; only = any(str(a).startswith("youtube:") for a in args)
     if key:
@@ -109,10 +109,11 @@ def _ask(*args, timeout=900, cookies=True):
     import tube_proxy
     s = next(filter(None, map(site, args)), None); own = LOGINS.get(s); f = own or (COOKIES if cookies else None); d = None; ck = []; chrome = False
     cmd = [sys.executable, "-m", "yt_dlp", "--js-runtimes", "node"]; key = tube_proxy.key_of(args) if tube_proxy.on() else None
-    if key: d = Path(tempfile.mkdtemp()); cmd += tube_proxy.options(tube_proxy.pick(key), d); tube_proxy.spent()
+    if key: d = Path(tempfile.mkdtemp()); cmd += tube_proxy.options(tube_proxy.pick(key), d)
     if f and saved(f): d = d or Path(tempfile.mkdtemp()); shutil.copyfile(f, d / "c.txt"); ck = ["--cookies", str(d / "c.txt")]
     elif own and not os.environ.get("GITHUB_ACTIONS"): chrome = True; ck = ["--cookies-from-browser", "chrome"]
     elif s == "instagram.com": why = f"Instagram skipped: no login. Add credentials/{own.name}."; warn(why); return 1, "", why
+    before = tube_proxy.received() if key else 0
     try:
         code, out, err = run_tree([*cmd, *ck, *map(str, args)], timeout)
         if chrome and code != 0 and NO_CHROME.search(err):
@@ -120,4 +121,5 @@ def _ask(*args, timeout=900, cookies=True):
             if s != "instagram.com": return run_tree([*cmd, *map(str, args)], timeout)
         return code, out, tube_proxy.hush(err)
     finally:
+        if key: tube_proxy.count(tube_proxy.received() - before)
         if d: shutil.rmtree(d, ignore_errors=True)

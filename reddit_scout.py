@@ -4,7 +4,7 @@
    python reddit_scout.py --get URL --permission "u/name said yes on 30 Dec"      one post you may use -> download + wasted_meme plan
    python reddit_scout.py --check Unexpected funnyvideos                            does Reddit answer right now?
    python reddit_scout.py --stock                                                   harvest_vault.yml: clean posts for Doomroast into the private vault, for the next days
-Ways to get the lists, tried in this order (on GitHub everything for reddit.com and v.redd.it goes through the user's proxy, tools/tube_proxy.py):
+Ways to get the lists, tried in this order (on GitHub the lists of reddit.com come through the user's proxy, tools/tube_proxy.py; the videos of v.redd.it never do, they are large and come directly):
   1. credentials/reddit.json {"client_id": "...", "client_secret": "..."} (Reddit's official app login): live numbers
      Without it, and only through the proxy: Reddit's public .json lists, first without and then with your cookies; one refusal ends this way
   2. Pullpush (api.pullpush.io), a public archive of Reddit run by others. No login or cookies. It gives real scores, lengths and video
@@ -12,7 +12,7 @@ Ways to get the lists, tried in this order (on GitHub everything for reddit.com 
   3. result pages you saved as temp/reddit/<anything>.json from your own browser, when the other two give nothing
 It does not disguise itself as a browser. The videos belong to the people who made them: nothing found here is posted by itself. The cloud job
 (render_tournament.py chaos) makes memes of them for Doomroast and sends those to your Telegram with the creator's name and link, for you to decide."""
-import argparse, base64, http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+import argparse, base64, gzip, http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 import onscreen, quality_gate, routing, tube_proxy
@@ -27,8 +27,12 @@ SEEN = {}                                  # details of the posts already listed
 def config(): return json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))
 def address(sub, period, limit, host="https://reddit.com", ext=".json"): return f"{host}/r/{sub}/top{'/' + ext if ext else ''}?t={period}&limit={limit}"
 def fetch(url, headers, jar=None, timeout=30):
-    opener = urllib.request.build_opener(*(tube_proxy.handlers("reddit") if tube_proxy.on() and tube_proxy.key_of([url]) else []), *([urllib.request.HTTPCookieProcessor(jar)] if jar is not None else []))
-    with opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json", **headers}), timeout=timeout) as r: return json.loads(r.read())
+    paid = tube_proxy.on() and tube_proxy.key_of([url])                     # only reddit.com itself: a list of fifty posts is some 50 kB when it comes packed
+    if paid and tube_proxy.full(): raise OSError(tube_proxy.ENOUGH)
+    opener = urllib.request.build_opener(*(tube_proxy.handlers("reddit") if paid else []), *([urllib.request.HTTPCookieProcessor(jar)] if jar is not None else []))
+    with opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json", "Accept-Encoding": "gzip", **headers}), timeout=timeout) as r: d = r.read()
+    if paid: tube_proxy.count(len(d))
+    return json.loads(gzip.decompress(d) if d[:2] == b"\x1f\x8b" else d)
 
 def patient(url, jar):
     """One request; on "too many requests" wait as long as Reddit says (60s at most) and try once more."""
@@ -179,7 +183,8 @@ def bring(pid, url, post):
     how = ("--user-agent", AGENT, "-f", f"bestvideo[height>={(low := quality_gate.rules()['chaos_lines'])}][width>={low}]+bestaudio/best[height>={low}][width>={low}]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src))
     video = video_of(post)[1] if post else None; e = ""
     if video: c, o, e = ytdlp(*how, video + "/DASHPlaylist.mpd", timeout=180, cookies=False)      # the video server first: reddit.com refuses more often. Picture and sound (Reddit's "fallback" link has no sound)
-    if not src.exists() and "Requested format is not available" not in e: c, o, e2 = ytdlp(*how, url, timeout=180, cookies=False); e = e2 or e      # a Reddit address: ytdlp adds the Reddit login itself. When the video server already said that no version is big enough, reddit.com has nothing better
+    if video and not src.exists() and "Requested format is not available" not in e: c, o, e = ytdlp(*how, video + "/HLSPlaylist.m3u8", timeout=180, cookies=False)
+    if not src.exists() and not tube_proxy.on() and "Requested format is not available" not in e: c, o, e2 = ytdlp(*how, url, timeout=180, cookies=False); e = e2 or e      # a Reddit address: ytdlp adds the Reddit login itself. When the video server already said that no version is big enough, reddit.com has nothing better
     if not src.exists(): sys.exit("The download did not work: " + (e.strip().splitlines() or ["?"])[-1][:300])
     return src
 
@@ -214,7 +219,7 @@ def stock(most=6, minutes=25):
             if why and not re.search(r"blocked|could not be|nobody|too many|did not answer", why): tried.append(q["id"])      # refused for good: not asked again
         if got >= room or time.time() > end: break
     if tried: note(tried)
-    print(f"reddit: {got} posts stored" + (f", its own lists: {'refused ' + REFUSALS[0] if REFUSALS else 'yes'}, {tube_proxy.spent() / 1e6:.0f} MB through the proxy" if tube_proxy.on() else "") + "".join(f", {n} {w}" for w, n in no.most_common())); return got
+    print(f"reddit: {got} posts stored" + (f", its own lists: {'refused ' + REFUSALS[0] if REFUSALS else 'yes'}, proxy: {tube_proxy.report()}" if tube_proxy.on() else "") + "".join(f", {n} {w}" for w, n in no.most_common())); return got
 
 def plan_of(url, category, permission, strict=False, judge=None):
     """Downloads one post and writes its plan, for Doomroast only: NEARR and Lumacue take nothing from Reddit (user, 2026-12-31). strict (the cloud job): None for a clip that is poor, dull or off the subject. judge: the pillar's own question for the vision model."""

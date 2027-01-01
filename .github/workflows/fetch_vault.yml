@@ -33,14 +33,9 @@ jobs:
       - name: Write the logins
         env:
           YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
-          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
-          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
         run: python tools/ci_secrets.py
       - name: Find, check and store footage
         env:
-          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
-          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
-          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_SESSION_STRING: ${{ secrets.TG_SESSION_STRING }}

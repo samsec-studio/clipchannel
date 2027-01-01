@@ -31,7 +31,11 @@ def _fetch(url, a, b, yt, height, least=1080):
         try:
             fastslice.fetch(url, a, b, f, height, least)
             if not whole(f, b - a - 2 * PAD): raise RuntimeError("the part arrived broken")
-        except (RuntimeError, subprocess.CalledProcessError, OSError, IndexError) as x: f.unlink(missing_ok=True); print(f"  part {a:.0f}-{b:.0f} s: using yt-dlp's slower way ({str(x)[:120]})", flush=True)
+        except (RuntimeError, subprocess.CalledProcessError, OSError, IndexError) as x:
+            import tube_proxy
+            f.unlink(missing_ok=True)
+            if tube_proxy.on(): raise RuntimeError(f"no direct part: {str(x)[:200]}")      # the slower way cannot log in to the proxy, and it would cost minutes and data
+            print(f"  part {a:.0f}-{b:.0f} s: using yt-dlp's slower way ({str(x)[:120]})", flush=True)
         for wait in () if f.exists() else (150, 240, 400):                  # YouTube sometimes stops sending: give up on that try and ask again
             c, o = yt("-f", f"bestvideo[height>={least}][height<={height}][ext=mp4][dynamic_range=?SDR]+bestaudio[ext=m4a]/bestvideo[height>={least}][height<={height}][dynamic_range=?SDR]+bestaudio/best[height>={least}][height<={height}]/bestvideo[width>=1900][height<={height}]+bestaudio", "--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts", "--merge-output-format", "mp4", "--write-info-json", "-o", str(f), url, "--downloader-args", "ffmpeg_i:-rw_timeout 25000000", timeout=wait)
             if f.exists() and whole(f, b - a - 2 * PAD):                    # yt-dlp encodes the part while it cuts it, so YouTube's own number for the chosen stream counts
