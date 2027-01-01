@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "What to harvest. youtube test: one short part through the proxy; link test: the files of state/link_test.json from Mega and Drive; both store nothing"
+        description: "What to harvest. youtube test: one short part through the proxy; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links"
         type: choice
-        options: [all, youtube, youtube test, link test]
+        options: [all, youtube, youtube test, link test, mega check]
         default: all
 permissions:
   contents: read
@@ -26,7 +26,7 @@ env:
 jobs:
   links:
     name: Link test
-    if: ${{ inputs.only == 'link test' }}
+    if: ${{ inputs.only == 'link test' || inputs.only == 'mega check' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -36,7 +36,9 @@ jobs:
       - run: |
           sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends megatools ffmpeg > /dev/null
           pip install -q gdown==7.0.1
-          python tools/tg_links.py --test | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$ONLY" = "mega check" ]; then pip install -q pyaes; python tools/mega_sources.py --check | tee -a "$GITHUB_STEP_SUMMARY"; else python tools/tg_links.py --test | tee -a "$GITHUB_STEP_SUMMARY"; fi
+        env:
+          ONLY: ${{ inputs.only }}
   telegram:
     name: Scene packs
     if: ${{ github.event_name == 'schedule' || inputs.only == 'all' }}
@@ -106,7 +108,7 @@ jobs:
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   youtube:                          # slices of 20 seconds from the user's streams for Doomroast, through the user's proxy (2027-01-01), 250 MB a day at most (tools/tube_proxy.py). Without a proxy secret it does nothing
     name: YouTube
-    if: ${{ inputs.only != 'link test' }}
+    if: ${{ inputs.only != 'link test' && inputs.only != 'mega check' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     concurrency:
@@ -161,7 +163,7 @@ jobs:
   count:
     name: What lies in the vault
     needs: [telegram, reddit, youtube]
-    if: ${{ !cancelled() && inputs.only != 'youtube test' && inputs.only != 'link test' }}
+    if: ${{ !cancelled() && inputs.only != 'youtube test' && inputs.only != 'link test' && inputs.only != 'mega check' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

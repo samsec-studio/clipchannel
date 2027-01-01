@@ -2,7 +2,7 @@
 Only video files (.mp4, .mov) of 2.5 GB at most, and of a public folder three in a run, listed first and never fetched whole (user, the same night): no archives, nothing behind a login, a short link or an advert page. Only the id (and Mega's key) is taken out of a post and the address is built anew, so a post can send this
 program nowhere else. Size and, on Drive, the name are asked before anything is downloaded. The download is done by megatools and gdown, which GitHub installs; where they are missing, links are left alone. They get none of our keys.
 A link is a key to somebody's file: never print one. The vault remembers each link by its fingerprint (state/telegram.json, "links"), so no file is fetched twice."""
-import base64, hashlib, importlib.util, json, os, re, shutil, subprocess, sys, types, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, importlib.util, json, os, re, shutil, struct, subprocess, sys, types, urllib.error, urllib.parse, urllib.request
 FOLDERS, PER = 10, 3                                                      # folders listed in a run, videos of one folder in a run
 MOST, EACH, TRIES, SLOW = 2.5e9, 14, 3, 1500                               # bytes of a file, linked files of a run, attempts for a link that fails for the moment, seconds of one download
 AGENT = "clip-engine"
@@ -63,21 +63,53 @@ def inside(q):
         except (subprocess.TimeoutExpired, OSError): raise Later("no list") from None
         if done.returncode: return None
         L = [(one(str(e.get("url"))), str(e.get("path") or "")) for e in json.loads(done.stdout or "[]") if isinstance(e, dict)]; return [(k, n) for k, n in L if k and k[0] == "drive" and VIDEO.search(n)]
+    L = tree(q); return None if L is None else [(x["link"], x["name"]) for x in L if VIDEO.search(x["name"]) and 3e6 <= x["size"] <= MOST]
+
+def media(fa, raw):
+    """(width, height, seconds) that Mega itself noted about a video when it was uploaded, or None. It stands in the list, so nothing of the film is fetched: eight bytes, XXTEA with the second half of the file's key, then four numbers."""
+    m = re.search(r":8\*([\w-]{11})", fa or "")
+    if not m: return None
+    U = 0xffffffff; v0, v1 = struct.unpack("<2I", b64(m[1])[:8]); k = struct.unpack(">4I", raw[16:32]); D = 0x9E3779B9; s = 32 * D & U
+    mx = lambda z, y, p, e: ((z >> 5 ^ y << 2 & U) + (y >> 3 ^ z << 4 & U) & U) ^ ((s ^ y) + (k[p & 3 ^ e] ^ z) & U)
+    while s: e = s >> 2 & 3; v1 = v1 - mx(v0, v0, 1, e) & U; v0 = v0 - mx(v1, v1, 0, e) & U; s = s - D & U
+    n = int.from_bytes(struct.pack("<2I", v0, v1), "little"); big = lambda x, more: (x >> 1 << 3) + more if x & 1 else x >> 1
+    w, h, t = big(n & 32767, 16384), big(n >> 15 & 32767, 16384), big(n >> 38 & 262143, 131100); return (w, h, t) if 16 <= w <= 16384 and 16 <= h <= 16384 and t else None
+
+def named(a, key):
+    """The name inside Mega's encrypted attributes, or None when the key does not fit."""
     import pyaes                                                            # comes with telethon
+    a = b64(a); cbc = pyaes.AESModeOfOperationCBC(key, iv=b"\0" * 16); text = b"".join(cbc.decrypt(a[i:i + 16]) for i in range(0, len(a) // 16 * 16, 16))
+    if text[:5] != b'MEGA{': return None
+    return str(json.JSONDecoder().raw_decode(text[4:].rstrip(b"\0").decode("utf-8", "replace"))[0].get("n") or "")
+
+def tree(q):
+    """Everything in a public Mega folder or behind a link to one file: [{"link", "name", "path", "size", "media"}], all sizes and kinds, subfolders too. None: gone or private. Only the list is fetched."""
+    import pyaes
+    _, id_, key = q; fold = lambda k: bytes(x ^ y for x, y in zip(k[:16], k[16:]))
+    if q[0] == "mega":
+        got = mega({"a": "g", "p": id_})
+        if not got or "at" not in got: return None
+        raw = b64(key); name = named(got["at"], fold(raw)); return None if name is None else [{"link": ("mega", id_, key), "name": name, "path": name, "size": got.get("s") or 0, "media": media(got.get("fa"), raw)}]
     key, _, rest = key.partition("/"); kind, _, sub = rest.partition("/"); got = mega({"a": "f", "c": 1, "r": 1, "ca": 1}, id_); out = []
     if not got: return None
-    N = {n["h"]: n for n in got.get("f") or [] if isinstance(n, dict) and n.get("h")}; ecb = pyaes.AESModeOfOperationECB(b64(key))
-    def under(n):
-        for _ in range(30):
-            if n is None or n["h"] == sub: return n is not None
-            n = N.get(n.get("p"))
+    N = {n["h"]: n for n in got.get("f") or [] if isinstance(n, dict) and n.get("h")}; ecb = pyaes.AESModeOfOperationECB(b64(key)); K, names = {}, {}
     for n in N.values():
-        if n.get("t") != 0 or not re.fullmatch(r"[\w-]{8}", n["h"]) or kind == "file" and n["h"] != sub or kind == "folder" and not under(n): continue
-        try:
-            k = b64(str(n["k"]).split("/")[0].split(":")[-1]); k = b"".join(ecb.decrypt(k[i:i + 16]) for i in range(0, 32, 16)); a = b64(n["a"]); own = bytes(x ^ y for x, y in zip(k[:16], k[16:]))
-            cbc = pyaes.AESModeOfOperationCBC(own, iv=b"\0" * 16); text = b"".join(cbc.decrypt(a[i:i + 16]) for i in range(0, len(a) // 16 * 16, 16)); name = json.loads(text[4:].rstrip(b"\0").decode("utf-8"))["n"] if text[:4] == b"MEGA" else ""
-        except (ValueError, KeyError, TypeError, IndexError): continue
-        if VIDEO.search(name) and 3e6 <= (n.get("s") or 0) <= MOST: out.append((("mega", n["h"], f"{id_}/{own.hex()}/{k[16:24].hex()}"), name))
+        for part in str(n.get("k") or "").split("/"):                       # one key for each share the file is in: the one that opens its name is ours
+            try:
+                k = b64(part.split(":")[-1]); k = b"".join(ecb.decrypt(k[i:i + 16]) for i in range(0, len(k) // 16 * 16, 16)); name = named(n["a"], fold(k) if len(k) == 32 else k[:16])
+            except (ValueError, KeyError, TypeError, IndexError): continue
+            if name is not None: K[n["h"]], names[n["h"]] = k, name; break
+    def way(n):
+        L = []
+        for _ in range(30):
+            if n is None: break
+            L.insert(0, n["h"]); n = N.get(n.get("p"))
+        return L
+    for n in N.values():
+        W = way(n)
+        if n.get("t") != 0 or not re.fullmatch(r"[\w-]{8}", n["h"]) or len(K.get(n["h"], b"")) != 32 or kind == "file" and n["h"] != sub or kind == "folder" and sub not in W: continue
+        k = K[n["h"]]; out.append({"link": ("mega", n["h"], f"{id_}/{fold(k).hex()}/{k[16:24].hex()}"), "name": names[n["h"]], "path": " / ".join(names.get(h, "?") for h in W), "size": n.get("s") or 0, "media": media(n.get("fa"), k)})
+    if not K and N: raise ValueError("the key of this folder does not fit")
     return out
 
 def plain_env(): return {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT", "TEMP", "TMP", "PYTHONUTF8", "LD_LIBRARY_PATH")}      # none of our keys
