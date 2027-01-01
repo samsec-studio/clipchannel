@@ -155,4 +155,4 @@ def test():
             print(f"{n}. {q[0]}{' (out of a folder)' if '/' in q[2] else ''}: " + (f"{a.size / 1e6:.0f} MB in {time.time() - t:.0f} s, {a.width}x{a.height}, {a.duration:.0f} s of video" if a else no or "came, but is no video"), flush=True)
     print(f"{good} of {len(L)} files came"); return 0 if good else 1
 
-if __name__ == "__main__": sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.exit(test() if sys.argv[1:] == ["--test"] else __doc__)
+if __name__ == "__main__": sys.exit(test() if sys.argv[1:] == ["--test"] else __doc__)
