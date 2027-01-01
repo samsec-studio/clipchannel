@@ -161,7 +161,7 @@ def features(video, meta, plan):
     """What was chosen for this clip, for the weekly brain."""
     side = ROOT / f"work/{Path(video).stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}; first = next((c for c in sorted(q.get("cuts") or []) if c > .2), None); import youtube_scheduler as yts
     import golden, routing, weights
-    g = golden.said(video); f = meta.get("footage") or {}; song = Path(plan["music"]).stem if plan.get("music", "auto") not in ("auto", "off", None) else ""; line = "" if plan.get("style") == routing.WIDE else plan.get("hook_banner") or plan.get("header") or plan.get("caption") or plan.get("title") or ""
+    g = golden.said(video); f = meta.get("footage") or {}; song = Path(plan["music"]).stem if plan.get("music", "auto") not in ("auto", "off", None) else ""; line = "" if plan.get("style") == routing.WIDE or plan.get("own_headline") else plan.get("hook_banner") or plan.get("header") or plan.get("caption") or plan.get("title") or ""
     more = {"preset": look_of(plan), "source_channel": plan.get("source_channel") or f.get("channel"), "search_query": plan.get("source_query") or f.get("query"), "audio_track": song, "hook": str(line)[:120], "hook_pattern": weights.hook(line), "vision_score": g.get("score"), "benchmark": g.get("benchmark"), "clone_of": plan.get("clone_of"), "remaster_of": meta.get("remaster")}      # for tools/analytics_loop.py
     return {"kind": meta["kind"], "length": round(yts.length(video), 1), **({"first_cut": first} if first else {}), **({"song": song} if song else {}), **{k: v for k, v in more.items() if v}}
 

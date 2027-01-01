@@ -3,6 +3,7 @@ White bold caption at y 22% for the first four seconds (onscreen.py), the whole 
 (nothing is cropped or zoomed, so faces and the source's own marks stay), and the handle see-through at y 74%. Nothing else stands on it.
 Raw and simple (user, 2027-01-01, like @wasted): the colours of the source, no grade and no sharpening; the clip's own sound alone, no song, no bed, no hits, no pitch or speed change,
 only its loudness is levelled; no flash of the climax at the start, no flash at the end, no subtitles (unless "force_subtitles"). A clip without a sound of its own is not drawn. Only Doomroast has this look (tools/routing.py).
+"own_headline": true (reddit_scout.py: the post brings a caption of its own): no line of ours on the picture, only the handle; our line still is the title and stands under the post.
 Everything is drawn by ffmpeg in one pass. make_clip.py calls this when a plan has "style": "wasted_meme".
 Plan: {"style": "wasted_meme", "caption": "...", "source": "...mp4", "offset": 0, "segments": [{"start": 1.0, "end": 14.5}],
        "punch": 8.2, "sfx": [{"t": 8.4, "sound": "vine_boom"}]}      times are on the stream's clock; sounds play only when listed
@@ -110,7 +111,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     at = 0; chains = []; inputs = []; audio = []; heights = []; fps = 60; words = []
     part = series.of(branding.channel_of(p), p.get("caption", ""), p.get("source_title"), vibe=p.get("vibe") or ""); png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
     sizes = [json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0] for f, _ in files]
-    tall = max(int(min(VH, W * q["height"] / q["width"])) for q in sizes); lines, box = header(p.get("caption", ""), png, middle - tall // 2); hook_end = onscreen.gone(max(1.5, punch_at(segs, punch, total)))     # the highest video edge
+    tall = max(int(min(VH, W * q["height"] / q["width"])) for q in sizes); lines, box = header("" if p.get("own_headline") else p.get("caption", ""), png, middle - tall // 2); hook_end = onscreen.gone(max(1.5, punch_at(segs, punch, total)))     # the highest video edge
     name = np.zeros((H, W, 4), np.uint8); mark = branding.mark({**p, "series": part}); under = work / f"{out.stem}_handle.png"      # the handle, always in the same place
     if mark is not None: hy = int(onscreen.UNDER_Y * H) - mark.shape[0] // 2; hx = (W - mark.shape[1]) // 2; name[hy:hy + mark.shape[0], hx:hx + mark.shape[1]] = mark
     cv2.imwrite(str(under), name)
