@@ -1,6 +1,16 @@
 // What the publisher (index.js) and the replies (engage.js) share: Meta, Zernio and the memory in the vault.
 const API = "https://graph.facebook.com/v27.0";
 const ZERNIO = "https://api.zernio.com/v2";
+export const CHANNELS = ["channel_doomroast", "channel_lumacue", "channel_nearr"];
+export const TIKTOK = { channel_doomroast: ["ZERNIO_API_KEY", "ZERNIO_TIKTOK_ID_DOOMROAST"], channel_lumacue: ["ZERNIO_API_KEY", "ZERNIO_TIKTOK_ID_LUMACUE"], channel_nearr: ["ZERNIO_API_KEY_NEARR", "ZERNIO_TIKTOK_ID_NEARR"] };
+
+const bytes = (s) => typeof s === "string" ? new TextEncoder().encode(s) : s;
+export async function sign(key, text) {
+  const k = await crypto.subtle.importKey("raw", bytes(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return new Uint8Array(await crypto.subtle.sign("HMAC", k, bytes(text)));
+}
+export async function mac(key, text) { return [...await sign(key, text)].map((b) => b.toString(16).padStart(2, "0")).join(""); }
+export function same(a, b) { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i % (b.length || 1)); return d === 0; }
 
 export async function graph(path, token, form) {
   let r;

@@ -1,6 +1,6 @@
 """Approve from your phone. A clip from the vault goes into the publisher's queue in R2; Cloudflare posts it in the next free slot. Then the older way: A held clip waits, encrypted, in the repository's cloud-drop release; notify.hold() puts it there.
 One clip goes out three times (user, 2026-12-31): TikTok in its slot, Instagram two hours later (both the Worker), YouTube four hours after TikTok (youtube_lane below: it waits in youtube/ until TikTok has the clip, then it is uploaded with that very time).
-This reads the taps on its Telegram button (telegram_approvals.yml, every 15 minutes), schedules the tapped clip on YouTube and removes it.
+Since 2027-01-01 the Worker answers every tap at once (cloudflare/drip-publisher/src/taps.js) and puts a vault clip into the queues itself. What needs Python it leaves in inbox/ in the vault, and poll() reads that first: notes for the harvester, /learn, clips held in the release. Only while the Worker does not listen (TAPS = "off") are the taps read from Telegram here, as before (telegram_approvals.yml, every 15 minutes at best).
 It also posts on Instagram when that login is set up, and on TikTok through Zernio (tiktok_publisher.py). Nothing is uploaded unless the repository variable UPLOAD is true.
 "/studio" answers with a button that opens the Mini App (the Worker clip-drip, /studio). "/learn doomroast" (or lumacue, nearr) and then a forwarded 10/10 video or a link: tools/reference_learner.py learns its pace, length and framing.
 While PREVIEW_ONLY is on (it is, until the repository variable says "false"; user, 2026-12-31) a tap on Approve only notes that the clip was good: nothing is uploaded, scheduled or queued.
@@ -26,6 +26,8 @@ def fetch(vid, folder):
     with tarfile.open(folder / "clip.tar") as t:                                              # only these two names are ever read
         (folder / "video.mp4").write_bytes(t.extractfile("video.mp4").read()); meta = json.loads(t.extractfile("meta.json").read())
     return folder / "video.mp4", meta
+
+def tapped(vid): return (r2.get_json(f"taps/{vid}.json") or {}) if r2.ready() else {}      # what the Worker or queue() noted about this clip: {"at", "done"} or {"at", "no"}
 
 def remove(name):
     try: notify.gh("delete-asset", notify.RELEASE, name, "--yes")
@@ -59,6 +61,7 @@ AFTER_TIKTOK, AFTER_INSTAGRAM = 240, 120                    # minutes until YouT
 NICHE = {"channel_doomroast": "streamer_hype", "channel_lumacue": "cinematic_drama", "channel_nearr": "couples_meme"}
 def for_youtube(clip):
     """What YouTube needs of a clip from the vault."""
+    if clip.get("youtube"): return clip["youtube"]                 # a clip of notify.hold
     sport = clip.get("kind") in ("football_aura", "sport_aura", "cinema_landscape_90"); return {"title": clip.get("youtube_title") or clip.get("title") or "", "description": clip["caption"], "tags": ["shorts"], "niche": "football_aura" if sport else NICHE.get(clip["channel"], "mixed")}
 
 def queue_youtube(vid, channel, yt, features, comment, tag, search, stamp):
@@ -107,9 +110,10 @@ def queue(vid, channel, caption, cover, features=None, comment=None, part=None, 
     if notify.preview_only(): return "in preview: nothing is queued"
     if r2.exists(f"posted/{channel}/{vid}.json"): return "already posted"
     if any(k.endswith(f"_{vid}.json") for k, _, _ in r2.listing(f"queue/{channel}/")): return "already in the queue"
+    if tapped(vid).get("done"): return "already scheduled"       # also one that failed later: it is never tried again by itself
     tag = series.tag(vid, channel, part); now = datetime.now(timezone.utc)      # here and not earlier: only a clip that really goes out gets a number
     queue_youtube(vid, channel, yt, features, comment, tag, search, now); queue_tiktok(vid, channel, hook_lab.with_search(series.under(tiktok.words(tik, caption), tag), search, tiktok.MOST_LETTERS), cover, features, now)      # before Instagram's: when the vault fails between the two, the next tap adds what is missing
-    caption = series.under(caption, tag); r2.put_json(f"queue/{channel}/{now:%Y%m%dT%H%M%S}_{vid}.json", {"id": vid, "channel": channel, "caption": caption[:2200], "thumb_offset": int(cover or 0), "features": features or {}, **({"comment": comment[:300]} if comment else {}), "approved": f"{now:%Y-%m-%dT%H:%M:%SZ}"}); return "queued"
+    caption = series.under(caption, tag); r2.put_json(f"queue/{channel}/{now:%Y%m%dT%H%M%S}_{vid}.json", {"id": vid, "channel": channel, "caption": caption[:2200], "thumb_offset": int(cover or 0), "features": features or {}, **({"comment": comment[:300]} if comment else {}), "approved": f"{now:%Y-%m-%dT%H:%M:%SZ}"}); r2.put_json(f"taps/{vid}.json", {"at": f"{now:%Y-%m-%dT%H:%M:%S}", "done": True}); return "queued"
 
 def drip(vid, message):
     """A tap under a clip from the vault."""
@@ -174,24 +178,29 @@ def schedule_one(vid, when, index):
         if not done: return said + ". Nothing was scheduled, so it stays in the batch"
         remove(f"pending_{vid}.enc"); return f"{said} @ {'its next slots' if r2.ready() else when}"
 
-def approve_all(message):
-    """Schedule every pending clip that was not skipped, each at the next staggered WAT slot."""
+def approve_all(message, quiet=False):
+    """quiet: the Worker has scheduled the vault clips and said so; only held clips of the release are left. Schedule every pending clip that was not skipped, each at the next staggered WAT slot."""
     chat = message["chat"]["id"]
     def say(t): api("sendMessage", chat_id=chat, text=t[:4000], reply_to_message_id=message["message_id"])
     if os.environ.get("UPLOAD") != "true":
         say("Got it, but uploading is off. Set the repository variable UPLOAD to true, then tap again."); return "uploading is off"
     skipped = batch.read_skips(); vids, vault = [[v for v in found if v not in skipped] for found in (batch.pending_vids(), batch.vault_vids())]
+    if quiet: vault = []
     if not vids and not vault:
+        if quiet: return "nothing held in the release"
         say("Nothing to schedule (every clip was skipped or already handled)."); return "nothing to do"
     lines = []
     for i, vid in enumerate(vids):
         lines.append(schedule_one(vid, batch.slot_for(i), i))
     for vid in vault:                                      # already in the vault with a cover: only the queue of Instagram and TikTok
         try:
-            clip = r2.get_json(f"clips/{vid}.json"); got = queue(vid, clip["channel"], clip["caption"], clip["thumb_offset"], clip.get("features"), clip.get("comment"), clip.get("series"), clip.get("tiktok"), clip.get("search"), for_youtube(clip)) if clip and clip["channel"] in SHORT else "not in the vault any more"
+            clip = r2.get_json(f"clips/{vid}.json")
+            if clip and clip.get("unseen"): continue
+            got = queue(vid, clip["channel"], clip["caption"], clip["thumb_offset"], clip.get("features"), clip.get("comment"), clip.get("series"), clip.get("tiktok"), clip.get("search"), for_youtube(clip)) if clip and clip["channel"] in SHORT else "not in the vault any more"
             lines.append(f"{clip['channel'] if clip else 'vault clip'}: Instagram, {got}")
         except (r2.R2Error, KeyError, ValueError) as x: lines.append(f"vault clip: failed ({type(x).__name__}), it stays in the batch")
     say("✅ Batch scheduled:\n" + "\n".join(f"  • {l}" for l in lines) + "\n(Post anything missing here by hand.)")
+    if quiet: return "batch scheduled"
     try: api("editMessageReplyMarkup", chat_id=chat, message_id=message["message_id"], reply_markup={"inline_keyboard": []})
     except Exception: pass                                 # noqa: BLE001
     return "batch scheduled"
@@ -203,7 +212,7 @@ def note(vid, **what):
 
 def plain(message):
     """The caption without what an earlier tap wrote on top."""
-    return re.sub(r"\A(?:[✅❌][^\n]*\n)+\n", "", message.get("caption", ""))
+    return re.sub(r"\A(?:[✅❌⏳][^\n]*\n)+\n", "", message.get("caption", ""))
 
 def like(vid, message):
     """Approve while nothing may be posted (PREVIEW_ONLY), or under a clip that is never posted: its source gets a good mark."""
@@ -211,11 +220,20 @@ def like(vid, message):
     api("editMessageCaption", chat_id=message["chat"]["id"], message_id=message["message_id"], caption=(f"✅ Approved. {why}" + (" I look for more like it." if got else " (The vault did not answer, so it could not be noted.)") + "\n\n" + plain(message))[:1024],
         reply_markup={"inline_keyboard": [[{"text": "❌ Reject after all", "callback_data": f"reject:{vid}"}]]}); return "liked"
 
+def unqueue(vid):
+    """A rejected clip leaves every lane again, as stop() in the Worker. Whether it was in one."""
+    if not r2.ready(): return False
+    try:
+        L = [k for lane in ("tiktok/", "youtube/", "queue/") for k, _, _ in r2.listing(lane) if k.endswith(f"_{vid}.json")]
+        for k in L: r2.delete(k)
+        r2.put_json(f"taps/{vid}.json", {"at": f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%S}", "no": True}); return bool(L)
+    except r2.R2Error: print("the queues did not answer"); return False
+
 def reject(vid, message, reason=None):
     """Reject: out of the batch, and its source, search and reason are noted. Then the buttons ask for the reason."""
-    batch.add_skip(vid); got = note(vid, reason=reason); R = patterns.rules()["reasons"]; said = R[got["reason"]]["label"] if got else ""
+    batch.add_skip(vid); out = unqueue(vid); got = note(vid, reason=reason); R = patterns.rules()["reasons"]; said = R[got["reason"]]["label"] if got else ""
     L = [{"text": q["label"], "callback_data": f"why:{vid}:{k}"} for k, q in R.items() if k != "unsaid"]
-    head = "❌ Rejected" + (f": {said}." if reason and got else f". My guess: {said}. Tap the real reason below." if got and got["reason"] != "unsaid" else ". Tap the reason below." if got else ", but the vault did not answer. Tap a reason to try again.")
+    head = "❌ Rejected" + (f": {said}." if reason and got else f". My guess: {said}. Tap the real reason below." if got and got["reason"] != "unsaid" else ". Tap the reason below." if got else ", but the vault did not answer. Tap a reason to try again.") + (" It is out of the queue." if out else "")
     api("editMessageCaption", chat_id=message["chat"]["id"], message_id=message["message_id"], caption=(f"{head}\n\n" + plain(message))[:1024], reply_markup={"inline_keyboard": [] if reason and got else [L[i:i + 2] for i in range(0, len(L), 2)]})
     return "rejected" + (" with a reason" if reason else "")
 
@@ -271,11 +289,36 @@ def first_comments():
         except (RuntimeError, OSError, KeyError, ValueError) as x: print(f"comments: {type(x).__name__}")
         finally: yts.TOKEN = before
 
+def inbox():
+    """What the Worker left for Python, oldest first: {"note", "vid", "reason"}, {"all", "message"} or a whole {"update"}. Each is deleted before it is acted on, so never twice."""
+    if not r2.ready(): return
+    try: L = sorted(k for k, _, _ in r2.listing("inbox/"))
+    except r2.R2Error: print("the inbox did not answer"); return
+    for key in L:
+        try: q = r2.get_json(key); r2.delete(key)
+        except (r2.R2Error, ValueError) as x: print(f"one tap stays in the inbox ({type(x).__name__})"); continue
+        if q: yield q
+
+def updates():
+    """(what Telegram sent, whether the Worker has answered it): from the inbox, then from Telegram itself while the Worker does not listen."""
+    for q in inbox():
+        if q.get("note"): note(q["vid"], **({"liked": True} if q["note"] == "like" else {"reason": q.get("reason")})); held_out(q); print(f"noted: {q['note']}", flush=True)
+        elif q.get("all"): print("in preview: nothing is posted" if notify.preview_only() else approve_all(q["message"], quiet=True), flush=True)
+        elif q.get("update"): yield q["update"], True
+    info = api("getWebhookInfo")
+    if isinstance(info, dict) and info.get("url"): return                      # Telegram refuses getUpdates then
+    only = {"allowed_updates": ["callback_query", "message"], "timeout": 0}
+    for u in api("getUpdates", **only) or []:
+        api("getUpdates", offset=u["update_id"] + 1, limit=1, **only); yield u, False      # marked as read first: never acted on twice
+
+def held_out(q):
+    """A rejected clip that is held in the release must not come along with "Approve & Schedule All"."""
+    if q["note"] == "reject" and q["vid"] in batch.pending_vids(): batch.add_skip(q["vid"])
+
 def poll():
     if not notify.ready(): print("Telegram is not set up."); return 0
-    only = {"allowed_updates": ["callback_query", "message"], "timeout": 0}; taps = 0; lessons = False
-    for u in api("getUpdates", **only) or []:
-        api("getUpdates", offset=u["update_id"] + 1, limit=1, **only)                          # marked as read first: never acted on twice
+    taps = 0; lessons = False
+    for u, answered in updates():
         said = u.get("message") or {}
         if str(said.get("chat", {}).get("id")) == notify.setting("TELEGRAM_CHAT_ID"):
             if re.fullmatch(r"/studio(?:@\w+)?\s*", said.get("text") or "", re.I): studio(said); print("studio"); continue
@@ -284,7 +327,7 @@ def poll():
             continue
         q = u.get("callback_query") or {}; m = re.fullmatch(r"(approve|drip|skip|one|like|reject|why):([0-9a-f]{16})(?::([a-z]{1,12}))?|(approve_all):(\w{1,32})", q.get("data", "")); message = q.get("message") or {}
         if not m or str(message.get("chat", {}).get("id")) != notify.setting("TELEGRAM_CHAT_ID"): continue      # only your own chat can approve
-        api("answerCallbackQuery", callback_query_id=q["id"], text="Received")
+        if not answered: api("answerCallbackQuery", callback_query_id=q["id"], text="Received")
         do, vid = m[1] or m[4], m[2]
         if do in ("skip", "reject", "why"): said = reject(vid, message, m[3] if do == "why" and m[3] in patterns.rules()["reasons"] else None)      # "skip": the button of older messages
         elif do == "approve_all": said = "in preview: nothing is posted" if notify.preview_only() else approve_all(message)

@@ -1,19 +1,18 @@
 // Posts approved clips, one per slot and account: to Instagram through Meta's official API, to TikTok through Zernio (user, 2026-12-31).
 // The two are separate lanes with their own queue (queue/, tiktok/) and memory, so one that fails never stops the other. The video is deleted when the last of them is done with it.
-// It only takes clips from queue/ and tiktok/, and a clip only gets there after a tap in Telegram (tools/approvals.py).
+// It only takes clips from queue/ and tiktok/, and a clip only gets there after a tap in Telegram (taps.js, at once; tools/approvals.py does the rest).
 // /studio is the Telegram Mini App with the numbers (user, 2026-12-31): the page is empty of data, and /studio/api/data answers only the owner, proved by Telegram's own signature.
 // One clip, three times (user, 2026-12-31): TikTok in its slot, Instagram two hours after it (after()), YouTube four hours after it (tools/approvals.py youtube_lane, from youtube/).
 // Once 14 posts of an account have numbers, its clips wait for its strongest hours (held(); state/slot_plan.json from tools/analytics_loop.py). Replies to viewers: engage.js.
 // A clip is never tried twice once Instagram or TikTok may have published it. Logs hold ids and reasons only, never a login or a caption.
 import { PAGE } from "./studio.js";
-import { graph, memory, zernio } from "./lib.js";
+import { CHANNELS, TIKTOK, graph, mac, memory, same, sign, zernio } from "./lib.js";
+import { listen, telegram } from "./taps.js";
 import { engage } from "./engage.js";
 import WAVES from "../../../config/waves.json" with { type: "json" };
-const CHANNELS = ["channel_doomroast", "channel_lumacue", "channel_nearr"];
 const LATE = 60;          // minutes a slot stays open when the publisher was late
 const GIVE_UP = 40;       // minutes Instagram may take to process one video
 const LINK_LIFE = 3600;   // seconds a video link works
-const TIKTOK = { channel_doomroast: ["ZERNIO_API_KEY", "ZERNIO_TIKTOK_ID_DOOMROAST"], channel_lumacue: ["ZERNIO_API_KEY", "ZERNIO_TIKTOK_ID_LUMACUE"], channel_nearr: ["ZERNIO_API_KEY_NEARR", "ZERNIO_TIKTOK_ID_NEARR"] };
 const TIKTOK_LINK = 6 * 3600;   // Zernio collects the video itself and may take its time
 const TIKTOK_SEND = 40;         // minutes the same request is repeated when Zernio does not answer
 const DASHBOARD = "analytics/dashboard.json", STUDIO_LIFE = 12 * 3600;      // made by tools/dashboard.py; seconds after which the Mini App has to be opened again
@@ -57,15 +56,6 @@ export function held(now, env, state, order, waiting, slot) {
   const rank = (s) => { const i = order.indexOf(s); return i < 0 ? order.length : i; };
   return env.SLOTS.split(",").map((s) => s.trim()).filter((s) => minutes(s) > minutes(slot.slot) && !slot.used.includes(s) && rank(s) < rank(slot.slot)).length >= waiting;
 }
-
-const bytes = (s) => typeof s === "string" ? new TextEncoder().encode(s) : s;
-async function sign(key, text) {
-  const k = await crypto.subtle.importKey("raw", bytes(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-  return new Uint8Array(await crypto.subtle.sign("HMAC", k, bytes(text)));
-}
-async function mac(key, text) { return [...await sign(key, text)].map((b) => b.toString(16).padStart(2, "0")).join(""); }
-
-function same(a, b) { let d = a.length ^ b.length; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i % (b.length || 1)); return d === 0; }
 
 /** Who opened the Mini App: "owner", "stranger" (a real Telegram user, but not you) or "" (not signed by Telegram for this bot, or too old). core.telegram.org/bots/webapps */
 export async function visitor(env, raw, now) {
@@ -199,6 +189,7 @@ export async function step(env, channel, account, now) {
   if (state.pending) {
     const p = state.pending;
     if (p.stage === "publishing") return drop("The last step was interrupted, so it may be on Instagram already: look at the account first.");
+    if (!(await env.VAULT.head(p.key))) return drop("It was rejected while Instagram was preparing it.");      // nothing is public before media_publish
     let status;
     try { status = (await graph(`${p.box}?fields=status_code`, account.token)).status_code; } catch (x) { status = x.unsure ? "IN_PROGRESS" : "ERROR"; }
     if (status === "ERROR" || status === "EXPIRED") return drop(`Instagram could not process the video (${status}).`);
@@ -249,6 +240,7 @@ export async function step(env, channel, account, now) {
 
 export default {
   async scheduled(event, env) {
+    try { await listen(env, Date.now()); } catch (x) { console.log(`taps: ${x.name}`); }                      // first, and in preview too: a tap always gets its answer
     if (env.PREVIEW_ONLY !== "false") { console.log("preview only: nothing is posted"); return; }      // the big lock (user, 2026-12-31), beside PUBLISH
     let accounts = {}; try { accounts = JSON.parse(env.IG_ACCOUNTS_JSON || "{}"); } catch { console.log("IG_ACCOUNTS_JSON is not in the right format"); }
     const now = event.scheduledTime ?? Date.now();
@@ -265,6 +257,7 @@ export default {
   // /studio is for the owner. The rest is only for Instagram and Zernio: one clip, for a few hours at most, with a signed link.
   async fetch(request, env) {
     const path = new URL(request.url).pathname; if (path === "/studio" || path === "/studio/api/data") return studio(request, env, path, Date.now());
+    if (path === "/telegram") return telegram(request, env, Date.now());
     const url = new URL(request.url), m = url.pathname.match(/^\/v\/([0-9a-f]{16})\.mp4$/), e = Number(url.searchParams.get("e")), no = () => new Response("Not found", { status: 404 });
     if (!m || !env.LINK_KEY || !["GET", "HEAD"].includes(request.method) || !(e > Date.now() / 1000) || !same(await mac(env.LINK_KEY, `${m[1]}|${e}`), url.searchParams.get("s") || "")) return no();
     const key = `clips/${m[1]}.mp4`, head = { "Content-Type": "video/mp4", "Accept-Ranges": "bytes", "Cache-Control": "private, no-store" };

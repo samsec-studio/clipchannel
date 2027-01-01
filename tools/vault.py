@@ -172,12 +172,14 @@ def deliver(video, meta, about=None):
     rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *(meta[k] for k in ("debate", "wave", "cta") if meta.get(k)), *rest]), video)}   # the song's credit goes with it
     with tempfile.TemporaryDirectory() as d:
         cover = cover_maker.lock(video); vid = meta["id"]; r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d))
-    r2.put_json(f"clips/{vid}.json", {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series", "search") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+    record = {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series", "search") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}; r2.put_json(f"clips/{vid}.json", record)
     import golden, patterns, remaster
     remaster.keep(meta.get("package") or "", words, about.get("hook") or meta["title"])      # its footage stays, for a remaster of a winner
     f = meta.get("footage") or {}; patterns.remember(vid, {"channel": meta["channel"], "source": f.get("channel"), "query": f.get("query"), "video": f.get("video"), "title": f.get("from"), "golden": {k: v for k, v in golden.said(video).items() if k in ("score", *golden.MARKS)}})      # so that a tap on Reject knows what to blame
     notify.CARDS[vid] = hook_lab.card(meta); handle = insta.channels()[meta["channel"]]["handle"]; credit = f"\n\nfootage: {meta['credit']}" if meta.get("credit") else ""
-    return notify.ready() and notify.video(video, f"{handle}\n{meta['title']}\nFOR REVIEW, not posted{credit}" + (f"\n{mixer.credit_of(video)}" if mixer.credit_of(video) else "") + (f"\n\n{meta['receipt']}" if meta.get("receipt") else ""), approve=f"drip:{vid}", skip=vid)
+    sent = notify.ready() and notify.video(video, f"{handle}\n{meta['title']}\nFOR REVIEW, not posted{credit}" + (f"\n{mixer.credit_of(video)}" if mixer.credit_of(video) else "") + (f"\n\n{meta['receipt']}" if meta.get("receipt") else ""), approve=f"drip:{vid}", skip=vid)
+    if not sent: r2.put_json(f"clips/{vid}.json", {**record, "unseen": True})      # you never saw it, so "Approve & Schedule All" leaves it out
+    return sent
 
 class Stop(Exception): pass
 def again(meta, sent):
@@ -231,6 +233,8 @@ def prune(now=None):
     now = now or datetime.now(timezone.utc); old, older = (now - timedelta(days=d) for d in (KEEP_DAYS, KEEP_ARCS)); waiting = {k.rsplit("_", 1)[-1][:16] for q in ("queue/", "tiktok/", "youtube/") for k, _, _ in r2.listing(q)}; n = 0
     for k, _, at in r2.listing("raw/") + r2.listing("clips/") + r2.listing("review/"):
         if at < (older if stock.ARC.fullmatch(k) else old) and Path(k).stem not in waiting: r2.delete(k); n += 1
+    for k, _, at in r2.listing("taps/") + r2.listing("inbox/"):
+        if at < now - timedelta(days=60): r2.delete(k)                    # what was tapped: longer than any clip or queue lives
     raw = {k for k, _, _ in r2.listing("raw/")}
     for k, _, _ in r2.listing("notes/"):
         if k.replace("notes/", "raw/", 1).replace(".json", ".tar") not in raw: r2.delete(k)

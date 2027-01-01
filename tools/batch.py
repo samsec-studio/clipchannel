@@ -44,10 +44,10 @@ def pending_vids():
 
 
 def vault_vids():
-    """The ids of finished vault clips that were neither approved nor posted yet, newest first."""
+    """The ids of finished vault clips that were neither approved, rejected nor posted yet, newest first. Not those whose preview never reached you (unseen)."""
     if not r2.ready(): return []
     try:
-        gone = {k.rsplit("/", 1)[-1][:-5].rsplit("_", 1)[-1] for p in ("queue/", "posted/") for k, _, _ in r2.listing(p)}
+        gone = {k.rsplit("/", 1)[-1][:-5].rsplit("_", 1)[-1] for p in ("queue/", "posted/") for k, _, _ in r2.listing(p)} | {k[5:-5] for k, _, _ in r2.listing("taps/")}      # taps/: approved or rejected before
         return [k[6:-5] for k, _, _ in sorted(r2.listing("clips/"), key=lambda q: q[2], reverse=True) if re.fullmatch(r"clips/[0-9a-f]{16}\.json", k) and k[6:-5] not in gone]
     except r2.R2Error: print("the vault did not answer"); return []
 

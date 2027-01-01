@@ -74,12 +74,24 @@ def cleared(path):
     if not r["passed"]: print("not sent: " + r["why"], flush=True)
     return r["passed"]
 
+def shelve(path, vid, meta):
+    """A clip and its words in the vault, in the shape of vault.deliver: clips/<id>.mp4 first, then the record that makes it count."""
+    import cover_maker, hook_lab, instagram_publisher as insta, r2
+    kind = meta.get("niche") or "couples_meme"; yt = {"title": meta.get("youtube_title") or meta.get("title", ""), "description": meta.get("description", ""), "tags": meta.get("tags") or [kind.split("_")[0], "shorts"], "niche": kind}
+    if meta.get("channel") not in insta.channels(): raise ValueError("no app channel")
+    with tempfile.TemporaryDirectory() as d: cover = cover_maker.lock(path); r2.put(f"clips/{vid}.mp4", insta.ready_copy(path, d))
+    r2.put_json(f"clips/{vid}.json", {"id": vid, "channel": meta["channel"], "kind": kind, "title": meta.get("title", ""), "caption": hook_lab.caption(meta), "credit": "", **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series", "search") if meta.get(k)}, "youtube": yt, "thumb_offset": cover, "features": {**(meta.get("features") or {}), "kind": kind}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+
 def hold(path, post, meta):
     """Puts a clip and its caption in the release until it is approved. Its id (which says nothing about the post), or None when that is not possible here."""
     if not (shutil.which("gh") and shutil.which("openssl") and os.environ.get("ARTIFACT_KEY") and os.environ.get("GH_TOKEN")): return None
     if not cleared(path): return None
     import hook_lab, mixer; meta = hook_lab.add(path, meta); meta = {**meta, "description": mixer.with_credit(meta.get("description", ""), path), "music_tag": mixer.credit_of(path, short=True)}      # the song's credit goes with it
     vid = hmac.new(os.environ["ARTIFACT_KEY"].encode(), str(post).encode(), "sha256").hexdigest()[:16]
+    import r2
+    if r2.ready():                                          # since 2027-01-01 every clip waits in the vault, so that the Worker can schedule it the moment you tap
+        try: shelve(path, vid, meta); CARDS[vid] = hook_lab.card(meta); return vid
+        except (subprocess.CalledProcessError, RuntimeError, OSError, KeyError, ValueError) as x: print(f"the vault did not take the clip, so it waits in the release ({type(x).__name__})")
     try:
         with tempfile.TemporaryDirectory() as d:
             note, tar, locked = Path(d) / "meta.json", Path(d) / "clip.tar", Path(d) / f"pending_{vid}.enc"; note.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")

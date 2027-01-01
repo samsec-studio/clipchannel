@@ -1,5 +1,5 @@
 name: Telegram approvals
-# Reads taps on "Approve & Auto-Post" and schedules the tapped clip. While PREVIEW_ONLY is not "false" a tap only teaches the harvester (tools/patterns.py).
+# The Worker answers every tap at once (cloudflare/drip-publisher/src/taps.js). This does the rest: notes for the harvester, /learn, the YouTube uploads four hours after TikTok, first comments, and clips of the old release. While PREVIEW_ONLY is not "false" a tap only teaches the harvester (tools/patterns.py).
 # It uploads only when the repository variable PREVIEW_ONLY is "false" and UPLOAD is "true".
 on:
   schedule:
