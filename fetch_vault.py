@@ -30,7 +30,7 @@ if __name__ == "__main__" and "--yes" in sys.argv and "--force" not in sys.argv 
     if not UNSEEN: print(not_now())
     sys.exit(0)
 
-import argparse, json, os, re, socket, subprocess
+import argparse, http.client, json, os, re, socket, subprocess
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 if UNSEEN and __name__ == "__main__":
     LOGS.mkdir(exist_ok=True); sys.stdout = sys.stderr = open(LOGS / "fetch_vault.log", "w", encoding="utf-8", errors="replace", buffering=1)      # only the last run
@@ -38,7 +38,7 @@ if UNSEEN and __name__ == "__main__":
         def __init__(s, *a, creationflags=0, **k): super().__init__(*a, creationflags=creationflags | getattr(subprocess, "CREATE_NO_WINDOW", 0), **k)
     subprocess.Popen = Hidden
 import outcome, quality_gate, r2, tube_proxy, vault, weights
-SLOW = (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, KeyError, SystemExit)
+SLOW = (RuntimeError, OSError, subprocess.SubprocessError, http.client.HTTPException, ValueError, KeyError, SystemExit)
 TAGS = {"channel_lumacue": "#kdrama #kdramaedit #edit #fyp", "channel_nearr": "#kdrama #couple #kdramaedit #fyp", "football": "#football #footballedits #aura #fyp", "sport": "#sports #aura #edit #fyp",
         "movie_action": "#movie #moviescenes #action #fyp", "skit": "#funny #comedy #skit #fyp", "romance": "#romance #love #lovestory #fyp", "cinema": "#cinema #moviescenes #aura #fyp", "anime": "#anime #animeedit #fyp"}
 
@@ -127,7 +127,7 @@ def refused(v):
 
 def for_good(why):
     """Whether a video will be refused for the same reason next time (a logo, a low score), so that it is not downloaded again."""
-    return not re.search(r"did not describe|not a bot|too many requests|data limit|proxy|could not be|no vision model|nobody|got no answer", why, re.I)
+    return not re.search(r"did not describe|not a bot|too many requests|data limit|proxy|could not be|no vision model|nobody|got no answer|it broke", why, re.I)
 
 def pillars(channel): return [p for p in sources().get("pillars", {}).get(channel, []) if not p.get("off")]
 
@@ -299,6 +299,7 @@ def streams(urls, yes, most=99, share=1.0):
             if mark: skipped("a logo or name in a corner of the picture"); p = None
             if p and send(p): kept += 1; print(f"  stored ({kept})", flush=True)
         except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
+        except Exception as x: skipped(outcome.where(x))                    # one clip that breaks something never ends the harvest
         new = WHY[before:]
         if new and tired(new[-1]): break
         if new and connected() and for_good(new[-1]): seen[vid] = new[-1]; MINED.write_text(json.dumps(seen, indent=1), encoding="utf-8")
@@ -329,6 +330,7 @@ def youtube():
         TAKEN = PLACES = 0; WHY.clear(); bad = 1
         try: bad = streams(g["urls"], True, left, cfg["share"])
         except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
+        except Exception as x: skipped(outcome.where(x))
         mine["stored"] += TAKEN; total += TAKEN; mine["done"] = not bad and PLACES == 0 and not WHY; book.write_text(json.dumps(taken), encoding="utf-8"); diary(save=True)
         print(f"youtube: {g['name']}: {PLACES} places, {TAKEN} stored now, {mine['stored']} of {g['most']} in all" + told())
     for c in cfg["lanes"]:
@@ -339,9 +341,11 @@ def youtube():
                     try:
                         if send(p): kept += 1; stored(p)
                     except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
+                    except Exception as x: skipped(outcome.where(x))
                     if tube_proxy.full(): break
                 shelve(c)
             except (*SLOW, r2.R2Error) as x: skipped(f"stopped early: {type(x).__name__}")
+            except Exception as x: skipped(outcome.where(x))
             diary(save=True)
         total += kept; print(f"youtube: {c.removeprefix('channel_')}: {need} needed, {kept} stored" + told())
     print(f"youtube: {total} stored, {tube_proxy.spent() / 1e6:.0f} MB of {tube_proxy.limit() / 1e6:.0f} used"); return 0

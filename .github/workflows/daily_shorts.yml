@@ -106,7 +106,7 @@ jobs:
           [ -n "$R2_ENDPOINT_URL" ] || { echo "::notice::The vault is not set up yet (CLOUDFLARE_SETUP.md)."; exit 0; }
           [ -n "$TG_SESSION_STRING" ] || echo "::warning::The Telegram secrets are missing (GITHUB_CLOUD_SETUP.md), so only footage that lies in the vault can be used."
           python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
-          python fetch_vault.py --yes --force --library > logs/fetch.txt 2>&1 || echo "::warning::the harvest stopped early"
+          python fetch_vault.py --yes --force --library > logs/fetch.txt 2>&1 || python tools/outcome.py logs/fetch.txt
           grep -E "^(telegram: [0-9]+ packs (fit|stored).*|telegram: (was asked|asks for|another machine|the login|off).*|channel_[a-z]+: [0-9]+ waiting, [0-9]+ needed|[0-9]+ packages added\.)$" logs/fetch.txt || true      # numbers only: this log is public
       - uses: actions/cache/save@v4
         if: always()

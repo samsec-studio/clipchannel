@@ -26,11 +26,19 @@ def crash(x):
     at = [(re.split(r"[\\/]", f)[-1], n) for f, n in re.findall(r'File "([^"\n]+\.py)", line (\d+)', said) if not re.search(r"(?i)[\\/](site-packages|lib|python3?[\d.]*)[\\/]", f)]; kind = re.findall(r"^(?:\w+\.)*([A-Z]\w*(?:Error|Exception|Exit|Expired|Interrupt))\b", said, re.M)
     return f"could not be made ({kind[-1] if kind else type(x).__name__}" + (f", {at[-1][0]} line {at[-1][1]}" if at else f", code {x.returncode}" if getattr(x, "returncode", None) is not None else "") + ")"
 
+BROKE = re.compile(r"it broke \([A-Za-z]+(?:, \w+\.py line \d+)?\)")
+def where(x):
+    """A mistake of ours that nobody expected, in words for the public log: "it broke (TypeError, look.py line 40)". Never its own text, which can hold a title or a link."""
+    import traceback
+    at = [f for f in traceback.extract_tb(x.__traceback__) if not re.search(r"(?i)[\\/](site-packages|lib|python3?[\d.]*)[\\/]", f.filename)]
+    return f"it broke ({type(x).__name__}" + (f", {re.split(r'[\\/]', at[-1].filename)[-1]} line {at[-1].lineno}" if at else "") + ")"
+
 PUBLIC = ((r"data limit", "the data limit was reached"), (r"proxy|tunnel", "the proxy did not answer"), (r"timed out|no answer in", "no answer in time"), (r"did not describe", "YouTube did not describe it"), (r"no direct|could not download|arrived broken", "the part could not be downloaded"),
           (r"logo|watermark|name in a corner|burned|subtitle", "a logo or writing"), (r"graphics|timer|chat|score box|covered", "graphics over the picture"), (r"only talk|talks", "only talk"), (r"kbit|too thin|bit rate|enlarged|soft|blur|sharp", "not sharp enough"), (r"views|replay|popular", "no proof that people like it"),
           (r"nobody|no vision|got no answer", "nobody could look"), (r"story|hook|build|payoff|beginning|ending|complete", "no complete story"), (r"niche|does not fit", "does not fit the account"), (r"\d+\s*(?:/|of|out of)\s*100|score|under 82", "under the score"), (r"song|music", "no fitting song"), (r"lead|protagonist|person", "not one lead"), (r"close|face|zoomed", "framed too close"))
 def public(text):
     """The kind of reason, in our own words only, for a log that everybody can read."""
+    if m := BROKE.search(str(text)): return m[0]
     return reason(text) or next((w for p, w in PUBLIC if re.search(p, str(text), re.I)), "another reason")
 
 def note(text):
@@ -60,3 +68,8 @@ def report(who, reasons, missing=0):
     if missing: lines.append(f"• {missing} job{'s' if missing > 1 else ''} stopped without a report (look for a red job on GitHub)")
     if reasons and all(r.startswith(tuple(FETCH)) for r in reasons): lines.append("The videos could not be fetched, so the score was never reached.")
     return "\n".join(lines)
+
+if __name__ == "__main__":                                                 # python tools/outcome.py logs/x.txt: where the program that wrote this log stopped, for the public log of the run
+    from types import SimpleNamespace
+    from pathlib import Path
+    f = Path(sys.argv[1]); print("::warning::" + crash(SimpleNamespace(stderr=f.read_text(encoding="utf-8", errors="replace") if f.exists() else "", returncode="?")).replace("could not be made", "a step stopped early"))

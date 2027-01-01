@@ -1,6 +1,6 @@
 """Downloads only the bytes of a YouTube video that cover a few seconds, at full speed.
 yt-dlp gives the direct links; the small index at the start of the file says which bytes hold which seconds. Much faster than letting FFmpeg stream it."""
-import gzip, json, re, shutil, time, struct, subprocess, tempfile, threading, urllib.request
+import gzip, http.client, json, re, shutil, time, struct, subprocess, tempfile, threading, urllib.request
 import concurrent.futures as cf, urllib.parse
 from pathlib import Path
 from common import ytdlp
@@ -28,7 +28,7 @@ def get(f, a, b, tries=4):
         try:
             with tube_proxy.opener(f.get("of"))(urllib.request.Request(f["url"], headers={**f.get("http_headers", {}), "Range": f"bytes={a}-{b}", "Accept-Encoding": "identity"}), timeout=15) as r: d = r.read()
             if len(d) == b - a + 1 or a == 0: return d
-        except OSError as x: err = x
+        except (OSError, http.client.HTTPException) as x: err = x          # HTTPException: the line was cut in the middle of an answer
         else: err = "short answer"
         if getattr(err, "code", 0) == 403: raise Refused(f"bytes {a}-{b}: {err}")
         time.sleep(1 + i * 2)
@@ -82,7 +82,7 @@ def piece(f, url, tries=4):
         if tube_proxy.full(): raise RuntimeError(tube_proxy.ENOUGH)
         try:
             with tube_proxy.opener(f.get("of"))(urllib.request.Request(url, headers={**f.get("http_headers", {}), "Accept-Encoding": "gzip"}), timeout=25) as r: d = r.read(); return gzip.decompress(d) if d[:2] == b"\x1f\x8b" else d
-        except OSError as x: err = x
+        except (OSError, EOFError, http.client.HTTPException) as x: err = x
         if getattr(err, "code", 0) in (403, 410): raise Refused(f"a part of the stream: HTTP {err.code}")
         time.sleep(1 + i * 2)
     raise RuntimeError("a part of the stream did not come: " + tube_proxy.hush(str(err))[:120])
