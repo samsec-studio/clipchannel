@@ -16,11 +16,11 @@ QUESTION = ("story_arc_type: which one of these tells best what this moment is: 
             "emotional_celebration (somebody celebrates something big: a success, New Year, a dream that came true), wholesome (kindness, a gift, fans, friends, family), hype_speech (somebody speaks from the heart or fires people up). Look at the faces and the mood, not at how loud it is: screaming for joy is a celebration and no chaos. For the last three the line on the video is warm or amazed, never mocking and without a skull. "
             "For every line: check the deed in it against the frames and the words that are said, and never name one that neither of them shows (nobody jumped, fell, hit or stole unless it is seen). ")
 SAMPLE = ', "story_arc_type": ""'
-ROLES = ("setup", "hardcut_beat", "climax_linger"); MANY = 6; BEAT = (1.2, 3.5); LINGER = (2.0, 3.0); SHORT = .6      # pieces at most; seconds of a beat; quiet seconds after the last word; a gap smaller than this is not worth a cut
+ROLES = ("setup", "hardcut_beat", "climax_linger"); MANY = 6; BEAT = (1.2, 3.5); LINGER = (2.0, 3.0); SHORT = .6; NEAR = (1.12, 1.22); MOST_NEAR = 3; LOOK = 4.0      # NEAR: how close a closer look goes, LOOK: how long it lasts at most on the climax; pieces at most; seconds of a beat; quiet seconds after the last word; a gap smaller than this is not worth a cut
 EDL = ("segments: the edit list, two to six tight pieces of this stretch in the order in which they happen, never overlapping, together 20 to 40 seconds; what lies between two pieces is thrown away, so leave out dead air, repetition and waiting, and nothing a viewer needs in order to follow. Take the times from the frame labels and from the transcript. "
        "role setup: the true beginning of the story, from the start of a sentence, as long as it needs; the first piece, and setup_start is its start. role hardcut_beat: 1.2 to 3.5 seconds of a strong reaction or action that raises the tension. role climax_linger: the last piece, with climax_sec in it: the payoff, the punchline or the confession, and then 2 to 3 seconds of the reaction after the last word; end_sec is its end. "
-       "Never leave out words in such a way that somebody seems to say or to answer something he did not. zoom_punch: true on at most two pieces that open on a strong face or deed. ")
-EDL_SAMPLE = ', "segments": [{"start_sec": "00:00.0", "end_sec": "00:00.0", "role": "", "zoom_punch": false}]'
+       "Never leave out words in such a way that somebody seems to say or to answer something he did not. zoom_scale: 1.0 for the normal view; 1.12 to 1.22 on at most three pieces whose face, hand or object deserves a closer look (the punchline, the reaction, the thing somebody reacts to). focus_x and focus_y: where the middle of that face or thing lies in the picture of that moment, from 0.0 (left, top) to 1.0 (right, bottom) of one single frame of the grid, not of the whole grid; 0.5 and 0.42 when the piece has no closer look. ")
+EDL_SAMPLE = ', "segments": [{"start_sec": "00:00.0", "end_sec": "00:00.0", "role": "", "zoom_scale": 1.0, "focus_x": 0.5, "focus_y": 0.42}]'
 
 def arc(plan): t = (plan or {}).get("story_arc_type"); return t if t in TYPES else None
 def dark(plan): return arc(plan) in DARK
@@ -57,6 +57,24 @@ def script(W, L, a, b, most=6000):
         at = max(at, e)
     return "\n".join(out)[:most]
 
+def near(g):
+    """{"zoom": [scale, x, y]} of a piece with a closer look, or {}. Odd numbers give none."""
+    try: z, x, y = (float(g[k]) for k in ("zoom_scale", "focus_x", "focus_y"))
+    except (KeyError, TypeError, ValueError): return {}
+    return {"zoom": [round(min(NEAR[1], z), 3), round(x, 3), round(y, 3)]} if 1.05 <= z <= 2 and 0 <= x <= 1 and 0 <= y <= 1 else {}
+
+def focal(S, parts, climax, off, kind=None):
+    """[{"start", "end", "scale", "x", "y", "cut"}] on the clock of the stream: the closer looks of the edit list that are really in the cut. A beat is near from its cut to its end, the last piece from the climax on, LOOK seconds at most. cut: it starts on a hard cut, so the camera is there at once. Warm stories go no nearer than NEAR[0]."""
+    out = []
+    for i, q in enumerate(S or []):
+        if not q.get("zoom") or i == 0 and q["end"] - q["start"] > BEAT[1]: continue
+        last = q["role"] == "climax_linger"; a, b = (max(q["start"], climax - off - .1), min(q["end"], climax - off + LOOK)) if last else (q["start"], min(q["end"], q["start"] + BEAT[1])); a, b = a + off, b + off
+        p = next((p for p in parts if p[0] < b - .4 and p[1] > a + .4), None)
+        if not p: continue
+        x, y = max(a, p[0]), min(b, p[1]); z = q["zoom"]
+        if y - x >= .5: out.append({"start": round(x, 2), "end": round(y, 2), "scale": min(z[0], NEAR[0]) if kind in WARM else z[0], "x": z[1], "y": z[2], "cut": x - p[0] < .05 and p is not parts[0]})
+    return sorted(sorted(out, key=lambda f: -f["scale"])[:MOST_NEAR], key=lambda f: f["start"])
+
 def segments(got, start, end):
     """The edit list of one answer: [{"start", "end", "role", "zoom"}] in the order of time, or None when it cannot be used. Seconds of the file."""
     import visual_director as eye
@@ -66,7 +84,7 @@ def segments(got, start, end):
         s, e = eye.seconds(g.get("start_sec")), eye.seconds(g.get("end_sec"))
         if s is None or e is None or g.get("role") not in ROLES: return None
         s, e = max(start, s), min(end, e)
-        if e - s > .3: out.append({"start": round(s, 2), "end": round(e, 2), "role": g["role"], "zoom": g.get("zoom_punch") is True})
+        if e - s > .3: out.append({"start": round(s, 2), "end": round(e, 2), "role": g["role"], **near(g)})
     out.sort(key=lambda q: q["start"])
     if not 2 <= len(out) <= MANY or out[0]["role"] != "setup" or out[-1]["role"] != "climax_linger" or any(q["role"] == "climax_linger" for q in out[:-1]): return None
     return out if all(p["end"] <= q["start"] + .3 for p, q in zip(out, out[1:])) else None

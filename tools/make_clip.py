@@ -292,6 +292,16 @@ def main():
     natural = p.get("preset") in ("cinematic_drama", "action_cinema") or p.get("scene") in ("movie_action", "romance", "cinema")      # films and dramas fill the frame at 1.00x; 1.03x only for three frames on the music's drop (user, 2026-12-30)
     if natural:
         for q in P: q["trans"] = "whip" if q["trans"] == "zoom" else q["trans"]
+    def placed(f):
+        """Where a closer look starts on the clip's clock; a cut that was moved onto a beat takes it along."""
+        x = next((x for d in (0, .1, .2, .3) if (x := to_out(f["start"] + d)) is not None), None)
+        return min((q["at"] for q in P if q["trans"] and abs(q["at"] - x) < .35), key=lambda c: abs(c - x), default=x) if x is not None and f["cut"] else x
+    focal = [] if natural or tight or p.get("ranks") or routing.letterbox(p) else [(x, y, f) for f in p.get("focal") or [] for x in [placed(f)] if x is not None for y in [min(total, x + f["end"] - f["start"])] if y - x > .4 and (not D or x >= D["turn"] - .05)]      # closer looks at a face or a thing (story_arc.focal; user, 2027-01-01); films and dramas have none
+    def looks_at(t):
+        """(the closer look, how far the camera is in, 0 to 1) at second t."""
+        for x, y, f in focal:
+            if x - 1e-6 <= t < y + .45: go = .6 if warm else .18; k = 1.0 if f["cut"] and t < y else min(1.0, (t - x) / go) if t < y else 1 - (t - y) / .45; return (f, k * k * (3 - 2 * k)) if t < y or not any(0 <= c["at"] - y < .1 for c in P if c["trans"]) else (None, 0.0)
+        return None, 0.0
     near = sorted({x for x, _ in events("punch")} | ({co} if co is not None and co < total else set())) if p.get("scene") in ("movie_action", "anime") else []      # the blows of a fight or a chase: the picture comes 7% nearer there and goes back. Talk and love scenes stay at 1.00x
     soft = [] if natural or tight or p.get("ranks") or routing.letterbox(p) else [x for x in (to_out(t) for t in more.get("zooms") or []) if x is not None and x < total]      # a slow push-in on the punchline or the feeling, 8% at most (user, 2027-01-01); films and dramas stay at 1.00x
     box = onscreen.BOX if routing.letterbox(p) else None; y0, y1 = (int(round(v * H)) // 2 * 2 for v in box) if box else (0, H)      # the whole wide picture on black
@@ -384,6 +394,10 @@ def main():
             for i in range(1, q["n"] - 1, 2):                              # 60 fps: the camera path is made at 30, fill in between
                 if half == 2 and None not in (cx[i - 1], cx[i + 1]) and abs(cx[i + 1] - cx[i - 1]) < .03: cx[i] = (cx[i - 1] + cx[i + 1]) / 2
             if p.get("ranks"): cx = [c if c is None else c - (p.get("face_bias", .12) if q["bias"] is None else q["bias"]) * min(sw, sh * aspect) / sw for c in cx]       # faces a little to the right, clear of the leaderboard
+            if focal:                                                      # the camera goes to the point; where the speaking face is close to it, it stays with the face
+                mid = lambda i: cx[i] if cx[i] is not None else .5
+                W_ = [looks_at(q["at"] + i / fps) for i in range(q["n"])]; far_ = {id(f): float(np.median([abs(mid(i) - f["x"]) for i, (g, k) in enumerate(W_) if g is f])) >= .09 for f, k in W_ if k}
+                if far_: cx = [mid(i) + (f["x"] - mid(i)) * k if k and far_[id(f)] else mid(i) for i, (f, k) in enumerate(W_)]
             found = overlays.boxes(q["src"]) if p.get("hud", "auto") == "auto" else (); safe = overlays.SAFE_ZOOM if found or p.get("hud") is True else 0      # stream boxes near the edges: stay clear and zoom in a little
             if found: cx = [c if c is None else overlays.keep_clear(c, found, min(sw, sh * aspect) / sw) for c in cx]
             cut = ""; x0, ww = 0, sw
@@ -404,7 +418,9 @@ def main():
                 mx, my = float(np.clip(qx, -room * view[0] / 2, room * view[0] / 2)), float(np.clip(qy, -.58 * room * view[1], .42 * room * view[1])); qx = qy = 0
             if near: z = max(z, 1 + .07 * max(beat_physics.push(t - x) for x in near))
             if soft: z = max(z, 1.035 * (1 + extras.ZOOM * max(beat_physics.push(t - x) for x in soft)))
-            img = fr if q["kind"] == "stamp" else look.warp(fr, 1.0 if natural else 1.04 + .05 * i / q["n"], mx, my) if cx is None and not box else look.reframe(fr, .5 if cx is None else cx[min(i, len(cx) - 1)], z, mx + qx, my + qy, 1, view)
+            look_, k_ = looks_at(t) if focal and cx is not None and q["kind"] == "main" else (None, 0.0); there = (cx[min(i, len(cx) - 1)], look_["y"], k_) if k_ else None
+            if k_: z = max(z, 1.035 + (1.035 * look_["scale"] - 1.035) * k_)
+            img = fr if q["kind"] == "stamp" else look.warp(fr, 1.0 if natural else 1.04 + .05 * i / q["n"], mx, my) if cx is None and not box else look.reframe(fr, .5 if cx is None else cx[min(i, len(cx) - 1)], z, mx + qx, my + qy, 1, view, there)
             if cx is not None: shot = img
             if D and t < D["turn"] - .004: img = acts.moody(img)
             if box: canvas = np.zeros((H, W, 3), np.uint8); canvas[y0:y1] = img; img = canvas
@@ -450,7 +466,7 @@ def main():
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "stream": onscreen.streamer(p), "source_least": __import__("quality_gate").least_lines(p), "layout": p.get("layout"), "caption_bottom": place["bottom"], "boxed": bool(box), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), **({"warm": True} if warm else {}), "arc": story_arc.arc(p), **({"acts": {"turn": round(D["turn"], 3), "still": still_at and round(still_at, 3), "cues": [c["text"] for c in D["cues"]], "washes": strong}} if D else {}), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "focal": [[round(x, 2), round(y, 2), f["scale"]] for x, y, f in focal], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "stream": onscreen.streamer(p), "source_least": __import__("quality_gate").least_lines(p), "layout": p.get("layout"), "caption_bottom": place["bottom"], "boxed": bool(box), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), **({"warm": True} if warm else {}), "arc": story_arc.arc(p), **({"acts": {"turn": round(D["turn"], 3), "still": still_at and round(still_at, 3), "cues": [c["text"] for c in D["cues"]], "washes": strong}} if D else {}), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
     cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")
     if not a.no_qa and not a.seconds:

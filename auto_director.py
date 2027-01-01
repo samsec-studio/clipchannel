@@ -453,7 +453,7 @@ def plan(ms, files, niche, out, cta=None, want=5):
             if got and got[1] - got[0] < story_arc.LEAST - .3: no = "its story is shorter than 20 seconds"
             if no: why = no; print("  passed over: " + no); continue
             s["climax"] = min(got[1] + off - 1, max(got[0] + off + 1, peak + off)); parts = resolve([[round(p + off, 2), round(q + off, 2)] for p, q in cuts] if cuts else story_arc.parts(round(got[0] + off, 2), round(got[1] + off, 2), W, E, s["climax"], off), W, end, story_arc.MOST)
-            s["zooms"] = [round(q["start"] + off, 2) for q in eye["segments"] if q["zoom"]][:2] if cuts else []; print(f"  edit list: {len(parts)} pieces, {story_gate.length(parts):.1f} s" + ("" if cuts else " (the plain stretch)"))
+            s["focal"] = story_arc.focal(eye["segments"], parts or [], s["climax"], off, eye["arc"]) if cuts else []; print(f"  edit list: {len(parts)} pieces, {story_gate.length(parts):.1f} s" + ("" if cuts else " (the plain stretch)"))
             if not parts: why = "it stops before the outcome"; print("  passed over: " + why); continue
             s["arc"], s["vibe"] = eye["arc"], eye.get("vibe")
         elif kind == "single":                                             # the setup and the whole reaction: seen, heard and then held by hard rules (user, 2027-01-01)
@@ -475,13 +475,12 @@ def plan(ms, files, niche, out, cta=None, want=5):
             g = {"source": f, "offset": off, "source_url": m["url"], "start": q[0], "end": q[1], "hype_words": s["hype_words"], "tension": .7}
             if len(q) > 2: g["speed_ramp"] = [{"start": q[0], "end": q[1], "speed": q[2]}]
             if i: g["transition"] = "none" if abs(q[0] - parts[i - 1][1]) < .06 else "cut"
-            if hits := [max(z, q[0]) + .05 for z in s.get("zooms") or [] if q[0] - .6 <= z < q[1] - .5 and abs(z - c) > 1.5]: g["punch"] = hits      # zoom_punch of the edit list
-            if q[0] <= c < q[1]: g.update(climax_time=c, punch=[*g.get("punch", []), c], shake=[c])
+            if q[0] <= c < q[1]: g.update(climax_time=c, punch=[c], shake=[c])
             seg.append(g)
         more = s.get("extras") or {}; info = meta(used, niche, [], "clip", more.get("hook")); arc = s.get("arc"); info["title"] = story_arc.line(info["title"], arc) if arc else info["title"]; doom = branding.channel_of({"niche": niche}) == "channel_doomroast"
         if arc: seg[-1]["linger"] = 0                                      # the end was looked for and checked: nothing is added and nothing taken away
         elif doom: seg[-1]["linger"] = 3.5                                   # 3.5 s past the punchline's pause, so the talk finishes (user, 2026-12-30)
-        return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": not doom, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c, **({"extras": more} if more else {}), **({"story_arc_type": arc, "vibe": s.get("vibe"), **({"hook_banner": info["title"]} if hook_lab.good_line(info["title"]) else {})} if arc else {})}, used, info
+        return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": not doom, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c, **({"extras": more} if more else {}), **({"focal": s["focal"]} if s.get("focal") else {}), **({"story_arc_type": arc, "vibe": s.get("vibe"), **({"hook_banner": info["title"]} if hook_lab.good_line(info["title"]) else {})} if arc else {})}, used, info
     seg, labels = [], []
     for k, (s, m, f, off, parts, _) in enumerate(reversed(top)):                # the best one last, as #1
         r = n - k; l = label(s["words"], s["climax"] - off, labels); labels.append(l); c = s["climax"]

@@ -5,6 +5,8 @@ Every answer carries "_by", the model that gave it: the models are not equally s
 import atexit, base64, http.client, json, os, re, threading, time, urllib.error, urllib.request
 MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-4-helium", "gemma-4-26b-a4b-it")
 REST, BUSY, PATIENCE = 60, 30, 200                                          # seconds; PATIENCE: how long one question may wait for a model
+PACE = {"gemma-4-26b-a4b-it": 2.5}; STEADY = 4.5                             # seconds between two questions to the same model (user, 2027-01-01), so that the limits for a minute are never reached
+NEXT = {}                                                                  # model -> when its next question may go out
 AWAY, LOCK, USED, LIMITS = {}, threading.Lock(), {}, set()                                 # model -> when it may be asked again; answers of each model in this run
 NEVER = float("inf")
 class Refused(OSError): "The key itself is not accepted."
@@ -42,6 +44,8 @@ def turns(run, models, now, sleep, patience):
         for m in models:
             with LOCK: free = AWAY.get(m, 0) <= now()
             if not free: continue
+            with LOCK: at = max(now(), NEXT.get(m, 0)); NEXT[m] = at + PACE.get(m, STEADY)
+            if at > now(): sleep(at - now())
             try: got = run(m)
             except urllib.error.HTTPError as x:
                 try: text = x.read(20000).decode("utf-8", "replace")

@@ -25,10 +25,16 @@ def warp(img, s=1.0, dx=0.0, dy=0.0):
     if abs(s - 1) < 1e-3 and abs(dx) < .3 and abs(dy) < .3: return img
     return cv2.warpAffine(img, np.float32([[s, 0, W / 2 * (1 - s) + dx], [0, s, H * .42 * (1 - s) + dy]]), (W, H), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT)
 
-def reframe(f, cx, z=1.0, dx=0.0, dy=0.0, ss=1, size=None):
-    """Crop to 9:16 (or to `size`, width and height) around cx, zoom and move, all in one Lanczos resampling step."""
+def focus(f, k, point, size):
+    """(tx, ty): the picture, k times as large, moved so that this point of it (shares of its width and height) lies in the middle and at 42% of the height; never so far that an edge shows."""
+    W, H = size; h, w = f.shape[:2]; return float(np.clip(W / 2 - point[0] * w * k, min(0, W - w * k), 0)), float(np.clip(H * .42 - point[1] * h * k, min(0, H - h * k), 0))
+
+def reframe(f, cx, z=1.0, dx=0.0, dy=0.0, ss=1, size=None, at=None):
+    """Crop to 9:16 (or to `size`, width and height) around cx, zoom and move, all in one Lanczos resampling step. at: (x, y, how far from 0 to 1) a point of the picture the camera goes to (focus)."""
     W, H = size or (globals()["W"], globals()["H"]); h, w = f.shape[:2]; cw = min(w, h * W / H); x = np.clip((.5 if cx is None else cx) * w - cw / 2, 0, w - cw); k = max(W / cw, H / h) * z     # always edge to edge, never bars
-    out = cv2.warpAffine(f, np.float32([[k, 0, W / 2 - (x + cw / 2) * k + dx], [0, k, H * .42 - .42 * h * k + dy]]) * ss, (W * ss, H * ss), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
+    tx, ty = W / 2 - (x + cw / 2) * k, H * .42 - .42 * h * k
+    if at: u, v = focus(f, k, at, (W, H)); tx, ty = tx + (u - tx) * at[2], ty + (v - ty) * at[2]; dx, dy = float(np.clip(dx, min(0, W - w * k) - tx, -tx)), float(np.clip(dy, min(0, H - h * k) - ty, -ty))
+    out = cv2.warpAffine(f, np.float32([[k, 0, tx + dx], [0, k, ty + dy]]) * ss, (W * ss, H * ss), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REFLECT)
     return cv2.resize(out, (W, H), interpolation=cv2.INTER_AREA) if ss > 1 else out      # drawn ss times larger, then averaged down
 
 def banner(text, at=onscreen.HOOK_Y, size=60, width=1080 * (1 - 2 * onscreen.SIDE), one=False):

@@ -19,7 +19,7 @@ FLASHED = "Its first {:.2f} seconds are a flash of its own climax, cut to the re
 ACTS = ("It is told in three acts, and all of this is its wanted design and no fault: to second {turn:.1f} a darker, paler picture with slanted stage directions in capitals between asterisks in the middle of it ({cues}); then a white flash, and what is said stands in big capitals in the middle of the picture, one word of each phrase in green, yellow or red, also where it lies over a face; now and then the whole picture turns red, green or yellow for half a second; for the last 1.2 seconds the picture is frozen, blurred and clears again, with a white skull in its middle. "
         "Text in the middle costs no points and is never listed in text_over_face; list a shot in bad_shots when a stage direction says something that is not seen. ")
 WARM = ("It tells a moving or happy moment, and all of this is its wanted design and no fault: no effects, no flashes, no shaking, natural warm colours, a soft song under the real voices, and for the last third of a second the picture dissolves into the first one, because it plays in a loop. ")
-CUTS = "It was cut together from a few pieces of one longer moment: the hard cuts inside it, where dull seconds were left out, are on purpose. "
+CUTS = "It was cut together from a few pieces of one longer moment: the hard cuts inside it, where dull seconds were left out, are on purpose, and so are the closer looks at a face or a thing. "
 def story(q):
     """What the judges are told about a clip in three acts (tools/acts.py) or a warm one (tools/story_arc.py), or ""."""
     cut = CUTS if q.get("arc") and q.get("cuts") else ""
