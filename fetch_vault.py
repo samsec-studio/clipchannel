@@ -215,7 +215,7 @@ def good_stream(m):
     """Why a stream is not sharp or popular enough (tools/quality_gate.py), or "". Asked once for each stream."""
     import fastslice, quality_gate
     if m["video"] not in STREAMS:
-        try: info = fastslice.info(m["url"]); STREAMS[m["video"]] = quality_gate.source(info) or quality_gate.proof(info)
+        try: info = fastslice.info(m["url"]); STREAMS[m["video"]] = quality_gate.source(info, easy=True) or quality_gate.proof(info)
         except SLOW as x: return outcome.reason(x) or "YouTube did not describe it"
     return STREAMS[m["video"]]
 
@@ -240,7 +240,7 @@ def cut(m, after=45):
     """The plan of one moment of a stream, its footage downloaded and looked at, or None."""
     import auto_director as director, promo, slices, vod_miner, youtube_scheduler as yts
     vid = f"{m['video']}_{int(m['start'])}"; cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8"))
-    try: files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + after)], vod_miner.yt); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
+    try: files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + after)], vod_miner.yt, easy=True); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
     except (*SLOW, director.Unresolved) as x: skipped(outcome.reason(x) or str(x)[:120]); return None
     if not r: skipped("no complete story in this moment"); return None
     dull = quality_gate.creator([f for f, _ in files], {f: (max(0.0, m["start"] - o), m["end"] - o + 4) for f, o in files})
@@ -284,7 +284,7 @@ def streams(urls, yes, most=99):
         vid = f"{m['video']}_{int(m['start'])}"; print(f"{vid}:", flush=True); before = len(WHY); had = set(parts.glob("*")) if parts.exists() else set()
         if kept >= most or not online(): break
         if m["video"] not in STREAMS:                                      # picked by the user: no proof of popularity is asked, only a sharp picture
-            try: STREAMS[m["video"]] = quality_gate.source(fastslice.info(m["url"]))
+            try: STREAMS[m["video"]] = quality_gate.source(fastslice.info(m["url"]), easy=True)
             except SLOW as x:
                 skipped(outcome.reason(x) or "YouTube did not describe it")
                 if tired(WHY[-1]): break

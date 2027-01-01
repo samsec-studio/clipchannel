@@ -87,6 +87,8 @@ def long_scene(g, s, e, c, W, shots, length):
     if e - last < v.REACTION: e = max(e, min(last + v.REACTION, after - .05, length - .05))      # the reaction stays on the screen
     A = v.four_acts(s, e, c, W, shots, hook, listens); print(f"  four acts: {'flash-forward ' + format(hook[1] - hook[0], '.1f') + ' s' if hook else 'opens on the confrontation'}, {sum('see' in q for q in A)} listeners cut in, one picture stands {v.longest_look(A, shots)} s at most while they talk", flush=True); return A, None
 
+def funny(p, channel): return channel == "channel_doomroast" and p.get("kind") == "skit"      # a skit counts as a clip of a streamer (quality_gate.relaxed)
+
 def light(f, a, b):
     """How bright the chosen part is, 0 to 1: the middle of nine pictures."""
     import numpy as np, style
@@ -99,13 +101,13 @@ def words_of(f, lang=None):
 
 def size(f): return tuple(int(x) for x in subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(f)], capture_output=True, text=True, check=True).stdout.strip().strip(",").split(",")[:2])
 
-def sharper(url, a, b, f, off, words):
+def sharper(url, a, b, f, off, words, easy=False):
     """The chosen part (seconds of the video) as sharp as it may be fetched (quality_gate.cap), with its words moved to the new clock. The file we have, when that does not work."""
     import auto_director as director, quality_gate, slices, vod_miner
-    try: g, at = slices.fetch(url, a, b, vod_miner.yt, quality_gate.cap())
+    try: g, at = slices.fetch(url, a, b, vod_miner.yt, quality_gate.cap(), easy=easy)
     except quality_gate.TooPoor: raise
     except (RuntimeError, OSError, subprocess.CalledProcessError, SystemExit):
-        if quality_gate.local(f): raise                                    # the small copy is no way out when its own stream is too thin
+        if quality_gate.local(f, **quality_gate.ease(easy)): raise                                    # the small copy is no way out when its own stream is too thin
         return f, off
     g = director.crop_bars(g); W = [{**w, "s": round(w["s"] + off - at, 3), "e": round(w["e"] + off - at, 3)} for w in words]; W = [w for w in W if w["s"] >= 0 and w["s"] + at < b + 2]
     (ROOT / f"work/{g.stem}.json").write_text(json.dumps({"segments": [{"start": W[0]["s"], "end": W[-1]["e"], "text": " ".join(w["w"] for w in W), "words": W}] if W else []}, ensure_ascii=False), encoding="utf-8"); return g, at
@@ -119,11 +121,11 @@ def plan(url, p, channel, folder="scenes"):
     w, h = info.get("width") or 0, info.get("height") or 0; neat = channel in routing.CLEAN
     if off := routing.off_niche(title, channel): return None, off
     if w < h: return None, "no wide 1080p version"
-    weak = quality_gate.source(info, wide=routing.letterbox({"preset": p.get("look"), "scene": p["kind"]})) or quality_gate.proof(info, channel=channel)            # before a single byte of footage (user, 2026-12-31)
+    weak = quality_gate.source(info, wide=routing.letterbox({"preset": p.get("look"), "scene": p["kind"]}), easy=funny(p, channel)) or quality_gate.proof(info, channel=channel)            # before a single byte of footage (user, 2026-12-31)
     if weak: return None, weak
     if dur > p.get("max_minutes", 15) * 60: return None, "too long: whole films and episodes are never fetched"
     window = min(90.0, max(65.0, float(p.get("window", WINDOW)))); a = 0.0 if dur <= window + 5 else director.hot_window(info.get("heatmap"), dur, window)
-    f, off = slices.fetch(url, a, min(dur, a + window), vod_miner.yt, 1080, strict=False)      # 1080p is enough to judge it; only the chosen part is fetched in full size
+    f, off = slices.fetch(url, a, min(dur, a + window), vod_miner.yt, 1080, strict=False, easy=funny(p, channel))      # 1080p is enough to judge it; only the chosen part is fetched in full size
     return build(f, off, info, p, channel, url, folder)
 
 def hot(f, most=2, window=WINDOW):
@@ -140,7 +142,7 @@ def plan_file(f, info, p, channel, folder="scenes"):
     """The same from a scene pack that is on this machine already (Telegram, shot library). info: {"id", "title", "uploader", "url"}. The loudest stretches are tried. Returns (plan file, None) or (None, why it was passed over)."""
     import quality_gate; from common import encoder
     if off := routing.off_niche(info.get("title"), channel): return None, off
-    facts = quality_gate.source_of(f) or quality_gate.stream(f); why = quality_gate.poor(facts)
+    facts = quality_gate.source_of(f) or quality_gate.stream(f); why = quality_gate.poor(facts, **quality_gate.ease(funny(p, channel)))
     if why: return None, why
     if not subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.strip(): return None, "a pack without sound"
     for a, b in hot(f):
@@ -157,7 +159,7 @@ def build(f, off, info, p, channel, url, folder):
     vid, title = info["id"], info.get("title") or ""; w, h = info.get("width") or 0, info.get("height") or 0; neat = channel in routing.CLEAN
     marked = None if p.get("own_channel") else hud.logo(f)                  # a creator's own upload has the creator's own graphics
     if marked: f.unlink(missing_ok=True); return None, marked + " (a mark is never cropped away)"
-    g = director.crop_bars(f); weak = quality_gate.clean([f], marks=False)
+    g = director.crop_bars(f); weak = quality_gate.clean([f], marks=False, **quality_gate.ease(funny(p, channel)))
     if weak: return None, weak
     L = visual_director.length(g); W, lang = words_of(g, p.get("lang")); said = " ".join(q["w"] for q in W)
     if director.blocked(said): return None, "a blocked word in what is said"
@@ -185,7 +187,7 @@ def build(f, off, info, p, channel, url, folder):
         if opening > .5 or share > TIGHT: return None, f"tight face close-ups {'at the start' if opening > .5 else f'in {share:.0%} of it'}"
     look = p.get("look"); hook = seen["line"]; box = look == "action_cinema"; wide = routing.letterbox({"preset": look, "scene": p["kind"], "wide_scene": seen.get("wide_scene")}); hits = sorted(((t, v) for t, v in H if s + .5 <= t < e - .5), key=lambda q: -q[1])[:max(3, int((e - s) / 5))]
     track = [[round(off + t, 2), x] for t, x in director.movement_track(g, s, e - s)] if p["kind"] == "anime" and not wide else "fit" if wide else "auto"; at = off
-    if (h > 1080 or w > 1920) and quality_gate.cap() > 1080: g, at = sharper(url, min([s, *(q["see"] for q in acts or [] if "see" in q)]) + off, e + off, g, off, W)
+    if (h > 1080 or w > 1920) and quality_gate.cap() > 1080: g, at = sharper(url, min([s, *(q["see"] for q in acts or [] if "see" in q)]) + off, e + off, g, off, W, funny(p, channel))
     if not wide and size(g)[1] < 1080: return None, "the film is too low for a full screen (black bars)"
     if box and not hook: hook = director.brain_hook(title, said)
     pace = min(1.0, .15 + .8 * sum(s < t < e for t in cuts) / max(1.0, e - s))      # many camera cuts want a driving song

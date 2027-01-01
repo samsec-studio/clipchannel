@@ -32,11 +32,11 @@ def verdict(tar, d):
     known = meta.get("footage") or {}; single = len(files) == 1; own = plan.get("own_channel") or meta["kind"] in ("streamers", "skit")
     title = "" if own else f"{meta.get('title')} {plan.get('source_title')}"                          # a creator's skit about a concert is not a concert: there only the picture decides
     if why := branding.wrong_channel(routing.route(plan)) or routing.off_niche(title, meta["channel"]): return why
-    poor = quality_gate.poor(known) if known.get("kbps") else next((w for w in (quality_gate.poor(quality_gate.stream(f)) for f in files) if w), "")
+    easy = quality_gate.ease(quality_gate.relaxed(plan)); poor = quality_gate.poor(known, **easy) if known.get("kbps") else next((w for w in (quality_gate.poor(quality_gate.stream(f), **easy) for f in files) if w), "")
     if poor: return poor
     spans = {}
     if single and plan.get("segments"): S = [(s["start"] - s.get("offset", plan.get("offset", 0)), s["end"] - s.get("offset", plan.get("offset", 0))) for s in plan["segments"]]; spans = {files[0]: (max(0.0, min(a for a, _ in S)), max(b for _, b in S))}
-    if why := quality_gate.clean(files, marks=not own, spans=spans) or (quality_gate.creator(files, spans) if own else ""): return why
+    if why := quality_gate.clean(files, marks=not own, spans=spans, **easy) or (quality_gate.creator(files, spans) if own else ""): return why
     if single:                                                             # one filmed stretch: does it belong to the account, and is it strong?
         eye = visual_director.judge(files[0], said, "stream" if meta["kind"] == "streamers" and not plan.get("scene") else plan.get("scene") if plan.get("scene") in visual_director.KINDS else "stream", title=plan.get("source_title") or meta.get("title") or "", start=spans.get(files[0], (0, None))[0], end=spans.get(files[0], (0, None))[1], channel=meta["channel"])
         if not eye: return "nobody could look at what it shows"

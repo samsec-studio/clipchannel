@@ -90,15 +90,15 @@ def pack(plan_file, channel, caption, kind, title="", credit=""):
         plan["music"] = vibe_matcher.match(plan.get("world") or plan.get("scene") or plan.get("preset") or kind, plan.get("vibe"), plan.get("climax_time") and plan.get("segments") and max(0.0, plan["climax_time"] - plan["segments"][0].get("start", 0)))
         if not plan["music"]: raise SystemExit(vibe_matcher.NO_SONG)
     import quality_gate                                                    # the last look before anything is uploaded (user, 2026-12-31)
-    spans = {}
+    spans = {}; easy = quality_gate.ease(quality_gate.relaxed(plan))
     for q in plan.get("segments", []):
         if q.get("source") and "start" in q: f = Path(q["source"]) if Path(q["source"]).is_absolute() else ROOT / q["source"]; a, b = q["start"] - q.get("offset", 0), q["end"] - q.get("offset", 0); o = spans.get(f, (a, b)); spans[f] = (min(o[0], a), max(o[1], b))
     vid = number(channel, plan); tracks = json.loads(MANIFEST.read_text(encoding="utf-8"))["tracks"] if MANIFEST.exists() else {}
     with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
-        d = Path(d); raw = [f for f in media(plan).values() if f.suffix.lower() in VIDEO]; poor = next((w for w in map(quality_gate.local, raw) if w), "")
+        d = Path(d); raw = [f for f in media(plan).values() if f.suffix.lower() in VIDEO]; poor = next((w for w in (quality_gate.local(f, **easy) for f in raw) if w), "")
         if poor: raise SystemExit("not good enough for the vault: " + poor)
         plan = cut_down(plan, d, vid) if plan.get("style") == "kdrama_velocity" else wide_down(plan, d, vid) if plan.get("style") == routing.WIDE else plan; files, names, songs = {}, {}, {}
-        dirty = quality_gate.clean([f for f in media(plan).values() if f.suffix.lower() in VIDEO], marks=not (plan.get("own_channel") or kind == "streamers"), spans=spans)      # only what the edit uses
+        dirty = quality_gate.clean([f for f in media(plan).values() if f.suffix.lower() in VIDEO], marks=not (plan.get("own_channel") or kind == "streamers"), spans=spans, **easy)      # only what the edit uses
         if dirty: raise SystemExit("not clean enough for the vault: " + dirty)
         dull = quality_gate.creator(raw, spans) if plan.get("own_channel") or kind == "streamers" else ""
         if dull: raise SystemExit("not good enough for the vault: " + dull)

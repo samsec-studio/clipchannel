@@ -158,7 +158,7 @@ def bring(pid, url, post):
     """The video of one post as source/reddit_<id>.mp4: from the shelf in the vault, else from Reddit. SystemExit when it does not work."""
     src = ROOT / f"source/reddit_{pid}.mp4"; src.parent.mkdir(exist_ok=True); import r2
     if r2.ready() and r2.exists(f"{SHELF}{pid}.mp4"): return r2.get(f"{SHELF}{pid}.mp4", src)
-    how = ("--user-agent", AGENT, "-f", f"bestvideo[height>={(low := quality_gate.rules()['reddit_lines'])}][width>={low}]+bestaudio/best[height>={low}][width>={low}]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src))
+    how = ("--user-agent", AGENT, "-f", f"bestvideo[height>={(low := quality_gate.rules()['chaos_lines'])}][width>={low}]+bestaudio/best[height>={low}][width>={low}]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src))
     video = video_of(post)[1] if post else None; e = ""
     if video: c, o, e = ytdlp(*how, video + "/DASHPlaylist.mpd", timeout=180, cookies=False)      # the video server first: reddit.com refuses more often. Picture and sound (Reddit's "fallback" link has no sound)
     if not src.exists() and "Requested format is not available" not in e: c, o, e2 = ytdlp(*how, url, timeout=180, cookies=False); e = e2 or e      # a Reddit address: ytdlp adds the Reddit login itself. When the video server already said that no version is big enough, reddit.com has nothing better
@@ -188,7 +188,7 @@ def stock(most=6, minutes=25):
             if got >= room or time.time() > end: break
             old.add(q["id"]); why = ""; src = ROOT / f"source/reddit_{q['id']}.mp4"
             try:
-                with outcome.listen(): bring(q["id"], q["url"], SEEN.get(q["id"])); r = quality_gate.rules(); why = quality_gate.clean([src], check_file=True, least=r["reddit_kbps"], lines=r["reddit_lines"])
+                with outcome.listen(): bring(q["id"], q["url"], SEEN.get(q["id"])); why = quality_gate.clean([src], check_file=True, **quality_gate.ease())
                 if not why: r2.put(f"{SHELF}{q['id']}.mp4", src); r2.put_json(f"{SHELF}{q['id']}.json", {**q, "judge": p.get("judge"), "raw": SEEN.get(q["id"])}); got += 1
             except (SystemExit, OSError, ValueError, KeyError, RuntimeError) as x: why = outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be read ({type(x).__name__})")
             finally: [f.unlink(missing_ok=True) for f in (src, src.with_suffix(".info.json"))]
@@ -207,10 +207,10 @@ def plan_of(url, category, permission, strict=False, judge=None):
     try: post = SEEN.get(m[1]) or next(iter(pullpush(ids=m[1])), None)
     except (OSError, ValueError, KeyError) as x: post = None; print(f"Pullpush gave no details for this post ({why(x)}).")
     if post and post.get("over_18"): sys.exit("That post is marked adults only, so nothing was downloaded.")
-    src, low = bring(m[1], url, post), quality_gate.rules()["reddit_lines"]
+    src = bring(m[1], url, post)
     info = src.with_suffix(".info.json"); i = json.loads(info.read_text(encoding="utf-8")) if info.exists() else {}
     if (i.get("age_limit") or 0) >= 18: src.unlink(); info.unlink(missing_ok=True); sys.exit("That post is marked adults only, so I deleted the download.")
-    poor = quality_gate.clean([src], check_file=True, least=quality_gate.rules()["reddit_kbps"], lines=low)                       # size, bit rate, sharpness, writing on the picture: before anything else is asked
+    poor = quality_gate.clean([src], check_file=True, **quality_gate.ease())                       # size, bit rate, sharpness, writing on the picture: before anything else is asked
     if poor and strict: src.unlink(); info.unlink(missing_ok=True); print(f"passed over: {poor}"); REFUSED[m[1]] = poor; return None
     if poor: print(f"Note: {poor}.")
     title, who = (post["title"], "u/" + post.get("author", "?")) if post else (i.get("title", ""), i.get("uploader"))

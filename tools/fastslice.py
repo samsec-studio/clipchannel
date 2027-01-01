@@ -75,19 +75,19 @@ def part(f, a, b, to):
     with cf.ThreadPoolExecutor(5) as ex: data = b"".join(ex.map(lambda x: get(f, x, min(hi, x + step - 1)), range(lo, hi + 1, step)))
     to.write_bytes(head + data); return want[0][0], len(head) + len(data)
 
-def fetch(url, a, b, out, height=1440):
+def fetch(url, a, b, out, height=1440, least=1080):
     """Exact [a, b] seconds of the video -> out (mp4). Raises RuntimeError when the video cannot be read this way."""
     import quality_gate; height = quality_gate.cap(height)                 # never more than 1080 lines (user, 2026-12-31)
     for i in range(4):
-        try: return _fetch(url, a, b, out, height if i < 2 else min(height, 1080))
+        try: return _fetch(url, a, b, out, height if i < 2 else min(height, 1080), least)
         except Refused as x: print(f"  YouTube refused a link, asking for a new one ({i + 1})", flush=True); INFO.pop(url, None); time.sleep(4 * (i + 1)); last = x
     raise last
 
-def _fetch(url, a, b, out, height):
+def _fetch(url, a, b, out, height, least=1080):
     every = [f for f in info(url)["formats"] if (f.get("dynamic_range") or "SDR") == "SDR"]      # an HDR copy looks grey and washed out in a normal video
     F = [f for f in every if f.get("protocol") == "https" and f.get("url") and f.get("ext") in ("mp4", "m4a")]
-    V = [f for f in F if f.get("acodec") == "none" and (f.get("vcodec") or "").startswith(("avc1", "av01")) and (f.get("height") or 0) <= height and ((f.get("height") or 0) >= 1080 or (f.get("width") or 0) >= 1900)]; A = [f for f in F if f.get("vcodec") == "none" and "drc" not in f["format_id"]]
-    if not V or not A: raise RuntimeError("no direct 1080p mp4")
+    V = [f for f in F if f.get("acodec") == "none" and (f.get("vcodec") or "").startswith(("avc1", "av01")) and (f.get("height") or 0) <= height and ((f.get("height") or 0) >= least or (f.get("width") or 0) >= 1900)]; A = [f for f in F if f.get("vcodec") == "none" and "drc" not in f["format_id"]]
+    if not V or not A: raise RuntimeError(f"no direct {least}p mp4")
     best = lambda f: (f["height"], (f.get("fps") or 0) > 50, f.get("tbr") or 0); v = max(V, key=best)      # the largest, then 60 pictures a second, then the richest stream (user, 2026-12-31)
     W = [f for f in every if f.get("protocol") == "https" and f.get("url") and f.get("ext") == "webm" and f.get("acodec") == "none" and v["height"] < (f.get("height") or 0) <= height]; v = max(W, key=best) if W else v      # a webm only when it is larger than every mp4
     au = max(A, key=lambda f: (f.get("language_preference") or 0, f.get("abr") or f.get("tbr") or 0)); d = Path(tempfile.mkdtemp())      # the original language first

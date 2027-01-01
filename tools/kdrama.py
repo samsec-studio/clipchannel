@@ -446,7 +446,7 @@ def shot_pool(files, most=36):
     det.close()
     if len(pool) > most: keep = sorted(pool, key=lambda q: -(q["sharp"] * (.3 + 1.7 * fit(q)) * (.3 + q["stays"])))[:most]; pool = [q for q in pool if q in keep]
     limit = .4 * float(np.median([q["sharp"] for q in pool])) if pool else 0
-    for q in pool: q["power"] = bool(q["sharp"] >= limit and q["stays"] > .45 and q["eyes"] is not False and q["tall"] and q["tall"] <= CLOSE and q["top"] > -.05)      # sharp, steady, whole head, no tight face, eyes open
+    for q in pool: q["power"] = bool(q["sharp"] >= limit and q["stays"] > .45 and q["eyes"] is not False and (not q["tall"] or q["tall"] <= CLOSE and q["top"] > -.05))      # sharp, steady, and where there is a face: the whole head, not tight, eyes open
     return pool
 
 def sheet(pool, out):
@@ -483,11 +483,11 @@ def two_acts(pool, seen, most=9, couple=False, gone=(), sequencer=None):
     for q in best:
         if len(two) >= most: break
         if q not in two and q not in one: two.append(q)
-    two = two[:most]; one = [q for q in one if q not in two and q["tall"]]      # Act 1 shows a face too
+    two = two[:most]; one = [q for q in one if q not in two]      # a shot without a face may build up too (user, 2027-01-01)
     if star: one = [q for q in one if id(q) not in else_]                  # the build-up belongs to the person the drop lands on
     if two: hero = max([q for q in two[:6] if id(q) in mine] or two[:6], key=good); two.remove(hero); two.insert(0, hero)      # the drop lands on the sharpest shot that still shows the body
     one = sorted((q for q in one if (q["chin"] or 0) < .73), key=lambda q: (q["chin"] or 0) > .62) or one      # the line stands under the chin, so shots with a high enough face come first
-    world = pick("world"); rest = [q for q in clean if q not in two and q not in one and q not in world and q["tall"] and (q["chin"] or 0) < .73 and min((abs(q["t"] - o["t"]) for o in two if o["part"] == q["part"]), default=99) > 4]      # not from a place of Act 2
+    world = pick("world"); rest = [q for q in clean if q not in two and q not in one and q not in world and (q["chin"] or 0) < .73 and min((abs(q["t"] - o["t"]) for o in two if o["part"] == q["part"]), default=99) > 4]      # not from a place of Act 2
     for q in sorted(rest, key=lambda q: (id(q) in else_, not q.get("clean", True), fit(q) < 1, -(q.get("rate", 60) // 15), q["moves"])):      # the stronger one first (scene_indexer)
         if len(one) >= 8: break
         one.append(q)
@@ -606,10 +606,11 @@ def compose(files, info, url, cfg, channel, title=None, world=None):
     if v and v.get("zoomed"): return None, "the footage is already zoomed in on faces"
     if v and not v["passed"]: return None, visual_director.verdict(v)
     crowd = (v or {}).get("people", []); star = characters.lead(crowd, (v or {}).get("act2", []))
-    if v and not star: return None, "no single character carries it (one story, one person)"
+    # nobody stands out: the shots of the one scene pack tell the story without a lead (user, 2027-01-01); sequence() and carries() decide whether they do
     pair = max((q for q in crowd if q is not star), key=lambda q: len(q["shots"]), default=None) if star and world == "nearr" else None
     gone = visual_director.strangers(tiles(pool), star["look"] + (f", or the lead's partner: {pair['look']} (either of the two, or both, counts as the lead)" if pair else ""), sorted(star["shots"] + (pair["shots"] if pair else []))) if star else set()      # the last word on every shot
     if gone is None: return None, "the protagonist check got no answer, and nothing is made without it"
+    if len(pool) - len(gone) < 9: gone, star, pair, crowd = set(), None, None, []; v = v and {**v, "people": []}      # too few shots of the lead for an edit: the scene has to carry it, as above
     if gone and not CI: print(f"  the character gate: {len(gone)} of {len(pool)} shots without the lead left out", flush=True)
     told = {}
     def story(one, two):                                                   # the vision model decides what opens, what builds, what the drop lands on and what stays last (user, 2026-12-31)

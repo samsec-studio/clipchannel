@@ -11,18 +11,24 @@ from datetime import datetime, timezone
 from pathlib import Path
 import cv2, numpy as np
 ROOT = Path(__file__).resolve().parent.parent
-RULES = {"min_height": 1080, "max_height": 1080, "telegram_max_height": 2160, "min_kbps": 2500, "min_kbps_4k": 4500, "reddit_kbps": 1500, "reddit_kbps_1080": 3000, "reddit_lines": 720, "heat_peak": .75, "views_a_day": 1000, "min_laplacian": 120, "reddit_score": 1000, "reddit_ratio": .88, "niche_least": 6.5, "lead_away": 4, "lead_away_stream": 45}
+RULES = {"min_height": 1080, "max_height": 1080, "telegram_max_height": 2160, "min_kbps": 2500, "min_kbps_4k": 4500, "chaos_kbps": 650, "chaos_lines": 480, "chaos_laplacian": 60, "heat_peak": .75, "views_a_day": 1000, "min_laplacian": 120, "reddit_score": 1000, "reddit_ratio": .88, "niche_least": 6.5, "lead_away": 4, "lead_away_stream": 45}
 SKIP = .06                                                                 # the opening of a video, as in auto_director.hot_window
 
 def rules(): f = ROOT / "config/vault_sources.json"; return {**RULES, **(json.loads(f.read_text(encoding="utf-8")).get("quality", {}) if f.exists() else {})}
+
+def relaxed(plan):
+    """Is it one of Doomroast's memes, fails or streamer clips? There the joke counts, not the camera (user, 2027-01-01): 480 lines, 650 kbit/s and a soft phone picture are enough ("chaos_..." in the config). Its film scenes, and everything on Lumacue and NEARR, need 1080 lines as before."""
+    import branding, onscreen
+    return branding.channel_of(plan) == "channel_doomroast" and (plan.get("style") in ("wasted_meme", "wasted_trilogy") or onscreen.streamer(plan))
+def ease(on=True): r = rules(); return {"least": r["chaos_kbps"], "lines": r["chaos_lines"]} if on else {}      # the other limits of local(), poor() and clean()
 
 def cap(height=None):
     """The most lines that are ever downloaded: 1080 (user, 2026-12-31: a quarter of the data of 4K). "max_height" in config/vault_sources.json; 2160 would bring 4K back."""
     return min(height or 10 ** 6, rules()["max_height"])
 
-def source(info, wide=False):
-    """Why this video is not sharp enough at its source, or "". Only versions that may be downloaded count (cap). wide: it is shown as a wide frame on black, so a cinema picture of 1920x800 is enough."""
-    r = rules(); big = lambda f: (f.get("height") or 0) >= r["min_height"] or wide and (f.get("width") or 0) >= 1900; V = [f for f in info.get("formats") or [] if f.get("vcodec") not in (None, "none") and big(f) and (f.get("height") or 0) <= r["max_height"] and (f.get("dynamic_range") or "SDR") == "SDR"]
+def source(info, wide=False, easy=False):
+    """Why this video is not sharp enough at its source, or "". Only versions that may be downloaded count (cap). wide: it is shown as a wide frame on black, so a cinema picture of 1920x800 is enough. easy: a clip of Doomroast's own kind (relaxed)."""
+    r = {**rules()}; easy and r.update(min_height=r["chaos_lines"], min_kbps=r["chaos_kbps"]); big = lambda f: (f.get("height") or 0) >= r["min_height"] or wide and (f.get("width") or 0) >= 1900; V = [f for f in info.get("formats") or [] if f.get("vcodec") not in (None, "none") and big(f) and (f.get("height") or 0) <= r["max_height"] and (f.get("dynamic_range") or "SDR") == "SDR"]
     if info.get("formats") is None and big(info): V = [info]
     if not V: return f"no version with {r['min_height']} lines (offered: {max((f.get('height') or 0 for f in info.get('formats') or [info]), default=0)})"
     rate = lambda f: float(f.get("tbr") or f.get("vbr") or 0); ok = [f for f in V if rate(f) >= (r["min_kbps_4k"] if f["height"] >= 2000 else r["min_kbps"])]
@@ -90,16 +96,14 @@ def stream(f):
 
 def lines_of(d): w, h = d["width"], d["height"]; return min(w, h) if h > w else max(h, w * 9 // 16)      # upright footage counts by its width (608x1080 has 608); a film without its bars by what it was
 
-def least_lines(url):
-    """The lines a source must have: 1080, and only for a post on Reddit 720."""
-    from common import site
-    return rules()["reddit_lines" if site(url) in ("reddit.com", "redd.it") else "min_height"]
+def least_lines(plan):
+    """The lines the source of a plan must have: 1080, and only for Doomroast's memes and streamers 480."""
+    return rules()["chaos_lines" if relaxed(plan) else "min_height"]
 
 def poor(d, least=None, lines=None):
-    """Why a measured stream is too small or too thin, or "". least and lines: other limits for the bit rate and the size (Reddit). The low bit rate is for Reddit's 720p only (user, 2026-12-31: its player encodes that at 1600 to 2400); a Reddit video with 1080 lines needs as much as before."""
+    """Why a measured stream is too small or too thin, or "". least and lines: other limits for the bit rate and the size (ease)."""
     r = rules(); n = lines_of(d)
-    if lines and least and n >= r["min_height"]: least = max(least, r["reddit_kbps_1080"])
-    need = r["min_kbps_4k"] if n >= 2000 else least or r["min_kbps"]
+    need = least or (r["min_kbps_4k"] if n >= 2000 else r["min_kbps"])
     if (min(d["width"], d["height"]) if lines else n) < (lines or r["min_height"]): return f"only {d['width']}x{d['height']}, needs {lines or r['min_height']} lines"
     return "" if d["kbps"] >= need else f"its real stream has only {d['kbps']} kbit/s, needs {need}"
 
@@ -161,7 +165,7 @@ def window(f):
     return (int(q[-1][0]) / int(full[1]), int(q[-1][1]) / int(full[2])) if q and full else (1.0, 1.0)
 
 def clean(files, marks=True, spans=None, check_file=False, least=None, lines=None):
-    """Why this footage may not go into the vault, or "". marks=False: the creator's own upload, whose graphics are the creator's. spans: {file: (from, to)} when only a part of a file is used. check_file: these are the downloads themselves, so their size and bit rate count too. least, lines: as in poor."""
+    """Why this footage may not go into the vault, or "". marks=False: the creator's own upload, whose graphics are the creator's. spans: {file: (from, to)} when only a part of a file is used. check_file: these are the downloads themselves, so their size and bit rate count too. least, lines: as in poor; with them the picture may be soft (chaos_laplacian), and an enlarged one is no fault."""
     files = [Path(f) for f in files]; r = rules(); pics = []; true = []; weak = next((w for w in (local(f, least, lines) for f in files) if w), "") if check_file else ""
     if weak: return weak
     spans = {Path(k): v for k, v in (spans or {}).items()}
@@ -171,14 +175,14 @@ def clean(files, marks=True, spans=None, check_file=False, least=None, lines=Non
             w, h = window(f)
             if w < .9 or h < .70: return "a small picture inside a frame"
         n = max(1, min(12, round(16 / len(files)))); at = [a + (b - a) * (i + .5) / n for i in range(n)]; got = [p for p in (frame(f, t) for t in at) if p is not None and p.mean() > 10]; pics += got
-        d = stream(f) if lines else {"width": 1920, "height": 1080}; small = d["height"] < 1080 and d["width"] <= 1920 and d["width"] >= 960 and d["height"] >= 540
+        d = stream(f) if lines else {"width": 1920, "height": 1080}; small = d["height"] < 1080 and d["width"] <= 1920 and min(d["width"], d["height"]) >= 480
         true += [p for p in (native(f, t, d["width"], d["height"]) for t in at) if p is not None and p.mean() > 10] if small else got      # what the sharpness is measured on
     if not true: return "nothing to see in it"
     if not pics: return "nothing to see in it"
     sharp = float(np.percentile([laplacian(p) for p in true[:16]], 70))
-    if sharp < r["min_laplacian"]: return f"a soft or enlarged picture (Laplacian score {sharp:.0f}, needs {r['min_laplacian']:.0f})"
+    if sharp < (need := r["chaos_laplacian" if lines else "min_laplacian"]): return f"a soft or enlarged picture (Laplacian score {sharp:.0f}, needs {need:.0f})"
     fall, finest = np.percentile([edges(p) for p in true[:16]], 70, 0)
-    if fall < FALL or finest < FINEST: return f"an enlarged picture: its finest edges are missing ({fall:.2f}, {finest:.2f})"
+    if not lines and (fall < FALL or finest < FINEST): return f"an enlarged picture: its finest edges are missing ({fall:.2f}, {finest:.2f})"
     if marks:
         import auto_director as brain
         if not brain.have_key(): return "nobody could look for logos and subtitles"

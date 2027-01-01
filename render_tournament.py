@@ -44,7 +44,7 @@ def render(niche, slot):
       if slot >= len(ms): skip(name, outcome.reason(heard.text()) or f"only {len(ms)} new moments in the newest streams"); return
       with outcome.listen() as heard:
         m = ms[slot]; extra = 45                                   # room for the last line, and for the outcome of a scam or a giveaway
-        files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + extra)], vod_miner.yt); out = DIR / f"{name}.mp4"
+        files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + extra)], vod_miner.yt, easy=niche != "football"); out = DIR / f"{name}.mp4"
         r = director.plan([m], files, niche, str(out), promo.badge(niche), 1)
     except director.Unresolved as x: skip(name, str(x)); return
     except (SystemExit, RuntimeError, OSError, subprocess.CalledProcessError) as x: skip(name, outcome.reason(f"{x}\n{heard.text() if heard else ''}") or f"the stream was not available ({type(x).__name__})"); return

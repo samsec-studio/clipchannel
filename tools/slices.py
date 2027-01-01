@@ -9,13 +9,13 @@ def whole(f, seconds):
     r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.replace(",", " ").split()
     t = [float(x) for x in r if re.fullmatch(r"-?\d+(\.\d+)?", x)]; return len(t) > 12 and max(t) - min(t) >= .6 * seconds
 
-def fetch(url, a, b, yt, height=1440, strict=True):
-    """(file, second of the video at its start). strict: a stream too thin for its size raises TooPoor (tools/quality_gate.py); off only for a small copy that is looked at and not used."""
-    height = quality_gate.cap(height); f, at = _fetch(url, a, b, yt, height); poor = quality_gate.poor(quality_gate.source_of(f)) if strict else ""
+def fetch(url, a, b, yt, height=1440, strict=True, easy=False):
+    """(file, second of the video at its start). strict: a stream too thin for its size raises TooPoor (tools/quality_gate.py); off only for a small copy that is looked at and not used. easy: a clip of a streamer or a skit for Doomroast, for which 480 lines are enough (quality_gate.relaxed); the largest version is still the one that is taken."""
+    height = quality_gate.cap(height); f, at = _fetch(url, a, b, yt, height, quality_gate.rules()["chaos_lines"] if easy else 1080); poor = quality_gate.poor(quality_gate.source_of(f), **quality_gate.ease(easy)) if strict else ""
     if poor: f.unlink(missing_ok=True); quality_gate.side(f).unlink(missing_ok=True); raise quality_gate.TooPoor(poor)
     return f, at
 
-def _fetch(url, a, b, yt, height):
+def _fetch(url, a, b, yt, height, least=1080):
     vid = re.search(r"(?:v=|youtu\.be/|live/|shorts/)([\w-]{11})", url)[1]; a, b = max(0, a - PAD), b + PAD; a = int(a); b = int(b + .99); big = height > 1440; f = TMP / f"{vid}_{a}_{b}{'_4k' if big else ''}_hd.mp4"; TMP.mkdir(parents=True, exist_ok=True)
     for g in TMP.glob(f"{vid}_*_hd.mp4"):                                   # a part we already have may cover this one
         m = re.fullmatch(r"(\d+)_(\d+)(_4k)?_hd", g.stem[12:])
@@ -29,11 +29,11 @@ def _fetch(url, a, b, yt, height):
         t = time.time()
         import fastslice
         try:
-            fastslice.fetch(url, a, b, f, height)
+            fastslice.fetch(url, a, b, f, height, least)
             if not whole(f, b - a - 2 * PAD): raise RuntimeError("the part arrived broken")
         except (RuntimeError, subprocess.CalledProcessError, OSError, IndexError) as x: f.unlink(missing_ok=True); print(f"  part {a:.0f}-{b:.0f} s: using yt-dlp's slower way ({str(x)[:120]})", flush=True)
         for wait in () if f.exists() else (150, 240, 400):                  # YouTube sometimes stops sending: give up on that try and ask again
-            c, o = yt("-f", f"bestvideo[height>=1080][height<={height}][ext=mp4][dynamic_range=?SDR]+bestaudio[ext=m4a]/bestvideo[height>=1080][height<={height}][dynamic_range=?SDR]+bestaudio/best[height>=1080][height<={height}]/bestvideo[width>=1900][height<={height}]+bestaudio", "--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts", "--merge-output-format", "mp4", "--write-info-json", "-o", str(f), url, "--downloader-args", "ffmpeg_i:-rw_timeout 25000000", timeout=wait)
+            c, o = yt("-f", f"bestvideo[height>={least}][height<={height}][ext=mp4][dynamic_range=?SDR]+bestaudio[ext=m4a]/bestvideo[height>={least}][height<={height}][dynamic_range=?SDR]+bestaudio/best[height>={least}][height<={height}]/bestvideo[width>=1900][height<={height}]+bestaudio", "--download-sections", f"*{a:.2f}-{b:.2f}", "--force-keyframes-at-cuts", "--merge-output-format", "mp4", "--write-info-json", "-o", str(f), url, "--downloader-args", "ffmpeg_i:-rw_timeout 25000000", timeout=wait)
             if f.exists() and whole(f, b - a - 2 * PAD):                    # yt-dlp encodes the part while it cuts it, so YouTube's own number for the chosen stream counts
                 j = f.with_name(f.stem + ".info.json"); d = json.loads(j.read_text(encoding="utf-8")) if j.exists() else {}; j.unlink(missing_ok=True); q = next((q for q in d.get("requested_formats") or [d] if q.get("vcodec") not in (None, "none")), {})
                 quality_gate.note_source(f, {"width": q.get("width") or 0, "height": q.get("height") or 0, "kbps": round(float(q.get("vbr") or q.get("tbr") or 0)), "fps": q.get("fps"), "codec": (q.get("vcodec") or "")[:4]})
@@ -75,14 +75,14 @@ def expand(p):
             out.append(k)
     return {**p, "segments": out}
 
-def fetch_all(jobs, yt, height=1440):
+def fetch_all(jobs, yt, height=1440, easy=False):
     """jobs: [(url, start, end)]. Parts that are close together are downloaded as one. Returns [(file, offset)] in the same order."""
     G = []
     for i in sorted(range(len(jobs)), key=lambda i: jobs[i][:2]):
         u, a, b = jobs[i]
         if G and G[-1][0] == u and a - G[-1][2] < 7: G[-1][2] = max(G[-1][2], b); G[-1][3].append(i)
         else: G.append([u, a, b, [i]])
-    with cf.ThreadPoolExecutor(2) as ex: got = list(ex.map(lambda g: fetch(g[0], g[1], g[2], yt, height), G))
+    with cf.ThreadPoolExecutor(2) as ex: got = list(ex.map(lambda g: fetch(g[0], g[1], g[2], yt, height, easy=easy), G))
     out = [None] * len(jobs)
     for g, (f, o) in zip(G, got):
         words(f)
