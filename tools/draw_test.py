@@ -81,6 +81,7 @@ def main(kind):
         else: C = [float(l.split(",")[1].split(":")[-1]) for l in T if ",C,caption" in l]; ok("the spoken words begin with act 2", C and min(C) >= turn - .06, min(C, default=""))
     if kind in ("stream", "meme"): ok("it belongs to a series", q.get("series") in [r["id"] for r in series.rows("channel_doomroast")], q.get("series"))
     ok("the locked signatures", not signatures.drift(), "; ".join(signatures.drift()))
+    import qa_check; top = qa_check.loudness(out)[1]; ok("the true peak", top <= -1, f"{top:.1f} dBTP")
     ok("loudness", abs(mixer.lufs(mixer.read(out)) + 14) < 2.5, f"{mixer.lufs(mixer.read(out)):.1f} LUFS")
     print("ALL OK" if not bad else f"{len(bad)} faults"); return 1 if bad else 0
 

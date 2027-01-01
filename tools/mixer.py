@@ -171,6 +171,12 @@ def bridge(x, long=.25):
     if len(x) < 8 * n: return x
     x = x.copy(); r = np.linspace(0, 1, n, dtype=np.float32)[:, None] ** 2; x[-n:] = x[-n:] * (1 - .4 * r) + .45 * r * x[:n][::-1]; return x
 
+PEAK = -1.3                                                               # dBTP in the finished file; qa_check refuses above -1
+def true_peak(wav):
+    """The highest true peak of a sound after the AAC encoding of the finished video: loud, dense sound grows there by up to 3 dB (a clip was refused with +0.8 on 2027-01-01)."""
+    a = subprocess.run(["ffmpeg", "-v", "error", "-i", str(wav), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-f", "adts", "-"], capture_output=True, check=True).stdout
+    e = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-f", "aac", "-i", "-", "-af", "ebur128=peak=true:framelog=quiet", "-f", "null", "-"], input=a, capture_output=True).stderr.decode("utf-8", "replace"); p = re.findall(r"Peak:\s+(-?[\d.]+) dBFS", e); return float(p[-1]) if p else -99.0
+
 def finish(x, wav, head=True, tail=True, limit=.75, loop=False):
     """Loop fade, static gain plus a peak limiter, repeated until the whole clip measures -14 LUFS. head/tail: off where this is only a part of a longer video."""
     import branding, sponsor
@@ -178,9 +184,13 @@ def finish(x, wav, head=True, tail=True, limit=.75, loop=False):
     else: x = branding.fade(x, SR, head, tail)
     if tail: x = sponsor.audio(x, SR)
     g = db(np.clip(-14 - lufs(x), -20, 20))
-    for _ in range(4):
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-af", f"alimiter=limit={limit}:attack=4:release=60:level=false", "-c:a", "pcm_s16le", str(wav)], input=(x * g).astype(np.float32).tobytes(), check=True)
-        l = lufs(read(wav))
-        if abs(l + 14) < .3: break
-        g *= db(np.clip(-14 - l, -4, 4))
+    for turn in range(3):
+        for _ in range(4):
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-af", f"alimiter=limit={limit}:attack=4:release=60:level=false", "-c:a", "pcm_s16le", str(wav)], input=(x * g).astype(np.float32).tobytes(), check=True)
+            l = lufs(read(wav))
+            if abs(l + 14) < .3: break
+            g *= db(np.clip(-14 - l, -4, 4))
+        p = true_peak(wav) if turn < 2 else -99
+        if p <= PEAK: break
+        limit *= float(db(min(-.5, PEAK - .3 - p)))                        # only as far down as the encoding went over
     return l
