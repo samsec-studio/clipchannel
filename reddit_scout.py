@@ -15,7 +15,7 @@ It does not disguise itself as a browser. The videos belong to the people who ma
 import argparse, base64, gzip, http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
-import onscreen, quality_gate, routing, tube_proxy
+import common, onscreen, quality_gate, routing, tube_proxy
 from common import LOGINS, saved, site, ytdlp
 AGENT = f"{sys.platform}:clip-scout:1.1 (finds popular short videos; reads lists, opens single posts, a few requests an hour)"      # the form Reddit asks programs for (platform:name:version, what it does); it never pretends to be a browser
 SAVED, LOGIN = ROOT / "temp/reddit", ROOT / "credentials/reddit.json"
@@ -209,7 +209,19 @@ def bring(pid, url, post):
     if video and not src.exists() and "Requested format is not available" not in e: c, o, e = ytdlp(*how, video + "/HLSPlaylist.m3u8", timeout=180, cookies=False)
     if not src.exists() and not tube_proxy.on() and "Requested format is not available" not in e: c, o, e2 = ytdlp(*how, url, timeout=180, cookies=False); e = e2 or e      # a Reddit address: ytdlp adds the Reddit login itself. When the video server already said that no version is big enough, reddit.com has nothing better
     if not src.exists(): sys.exit("The download did not work: " + (e.strip().splitlines() or ["?"])[-1][:300])
+    if video and not common.has_sound(src) and video_of(post)[0].get("has_audio") is not False: resound(src, video)
     return src
+def resound(src, video):
+    """The picture came without its sound: the sound is fetched on its own, from either list of the video server, and joined to it. True when that worked; else the file stays as it was."""
+    import subprocess
+    for name in ("HLSPlaylist.m3u8", "DASHPlaylist.mpd"):
+        part, both = src.with_name(src.stem + "_sound.m4a"), src.with_name(src.stem + "_both.mp4")
+        try:
+            ytdlp("--user-agent", AGENT, "-f", "bestaudio", "-o", str(part), f"{video}/{name}", timeout=90, cookies=False)
+            if part.exists() and common.has_sound(part) and not subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-i", str(part), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(both)], capture_output=True).returncode and common.has_sound(both): both.replace(src); print("reddit: its sound was missing and was fetched on its own", flush=True); return True
+        finally: part.unlink(missing_ok=True); both.unlink(missing_ok=True)
+    return False
+MUTE = "the clip has no sound of its own"
 
 SHELF, KNOWN = "raw/channel_doomroast/reddit/", "state/reddit_seen.json"    # clean posts that wait for the next days (private, with their credit), and the numbers of all posts that were tried or used
 def seen(): import r2; return r2.get_json(KNOWN) or []
@@ -234,7 +246,7 @@ def stock(most=6, minutes=25):
             if got >= room or time.time() > end: break
             old.add(q["id"]); why = ""; src = ROOT / f"source/reddit_{q['id']}.mp4"
             try:
-                with outcome.listen(): bring(q["id"], q["url"], SEEN.get(q["id"])); why = quality_gate.clean([src], check_file=True, **quality_gate.ease("reddit"))
+                with outcome.listen(): bring(q["id"], q["url"], SEEN.get(q["id"])); why = MUTE if not common.has_sound(src) else quality_gate.clean([src], check_file=True, **quality_gate.ease("reddit"))
                 if not why: r2.put(f"{SHELF}{q['id']}.mp4", src); r2.put_json(f"{SHELF}{q['id']}.json", {**q, "judge": p.get("judge"), "raw": SEEN.get(q["id"])}); got += 1
             except (SystemExit, OSError, ValueError, KeyError, RuntimeError) as x: why = outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be read ({type(x).__name__})")
             finally: [f.unlink(missing_ok=True) for f in (src, src.with_suffix(".info.json"))]
@@ -256,7 +268,7 @@ def plan_of(url, category, permission, strict=False, judge=None):
     src = bring(m[1], url, post)
     info = src.with_suffix(".info.json"); i = json.loads(info.read_text(encoding="utf-8")) if info.exists() else {}
     if (i.get("age_limit") or 0) >= 18: src.unlink(); info.unlink(missing_ok=True); sys.exit("That post is marked adults only, so I deleted the download.")
-    poor = quality_gate.clean([src], check_file=True, **quality_gate.ease("reddit"))               # size, bit rate, writing on the picture, before anything else is asked; not how sharp it is (user, 2027-01-01)
+    poor = MUTE if not common.has_sound(src) else quality_gate.clean([src], check_file=True, **quality_gate.ease("reddit"))               # size, bit rate, writing on the picture, before anything else is asked; not how sharp it is (user, 2027-01-01)
     if poor and strict: src.unlink(); info.unlink(missing_ok=True); print(f"passed over: {poor}"); REFUSED[m[1]] = poor; return None
     if poor: print(f"Note: {poor}.")
     title, who = (post["title"], "u/" + post.get("author", "?")) if post else (i.get("title", ""), i.get("uploader"))

@@ -15,7 +15,7 @@ import cv2
 import caps, look, mixer, onscreen, speech, story_gate
 from global_twin import phrases, split
 import branding, cover_maker, series, sponsor
-from common import FLASH, FONT, FONTS, LOOP, ROOT, SWS, WINDOWS, master, payoff_first, tags
+from common import FLASH, FONT, FONTS, LOOP, ROOT, SWS, WINDOWS, hear, master, payoff_first, tags
 from look import U, W, H
 
 PAD_X = onscreen.SIDE * W
@@ -92,7 +92,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     out = Path(p.get("out", f"output/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True)
     path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; segs = p["segments"]; files = [(path(s.get("source") or p["source"]), s.get("offset", p.get("offset", 0) if not s.get("source") else 0)) for s in segs]
     for f, _ in files:
-        if not (ROOT / f"work/{f.stem}.json").exists(): subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
+        if not (ROOT / f"work/{f.stem}.json").exists(): hear(f)
     W_ = {f: transcript(f) for f, _ in files}
     p, story = story_gate.enforce({**p, "gate": p.get("gate", "edges")}, lambda s: (path(s.get("source") or p["source"]), s.get("offset", p.get("offset", 0) if not s.get("source") else 0)), lambda f: W_[f])
     segs = p["segments"]; punch = p.get("punch")

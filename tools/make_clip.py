@@ -9,7 +9,7 @@ import caps, look, mixer, onscreen, speech as talk, story_gate, style
 import hud as overlays
 import acts, branding, cover_maker, hook_lab, promo, routing, series, signatures
 import beat_physics, hook_optimizer, notify, split_hook, sponsor
-from common import CAS, FLASH, FONTS, LOOP, POP, SWS, master, payoff_first, rate, tags
+from common import CAS, FLASH, FONTS, LOOP, POP, SWS, hear, master, payoff_first, rate, tags
 from caps import key
 from global_twin import phrases, split
 from look import U, W, H
@@ -120,7 +120,7 @@ def main():
     talky = p.get("preset") in ("streamer_hype", "football_aura")           # these styles always have kinetic captions, whatever the plan says
     def src_of(s):
         f = path(s.get("source") or p["source"])
-        if talky and not (ROOT / f"work/{f.stem}.json").exists(): subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), "--lang", "en"], cwd=ROOT, check=True, capture_output=True)
+        if talky and not (ROOT / f"work/{f.stem}.json").exists(): hear(f)
         info.setdefault(f, (probe(f), transcript(f))); return f, s.get("offset", p.get("offset", 0) if not s.get("source") else 0)
     P = []; sf = info; first = src_of(p["segments"][0])[0]; fps = rate(info[first][0][2]); frames_of = lambda q: max(1, int(round((q["b"] - q["a"]) / q["speed"] * fps)))
     def piece(kind, seg, s, x, y, speed=1.0, trans=None): f, o = src_of(s); P.append({"kind": kind, "seg": seg, "src": f, "offset": o, "a": x, "b": y, "speed": speed, "trans": trans, "focus": s.get("focus", "auto"), "bias": s.get("face_bias"), "tension": s.get("tension", p.get("tension", .5)), "fps": fps, "mute": s.get("mute", False), "see": s.get("see"), "smooth": s.get("smooth", False)})

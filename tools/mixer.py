@@ -9,9 +9,10 @@ ROOT = Path(__file__).resolve().parent.parent; AUDIO = ROOT / "assets/audio"; SR
 db = lambda x: 10 ** (x / 20)
 
 def read(src, start=None, dur=None, speed=1.0):
-    cmd = ["ffmpeg", "-v", "error"] + (["-ss", f"{start:.4f}", "-t", f"{dur:.4f}"] if start is not None else [])
-    cmd += ["-i", str(src), "-vn"] + (["-af", f"atempo={speed}"] if abs(speed - 1) > .001 else []) + ["-ac", "2", "-ar", str(SR), "-f", "f32le", "-"]
-    return np.frombuffer(subprocess.run(cmd, check=True, capture_output=True).stdout, np.float32).reshape(-1, 2).copy()
+    """Stereo sound of a file. A video without a sound track is silence of the right length; damaged sound is repaired as far as it goes (common.pcm)."""
+    import common; b = common.pcm(src, ["-ac", "2", "-ar", str(SR)], ["-ss", f"{start:.4f}", "-t", f"{dur:.4f}"] if start is not None else [], f"atempo={speed}" if abs(speed - 1) > .001 else "")
+    if not b and dur and not common.has_sound(src): return np.zeros((int(dur / speed * SR), 2), np.float32)
+    return np.nan_to_num(np.frombuffer(b[:len(b) // 8 * 8], np.float32)).reshape(-1, 2).copy()
 
 def lufs(x):
     if len(x) < SR * .5: x = np.tile(x, (int(SR * .5 / max(1, len(x))) + 1, 1))

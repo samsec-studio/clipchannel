@@ -1,5 +1,5 @@
 """Shared by every script, so the same code runs on this Windows laptop and on Linux (GitHub Actions)."""
-import ctypes, os, re, shutil, signal, subprocess, sys, tempfile, time, urllib.parse
+import ctypes, json, os, re, shutil, signal, subprocess, sys, tempfile, time, urllib.parse
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; WINDOWS = sys.platform == "win32"; COOKIES = ROOT / "credentials/cookies.txt"
 FONTS = ROOT / "assets/fonts"; EMOJI = FONTS / "emoji/NotoColorEmoji.ttf"; FONT, FONT_NAME = FONTS / "Montserrat-Black.ttf", "Montserrat Black"
@@ -36,6 +36,29 @@ def payoff_first(climax, start, total, said=()):
     climax, start: seconds of the footage; said: [(from, to)] spoken words on the same clock."""
     if climax is None or not 8 < total <= 58 - FLASH or climax - start < 3: return None
     spoken = sum(max(0.0, min(e, climax + FLASH) - max(s, climax)) for s, e in said); return None if spoken > .35 * FLASH else climax
+
+def has_sound(f):
+    """Is there a sound track in this file at all?"""
+    return bool(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.strip())
+def pcm(src, out, before=(), af=""):
+    """The raw sound of a file. Damaged sound is read once more with everything that cannot be read left out; a video without a sound track gives b"" (user, 2027-01-01: a clip must not stop because of its sound). A file that is missing or no video still raises."""
+    cmd = lambda how, more, f: ["ffmpeg", "-v", "error", *how, *before, "-i", str(src), "-vn", *more, *(["-af", f] if f else []), *out, "-f", "f32le", "-"]
+    try: return subprocess.run(cmd((), (), af), check=True, capture_output=True).stdout
+    except subprocess.CalledProcessError:
+        if not has_sound(src):
+            if subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=index", "-of", "csv=p=0", str(src)], capture_output=True, text=True).stdout.strip(): return b""
+            raise
+        b = subprocess.run(cmd(("-err_detect", "ignore_err", "-fflags", "+genpts+discardcorrupt"), ("-map", "0:a:0"), ",".join(x for x in (af, "aresample=async=1") if x)), capture_output=True).stdout
+        if not b: raise
+        print("sound: damaged, read once more without the broken parts", flush=True); return b
+def hear(f, lang="en"):
+    """Writes the words of a file (tools/transcribe.py). When that fails, whatever the reason, the clip goes on as one in which nobody speaks."""
+    j = ROOT / f"work/{Path(f).stem}.json"
+    if j.exists(): return
+    try: bad = subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(f), *(["--lang", lang] if lang else [])], cwd=ROOT, capture_output=True, timeout=1200).returncode
+    except (subprocess.TimeoutExpired, OSError): bad = 1
+    if bad: print("speech: could not be read, so the clip goes on without words", flush=True)
+    if not j.exists(): j.parent.mkdir(exist_ok=True); j.write_text(json.dumps({"language": None, "duration": 0, "heard": [None, 0.0], "segments": [], "failed": True}), encoding="utf-8")
 
 def speaks(words, total, heard=None):
     """Is this a clip with real English speech in it, not a song or noise? words: [{"s", "e", "p"}]; heard: (language, how sure) from tools/transcribe.py."""
