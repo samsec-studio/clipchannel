@@ -1,7 +1,7 @@
 """Downloads only the bytes of a YouTube video that cover a few seconds, at full speed.
 yt-dlp gives the direct links; the small index at the start of the file says which bytes hold which seconds. Much faster than letting FFmpeg stream it."""
-import json, shutil, time, struct, subprocess, tempfile, threading, urllib.request
-import concurrent.futures as cf
+import gzip, json, re, shutil, time, struct, subprocess, tempfile, threading, urllib.request
+import concurrent.futures as cf, urllib.parse
 from pathlib import Path
 from common import ytdlp
 import tube_proxy
@@ -75,7 +75,37 @@ def cues(f):
     if not out: raise RuntimeError("no index in this file")
     return [(t, at, (out[i + 1][1] if i + 1 < len(out) else size) - 1) for i, (t, at) in enumerate(out)], head[:out[0][1]]
 
+PLAYLISTS = {}
+def piece(f, url, tries=4):
+    """One whole small file of a stream, from the address its links belong to."""
+    for i in range(tries):
+        if tube_proxy.full(): raise RuntimeError(tube_proxy.ENOUGH)
+        try:
+            with tube_proxy.opener(f.get("of"))(urllib.request.Request(url, headers={**f.get("http_headers", {}), "Accept-Encoding": "gzip"}), timeout=25) as r: d = r.read(); return gzip.decompress(d) if d[:2] == b"\x1f\x8b" else d
+        except OSError as x: err = x
+        if getattr(err, "code", 0) in (403, 410): raise Refused(f"a part of the stream: HTTP {err.code}")
+        time.sleep(1 + i * 2)
+    raise RuntimeError("a part of the stream did not come: " + tube_proxy.hush(str(err))[:120])
+
+def listed(text, base):
+    """(the address of the header or None, [(start, seconds, address)]) of a stream's playlist."""
+    at = 0.0; n = 0.0; out = []; head = None
+    for l in map(str.strip, text.splitlines()):
+        if l.startswith("#EXTINF:"): n = float(l[8:].split(",")[0])
+        elif l.startswith("#EXT-X-MAP:") and (m := re.search(r'URI="([^"]+)"', l)): head = urllib.parse.urljoin(base, m[1])
+        elif l and l[0] != "#": out.append((at, n, urllib.parse.urljoin(base, l))); at += n
+    return head, out
+
+def stream_part(f, a, b, to):
+    """The same as part() for a stream (HLS): only its small files that cover the seconds. FFmpeg cannot log in to the proxy, so they are fetched here."""
+    if f["url"] not in PLAYLISTS: PLAYLISTS[f["url"]] = listed(piece(f, f["url"]).decode("utf-8", "replace"), f["url"])
+    head, L = PLAYLISTS[f["url"]]; want = [s for s in L if s[0] < b and s[0] + s[1] > a]
+    if not want: raise RuntimeError("no index in this file")
+    with cf.ThreadPoolExecutor(4) as ex: data = b"".join(ex.map(lambda u: piece(f, u), ([head] if head else []) + [s[2] for s in want]))
+    to.write_bytes(data); return want[0][0], len(data)
+
 def part(f, a, b, to):
+    if str(f.get("protocol")).startswith("m3u8"): return stream_part(f, a, b, to)
     ix, head = (cues if f.get("ext") == "webm" else index)(f); want = [s for i, s in enumerate(ix) if s[0] < b and (i + 1 == len(ix) or ix[i + 1][0] > a)]; lo, hi = want[0][1], want[-1][2]; step = 400_000                 # small requests: YouTube slows down big ones
     with cf.ThreadPoolExecutor(5) as ex: data = b"".join(ex.map(lambda x: get(f, x, min(hi, x + step - 1)), range(lo, hi + 1, step)))
     to.write_bytes(head + data); return want[0][0], len(head) + len(data)
@@ -92,12 +122,18 @@ def _fetch(url, a, b, out, height, least=1080):
     every = [f for f in info(url)["formats"] if (f.get("dynamic_range") or "SDR") == "SDR"]      # an HDR copy looks grey and washed out in a normal video
     F = [f for f in every if f.get("protocol") == "https" and f.get("url") and f.get("ext") in ("mp4", "m4a")]
     V = [f for f in F if f.get("acodec") == "none" and (f.get("vcodec") or "").startswith(("avc1", "av01")) and (f.get("height") or 0) <= height and ((f.get("height") or 0) >= least or (f.get("width") or 0) >= 1900)]; A = [f for f in F if f.get("vcodec") == "none" and "drc" not in f["format_id"]]
-    if not V or not A: raise RuntimeError(f"no direct {least}p mp4")
+    if not V or not A:                                                     # through the proxy YouTube gives the large pictures only as a stream
+        S = [f for f in every if str(f.get("protocol")).startswith("m3u8") and f.get("url")]; V = [f for f in S if (f.get("vcodec") or "none").startswith(("avc1", "av01", "vp09", "vp9")) and (f.get("height") or 0) <= height and ((f.get("height") or 0) >= least or (f.get("width") or 0) >= 1900)]
+        A = [f for f in S if f.get("vcodec") == "none" and "drc" not in f["format_id"]]
+        V = [f for f in V if A or f.get("acodec") not in (None, "none")]
+    if not V: raise RuntimeError(f"no direct {least}p mp4")
     best = lambda f: (f["height"], (f.get("fps") or 0) > 50, f.get("tbr") or 0); v = max(V, key=best)      # the largest, then 60 pictures a second, then the richest stream (user, 2026-12-31)
     W = [f for f in every if f.get("protocol") == "https" and f.get("url") and f.get("ext") == "webm" and f.get("acodec") == "none" and v["height"] < (f.get("height") or 0) <= height]; v = max(W, key=best) if W else v      # a webm only when it is larger than every mp4
-    au = max(A, key=lambda f: (f.get("language_preference") or 0, f.get("abr") or f.get("tbr") or 0)); d = Path(tempfile.mkdtemp())      # the original language first
+    au = v if not A else max(A, key=lambda f: (f.get("language_preference") or 0, f.get("abr") or f.get("tbr") or 0)); d = Path(tempfile.mkdtemp())      # the original language first
     try:
-        with cf.ThreadPoolExecutor(2) as ex: (tv, n1), (ta, n2) = ex.map(lambda q: part(q[0], a, b, d / q[1]), [(v, "v." + v["ext"]), (au, "a.m4a")])
+        if au is v: (tv, n1), n2 = part(v, a, b, d / ("v." + v["ext"])), 0; ta = tv; shutil.copyfile(d / ("v." + v["ext"]), d / "a.m4a")      # picture and sound in one file
+        else:
+            with cf.ThreadPoolExecutor(2) as ex: (tv, n1), (ta, n2) = ex.map(lambda q: part(q[0], a, b, d / q[1]), [(v, "v." + v["ext"]), (au, "a.m4a")])
         import quality_gate; quality_gate.note_source(out, {**quality_gate.stream(d / ("v." + v["ext"])), "codec": v.get("vcodec", "")[:4], "listed_kbps": round(float(v.get("tbr") or 0))})      # YouTube's own picture, before we encode it again (user, 2026-12-31)
         film = d / ("v." + v["ext"]); cut = lambda x, at: f"{x}setpts=PTS-STARTPTS,{x}trim=start={max(0, a - at):.3f}:duration={b - a:.3f},{x}setpts=PTS-STARTPTS"      # counted from the first picture that came, never by the clock of the file: a long stream says 0 in its header while its pictures begin at 630 s, and the part was empty (2027-01-01)
         from common import encoder

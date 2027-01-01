@@ -73,9 +73,9 @@ def warn(text):
 # without a login on 2026-12-30; ios, android and the web ones gave none that day but YouTube changes often. tv_embedded is gone from yt-dlp.
 CLIENTS = ((False, "visionos,android_vr"), (True, "web_safari,mweb,web_embedded"), (False, "ios,android,tv_simply"))
 REFUSED = re.compile(r"(?i)not a bot|HTTP Error 403|DRM protected|Requested format is not available")
-# Through the proxy (measured 2027-01-01): without the login YouTube asked every address "not a bot"; with it and a PO token the web clients gave 1080p, as a stream (HLS).
-# Lists and searches are asked without the login, so that it travels as little as possible: a login that arrives from many homes looks stolen.
-WEB = "web_safari,mweb,web_embedded"; PROXY_TRIES = ((True, WEB), (True, WEB), (False, WEB), (True, "")); PROXY_LISTS = ((False, ""), (False, ""), (True, ""))
+# Through the proxy (measured 2027-01-01): with a PO token the web clients give 1080p, as a stream (HLS), also without the login; the other clients were all asked "not a bot".
+# The login comes only after two refusals: a login that arrives from many homes looks stolen.
+WEB = "web_safari,mweb,web_embedded"; PROXY_TRIES = ((False, WEB), (False, WEB), (True, WEB), (True, WEB)); PROXY_LISTS = ((False, ""), (False, ""), (True, ""))
 NO_PROXY = re.compile(r"(?i)proxy|tunnel connection|timed out|connection (?:reset|aborted|refused)|remote end closed|HTTP Error (?:407|429|50\d)")
 
 def ytdlp(*args, timeout=900, cookies=True):
