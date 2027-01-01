@@ -250,6 +250,11 @@ def cut(m, after=45):
     h = yts.history(); h.setdefault("used", []).append({"video": m["video"], "start": m["start"], "end": m["end"], "made": f"vault_{vid}"}); yts.save(h); return p
 
 MINED = ROOT / "state/stream_peaks.json"                                     # the places of a stream that were refused for good, so that a second run goes on with the others
+def tired(why):
+    """Has YouTube had enough of this machine? Then every further question makes it last longer: stop, and start again by hand after an hour or more."""
+    if not re.search(r"not a bot|too many requests", str(why), re.I): return False
+    print("YouTube wants a pause: stopped here. The same command goes on later.", flush=True); return True
+
 def by_words(M):
     """The places of a stream in the order they are worth fetching: what the captions promise first. Only the order; every check stays as it is. Without an answer they stay as they were."""
     import auto_director as director, routing
@@ -268,7 +273,10 @@ def streams(urls, yes, most=99):
     for url in urls:
         if not online(): break
         try: M, how = vod_miner.stream(url, used=yts.history().get("used", []))
-        except SLOW as x: skipped(outcome.reason(x) or str(x)[:140]); continue
+        except SLOW as x:
+            skipped(outcome.reason(x) or str(x)[:140])
+            if tired(WHY[-1]): return 1
+            continue
         M = [m for m in M if f"{m['video']}_{int(m['start'])}" not in seen]; print(f"{vod_miner.video_id(url)}: {len(M)} places, chosen by: {how}", flush=True)
         for m in M: print(f"  {vod_miner.hms(m['start'])}-{vod_miner.hms(m['end'])}  {m['score']:.2f}", flush=True)
         if M: L.append(M)
@@ -277,7 +285,10 @@ def streams(urls, yes, most=99):
         if kept >= most or not online(): break
         if m["video"] not in STREAMS:                                      # picked by the user: no proof of popularity is asked, only a sharp picture
             try: STREAMS[m["video"]] = quality_gate.source(fastslice.info(m["url"]))
-            except SLOW as x: skipped(outcome.reason(x) or "YouTube did not describe it"); continue
+            except SLOW as x:
+                skipped(outcome.reason(x) or "YouTube did not describe it")
+                if tired(WHY[-1]): break
+                continue
         if STREAMS[m["video"]]: skipped(STREAMS[m["video"]]); continue
         try:
             p = cut(m, 28); mark = quality_gate.corners({ROOT / q["source"] for q in json.loads(p.read_text(encoding="utf-8"))["segments"]}) if p else False      # no logo in any corner (user, 2027-01-01)
@@ -286,6 +297,7 @@ def streams(urls, yes, most=99):
             if p and send(p): kept += 1; print(f"  stored ({kept})", flush=True)
         except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
         new = WHY[before:]
+        if new and tired(new[-1]): break
         if new and connected() and for_good(new[-1]): seen[vid] = new[-1]; MINED.write_text(json.dumps(seen, indent=1), encoding="utf-8")
         for f in (set(parts.glob("*")) if parts.exists() else set()) - had:
             try: f.unlink(missing_ok=True)
