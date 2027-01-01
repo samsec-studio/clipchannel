@@ -1,10 +1,9 @@
 name: Weekly TikTok masterpiece
 on:
-  # Every Saturday at 04:00 UTC (05:00 WAT). It makes an edit from real 4K film packs of the Mega list (tools/cinema4k.py), or else draws the package that waits in the vault, and sends the file to Telegram.
+  # Every Saturday at 08:10 UTC (09:10 WAT; user, 2027-01-02), right after the free AI answers start anew. It makes an edit from real 4K film packs of the Mega list (tools/cinema4k.py), or else draws the package that waits in the vault, and sends the file to Telegram.
   # Nothing is posted. To pause it, set the repository variable WEEKLY_MASTERPIECE to "off".
   schedule:
-    - cron: "0 4 * * 6"
-    - cron: "10 8 2 1 *"      # once, on 2 January 2027, after the free AI answers start anew. Take this line out afterwards
+    - cron: "10 8 * * 6"
   workflow_dispatch:
 permissions:
   contents: read

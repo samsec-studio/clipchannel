@@ -1,11 +1,10 @@
 name: Daily Shorts
 on:
-  # One batch a day, at 05:00 UTC (06:00 WAT), one hour after analytics_loop.yml. To pause it, set the repository variable DAILY_BATCH to "off".
+  # One batch a day, at 08:20 UTC (09:20 WAT; user, 2027-01-02): Google's free AI answers start anew at 08:00 UTC, and the first posting slot is 12:30 WAT. To pause it, set the repository variable DAILY_BATCH to "off".
   # First it harvests scene packs from Telegram into the vault (1080p, at most one pack for each account, once in 20 hours), then it draws what lies there (2 clips a day for each account until 4 January 2027; from 5 January on 7 for Doomroast and 5 for Lumacue and NEARR: wrangler.toml; KEEP can only ask for fewer)
   # and the Reddit memes. It never posts: Cloudflare does, after your tap in Telegram (CLOUDFLARE_SETUP.md).
   schedule:
-    - cron: "0 5 * * *"
-    - cron: "20 8 2 1 *"      # once, on 2 January 2027: Google's free answers start anew at 08:00 UTC, and the evening before they were used up. Take this line out afterwards
+    - cron: "20 8 * * *"
   push:
     tags: ["test-run-*"]            # a test run without the website: git tag test-run-1 && git push origin test-run-1. It never uploads
   workflow_dispatch:

@@ -3,7 +3,7 @@ name: Harvest the vault
 # Doomroast go into the private vault: 60 unused arcs and more for each account, 200 GB in all at most (tools/stock.py, tools/r2.py), so that the daily batch never runs dry. It draws nothing, posts nothing and never writes to Telegram: it does not even get the bot's key.
 on:
   schedule:
-    - cron: "0 3 * * *"       # 04:00 WAT, two hours before the daily batch
+    - cron: "0 3 * * *"       # 04:00 WAT, five hours before the daily batch
     - cron: "0 16 * * *"      # 17:00 WAT
   workflow_dispatch:
     inputs:

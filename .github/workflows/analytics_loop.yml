@@ -1,5 +1,5 @@
 name: Analytics loop
-# Every day at 04:00 UTC (05:00 WAT), one hour before the daily batch: how did the posted videos do? Winners gain weight and get three clone slots, flops lose weight, and a digest goes to Telegram.
+# Every day at 04:00 UTC (05:00 WAT), four hours before the daily batch: how did the posted videos do? Winners gain weight and get three clone slots, flops lose weight, and a digest goes to Telegram.
 # Then it writes the numbers of the Telegram Mini App (tools/dashboard.py): views of all nine accounts, arcs, queues.
 # Every four hours in the day it only looks at the views (--dashboard), so that a video that passes 10,000 gets its one bio comment the same day (tools/engagement_bot.py),
 # a YouTube video that stands still after 6 to 12 hours one new title (tools/title_rescue.py), and a clip over 50,000 views a place on the list for a remaster (tools/remaster.py).

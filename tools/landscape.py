@@ -7,7 +7,7 @@ in the bottom corner of the wide picture, the one place TikTok's own buttons lea
 Shots come from the most replayed parts of each source, are split at their camera cuts and rated by the vision model; it also throws out a logo, a score box, somebody else than the subject
 and the same picture twice. Nothing with black bars is used. The Saturday special is turned and fills the canvas; the daily edit stands upright on black (user, 2027-01-01). The song has a hard drop and the vibe of a badass edit.
 football_aura is drawn here too (moment()): one video of one athlete, cuts every 0.5 to 1 s, the crowd of the same video at least 13 LU below the song.
-YouTube refuses GitHub's machines, so this PC prepares the shots and stores them in the private vault (weekly/); every Saturday at 04:00 UTC GitHub draws them and sends the file
+YouTube refuses GitHub's machines, so this PC prepares the shots and stores them in the private vault (weekly/); every Saturday at 08:10 UTC GitHub draws them and sends the file
 to Telegram, to be uploaded by hand. Nothing is posted.
    python auto_director.py --style cinema_landscape_90                 what it would look at
    python auto_director.py --style cinema_landscape_90 --yes [--send]  finds, draws and checks one here

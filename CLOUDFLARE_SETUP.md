@@ -58,7 +58,7 @@ Open a terminal in the project folder:
 - [ ] Tap **Approve for Instagram** under one clip. Within about 15 minutes (GitHub is often later) the message says it is in the queue.
 - [ ] In `wrangler.toml` set `PREVIEW_ONLY = "false"` and `PUBLISH = "on"`, then `npx wrangler deploy`. The clip goes out in the next slot. **This post is public.**
 - [ ] Check it on Instagram from another account: the cover, the sound and the caption.
-- GitHub draws one batch every morning from 06:00 WAT. To pause it, add the repository **variable** `DAILY_BATCH` = `off` (Settings > Secrets and variables > Actions > Variables).
+- GitHub draws one batch every morning from 09:20 WAT. To pause it, add the repository **variable** `DAILY_BATCH` = `off` (Settings > Secrets and variables > Actions > Variables).
 - [ ] After a few weeks: the variable `ANALYTICS_BRAIN` = `on`. Every Monday you get advice about what works. It changes nothing by itself.
 
 ## Every day

@@ -3,7 +3,7 @@ name: Fetch footage for the vault
 # YouTube refuses GitHub's machines without the proxy secrets (tools/tube_proxy.py). Then the Telegram channels and the single shots already in the vault are used.
 on:
   schedule:
-    - cron: "41 1 * * *"      # 02:41 WAT, before the daily render at 06:00
+    - cron: "41 1 * * *"      # 02:41 WAT, before the daily render at 09:20
   workflow_dispatch:
 permissions:
   contents: read
