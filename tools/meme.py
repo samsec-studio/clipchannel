@@ -32,7 +32,7 @@ def header(text, out, video_top):
     from PIL import Image, ImageDraw, ImageFont
     if not str(text or "").strip(): Image.new("RGBA", (W, H), (0, 0, 0, 0)).save(out); return 0, None
     tokens = re.findall(rf"{look.EMO.pattern}|[^\s\U0001F300-\U0001FAFF\u2600-\u27BF]+|\n", onscreen.quiet(text))
-    for size in (int(q * U) for q in (64, 60, 56, 52, 48, 44, 40, 36)):
+    for size in (int(q * U) for q in (52, 48, 44, 40, 36)):                # 52 since 2027-01-01 (user: smaller; it was 64)
         f = ImageFont.truetype(str(font_file()), size); space = f.getlength(" "); em = size
         wide = lambda t: sum(em + 4 * U for c in t if c not in "\ufe0f\u200d") if look.EMO.fullmatch(t) else f.getlength(t)
         lines, cur, x = [], [], 0
@@ -40,6 +40,8 @@ def header(text, out, video_top):
             if t == "\n" or cur and x + space + wide(t) > W - 2 * PAD_X: lines.append((cur, x)); cur, x = [], 0
             if t != "\n": x += (space if cur else 0) + wide(t); cur.append(t)
         if cur: lines.append((cur, x))
+        if len(lines) == 2 and "\n" not in tokens:                          # two lines of about the same length, never one word left over
+            broad = lambda L: sum(map(wide, L)) + space * (len(L) - 1); k = min(range(1, len(tokens)), key=lambda i: max(broad(tokens[:i]), broad(tokens[i:]))); lines = [(tokens[:k], broad(tokens[:k])), (tokens[k:], broad(tokens[k:]))]
         lh = int(size * 1.24)
         if len(lines) <= 2 and len(lines) * lh <= max(video_top - CAPTION_TOP, 2 * 56 * U): break
     if len(lines) > 2: raise SystemExit("The caption is too long for the top area.")
