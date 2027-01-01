@@ -40,7 +40,8 @@ def learn(ask=None, now=None):
     if not r2.ready(): return 0
     ask = ask or brain.llm; d = patterns.load(again=True); old = r2.get_json(KEY) or {}; new = {**old.get("channels", {})}; n = 0
     for c in CHANNELS:
-        Y, N = ([q for q in d[k] if q.get("channel") == c][-SHOW:] for k in ("liked", "rejected")); mark = f"{len(Y)}|{len(N)}|{(Y or [{}])[-1].get('id')}|{(N or [{}])[-1].get('id')}"
+        Y, N = ([q for q in d[k] if q.get("channel") == c and q.get("reason") != "edit"][-SHOW:] for k in ("liked", "rejected"));      # "edit": our own cut or framing was bad, the kind of clip was fine (user, 2027-01-02)
+        mark = f"{len(Y)}|{len(N)}|{(Y or [{}])[-1].get('id')}|{(N or [{}])[-1].get('id')}"
         if len(Y) < LEAST or len(N) < LEAST or (new.get(c) or {}).get("mark") == mark: continue
         seen = {q["id"]: patterns.known(q["id"]) for q in Y + N}; show = lambda L: "\n".join(story(q, seen) for q in L)
         got = ask("The owner of an account for short vertical clips tapped Approve or Reject under finished clips. Compare the two lists and say what separates them: the kind of moment, the feeling, the pace, the length, the manner of the line. Only what at least three taps show; when nothing does, give empty lists. Nothing about people's looks, origin or gender. "
