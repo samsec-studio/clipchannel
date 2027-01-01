@@ -150,7 +150,7 @@ def saved_pages():
 
 def too_small(v):
     """Reddit itself says that the video has less than the lines the gate asks for: the download would be refused, so it takes no place among the posts that are looked at. Unknown sizes pass; the gate measures them."""
-    side = min(v.get("width") or 0, v.get("height") or 0); return 0 < side < quality_gate.rules()["chaos_lines"]
+    side = min(v.get("width") or 0, v.get("height") or 0); return 0 < side < quality_gate.rules()["meme_lines"]
 
 def posts(category="wasted_meme"):
     """Native Reddit videos that are short and popular, best first."""
@@ -184,7 +184,7 @@ def bring(pid, url, post):
     """The video of one post as source/reddit_<id>.mp4: from the shelf in the vault, else from Reddit. SystemExit when it does not work."""
     src = ROOT / f"source/reddit_{pid}.mp4"; src.parent.mkdir(exist_ok=True); import r2
     if r2.ready() and r2.exists(f"{SHELF}{pid}.mp4"): return r2.get(f"{SHELF}{pid}.mp4", src)
-    how = ("--user-agent", AGENT, "-f", f"bestvideo[height>={(low := quality_gate.rules()['chaos_lines'])}][width>={low}]+bestaudio/best[height>={low}][width>={low}]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src))
+    how = ("--user-agent", AGENT, "-f", f"bestvideo[height>={(low := quality_gate.rules()['meme_lines'])}][width>={low}]+bestaudio/best[height>={low}][width>={low}]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src))
     video = video_of(post)[1] if post else None; e = ""
     if video: c, o, e = ytdlp(*how, video + "/DASHPlaylist.mpd", timeout=180, cookies=False)      # the video server first: reddit.com refuses more often. Picture and sound (Reddit's "fallback" link has no sound)
     if video and not src.exists() and "Requested format is not available" not in e: c, o, e = ytdlp(*how, video + "/HLSPlaylist.m3u8", timeout=180, cookies=False)
@@ -215,7 +215,7 @@ def stock(most=6, minutes=25):
             if got >= room or time.time() > end: break
             old.add(q["id"]); why = ""; src = ROOT / f"source/reddit_{q['id']}.mp4"
             try:
-                with outcome.listen(): bring(q["id"], q["url"], SEEN.get(q["id"])); why = quality_gate.clean([src], check_file=True, **quality_gate.ease())
+                with outcome.listen(): bring(q["id"], q["url"], SEEN.get(q["id"])); why = quality_gate.clean([src], check_file=True, **quality_gate.ease("reddit"))
                 if not why: r2.put(f"{SHELF}{q['id']}.mp4", src); r2.put_json(f"{SHELF}{q['id']}.json", {**q, "judge": p.get("judge"), "raw": SEEN.get(q["id"])}); got += 1
             except (SystemExit, OSError, ValueError, KeyError, RuntimeError) as x: why = outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else f"could not be read ({type(x).__name__})")
             finally: [f.unlink(missing_ok=True) for f in (src, src.with_suffix(".info.json"))]
@@ -237,7 +237,7 @@ def plan_of(url, category, permission, strict=False, judge=None):
     src = bring(m[1], url, post)
     info = src.with_suffix(".info.json"); i = json.loads(info.read_text(encoding="utf-8")) if info.exists() else {}
     if (i.get("age_limit") or 0) >= 18: src.unlink(); info.unlink(missing_ok=True); sys.exit("That post is marked adults only, so I deleted the download.")
-    poor = quality_gate.clean([src], check_file=True, **quality_gate.ease())                       # size, bit rate, sharpness, writing on the picture: before anything else is asked
+    poor = quality_gate.clean([src], check_file=True, **quality_gate.ease("reddit"))               # size, bit rate, writing on the picture, before anything else is asked; not how sharp it is (user, 2027-01-01)
     if poor and strict: src.unlink(); info.unlink(missing_ok=True); print(f"passed over: {poor}"); REFUSED[m[1]] = poor; return None
     if poor: print(f"Note: {poor}.")
     title, who = (post["title"], "u/" + post.get("author", "?")) if post else (i.get("title", ""), i.get("uploader"))

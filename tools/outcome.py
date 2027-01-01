@@ -6,7 +6,7 @@ KNOWN = [(r"not a bot|confirm you.{0,3}re not", 'YouTube refused this machine ("
          (r"IP address is unable to access|blocked by network", "Reddit blocked this machine"),
          (r"Pullpush gave no answer(?: \((.*?)\))?", "the Reddit archive (Pullpush) did not answer"),
          (r"\b429\b|Too Many Requests", "the site said: too many requests"),
-         (r"Requested format is not available", "no version of the video is big enough (480p)"),
+         (r"Requested format is not available", "no version of the video is big enough"),
          (r"No streams read from", "YouTube gave no list of streams"),
          (r"no English captions yet", "the newest streams have no captions yet")]
 
@@ -18,6 +18,11 @@ def reason(text):
     for pattern, words in KNOWN:
         m = re.search(pattern, str(text), re.I)
         if m: return words + (f": {m[1]}" if m.groups() and m[1] else "")
+
+def network(text):
+    """The kind of a failed download in a few words of ours, for the public log: " (HTTP 403)", " (no answer in time)", or "" when nobody knows."""
+    t = str(text); m = re.search(r"HTTP (?:Error|error|status)?:? ?(\d{3})", t)
+    return f" (HTTP {m[1]})" if m else " (no answer in time)" if re.search(r"timed out|no answer in|timeout", t, re.I) else " (no connection)" if re.search(r"resolve|refused|reset|SSL|EOF", t) else " (ffmpeg stopped)" if re.search(r"ffmpeg|Postprocessing|Conversion failed", t) else ""
 
 def crash(x):
     """Where a program of ours stopped, without a word of what it was working on: "could not be made (ValueError, look.py line 40)". x: the CalledProcessError, with stderr when it was captured."""

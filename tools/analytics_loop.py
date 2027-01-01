@@ -133,8 +133,8 @@ def launch_of(p):
 
 def hours(memory, R):
     """{channel: {"posts", "ready", "order", "by_hour"}}. A video is compared only with the middle of its own account and platform; a single big hit counts five times the middle at most, and an hour with few videos stays close to 1."""
-    import tomllib
-    H = R.get("hours") or {}; slots = [s.strip() for s in tomllib.loads((ROOT / "cloudflare/drip-publisher/wrangler.toml").read_text(encoding="utf-8"))["vars"]["SLOTS"].split(",")]; out = {}
+    import vault
+    H = R.get("hours") or {}; out = {}
     day = lambda p: p["snaps"]["24"]["views"] / max(1, p["snaps"]["24"]["age"]); early = lambda p: p["hour1"]["views"] / max(1, p["hour1"]["minutes"]) * 60 if p.get("hour1") else None
     middle = lambda L: round(statistics.median(L), 2) if L else None
     for channel in SHORT:
@@ -148,7 +148,7 @@ def hours(memory, R):
         G = {}
         for p in P: G.setdefault(launch_of(p), []).append(p)
         value = {h: round((sum(map(score, L)) + 2) / (len(L) + 2), 2) for h, L in T.items()}; start = {h: (sum(map(score, L)) + 2) / (len(L) + 2) for h, L in G.items()}; ready = len(P) >= H.get("least_posts", 14)
-        out[channel] = {"posts": len(P), "ready": ready, "order": sorted(slots, key=lambda s: (-start.get(int(s[:2]), 1.0), slots.index(s))) if ready else [],
+        out[channel] = {"posts": len(P), "ready": ready, "order": sorted(slots := vault.times(channel), key=lambda s: (-start.get(int(s[:2]), 1.0), slots.index(s))) if ready else [],
                         "by_hour": [{"wat": f"{h:02d}:00", "utc": f"{(h - 1) % 24:02d}:00", "posts": len(L), "per_hour_1h": middle([x for p in L if (x := early(p)) is not None]), "per_hour_24h": middle([day(p) for p in L]), "score": value[h]} for h, L in sorted(T.items())]}
     return out
 

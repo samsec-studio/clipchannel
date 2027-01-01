@@ -23,16 +23,15 @@ const TIKTOK_WAIT = 120;        // minutes TikTok may take to publish
 
 const minutes = (hhmm) => { const [h, m] = hhmm.trim().split(":").map(Number); return h * 60 + m; };
 
-/** Posts a day for each account on each platform (user, 2027-01-01): two in the warm-up, every slot from FULL_FROM on, a date in local time. Without a date it stays at two. The daily batch and YouTube read the same date (tools/vault.py). */
+/** Posts a day for each account on each platform (user, 2027-01-01): the two of WARM_SLOTS in the warm-up; from FULL_FROM on, a date in local time, the account's own list (SLOTS_DOOMROAST) or else SLOTS. Without a date it stays at two. The daily batch, YouTube and the Mini App read the same lines (times in tools/vault.py). */
 export const warming = (env, day) => !env.FULL_FROM || day < env.FULL_FROM;
-const most = (env, day) => warming(env, day) ? 2 : env.SLOTS.split(",").length;
+const slotsOf = (env, day, channel) => (warming(env, day) ? env.WARM_SLOTS || "12:30,19:30" : env[`SLOTS_${String(channel).replace("channel_", "").toUpperCase()}`] || env.SLOTS).split(",").map((s) => s.trim());
+const most = (env, day, channel) => slotsOf(env, day, channel).length;
 
 /** The slot that is due now and not used yet: { day, slot } or null. */
-export function due(now, env, state) {
+export function due(now, env, state, channel) {
   const local = new Date(now + Number(env.UTC_OFFSET || 0) * 3600e3), day = local.toISOString().slice(0, 10), at = local.getUTCHours() * 60 + local.getUTCMinutes();
-  let slots = env.SLOTS.split(",").map((s) => s.trim());
-  if (warming(env, day)) slots = slots.filter((_, i) => i === 1 || i === 3);
-  const used = state.day === day ? state.used : []; if (used.length >= most(env, day)) return null;
+  const slots = slotsOf(env, day, channel), used = state.day === day ? state.used : []; if (used.length >= slots.length) return null;
   const slot = slots.find((s) => at >= minutes(s) && at < minutes(s) + LATE && !used.includes(s));
   return slot ? { day, slot, used } : null;
 }
@@ -54,10 +53,10 @@ async function planned(env, channel, now) {
 }
 
 /** Whether a clip should wait: as many stronger slots as clips are still to come today. One day in five every slot is used, so that the other hours keep getting numbers. The warm-up stays as it is. */
-export function held(now, env, state, order, waiting, slot) {
+export function held(now, env, state, order, waiting, slot, channel) {
   if (!order || warming(env, slot.day) || Math.floor(Date.parse(slot.day) / 864e5) % 5 === 0) return false;
   const rank = (s) => { const i = order.indexOf(s); return i < 0 ? order.length : i; };
-  return env.SLOTS.split(",").map((s) => s.trim()).filter((s) => minutes(s) > minutes(slot.slot) && !slot.used.includes(s) && rank(s) < rank(slot.slot)).length >= waiting;
+  return slotsOf(env, slot.day, channel).filter((s) => minutes(s) > minutes(slot.slot) && !slot.used.includes(s) && rank(s) < rank(slot.slot)).length >= waiting;
 }
 
 /** Who opened the Mini App: "owner", "stranger" (a real Telegram user, but not you) or "" (not signed by Telegram for this bot, or too old). core.telegram.org/bots/webapps */
@@ -166,11 +165,11 @@ export async function tiktokStep(env, channel, account, now) {
     return "posted";
   }
 
-  const slot = due(now, env, state);
+  const slot = due(now, env, state, channel);
   if (!slot) return "no slot now";
-  const waiting = (await env.VAULT.list({ prefix: `tiktok/${channel}/`, limit: 6 })).objects, next = waiting[0];
+  const waiting = (await env.VAULT.list({ prefix: `tiktok/${channel}/`, limit: 10 })).objects, next = waiting[0];
   if (!next) return "queue empty";
-  if (held(now, env, state, await planned(env, channel, now), waiting.length, slot)) return "waits for a stronger hour today";
+  if (held(now, env, state, await planned(env, channel, now), waiting.length, slot, channel)) return "waits for a stronger hour today";
   const got = await env.VAULT.get(next.key); if (!got) return "busy";
   const item = await got.json();
   if (await env.VAULT.head(`published/tiktok/${channel}/${item.id}.json`) || !(await env.VAULT.head(`clips/${item.id}.mp4`)) || item.channel !== channel) { await env.VAULT.delete(next.key); console.log(`${channel}: ${item.id} left out on TikTok`); return "left out"; }
@@ -212,18 +211,18 @@ export async function step(env, channel, account, now) {
     return "posted";
   }
 
-  const waiting = (await env.VAULT.list({ prefix: `queue/${channel}/`, limit: 6 })).objects, next = waiting[0];
+  const waiting = (await env.VAULT.list({ prefix: `queue/${channel}/`, limit: 10 })).objects, next = waiting[0];
   if (!next) return "queue empty";
   const when = await after(env, channel, next.key.match(/_([0-9a-f]{16})\.json$/)?.[1], now); let slot;
   if (!when) return "waits for TikTok";
   if (when === "slot") {
-    slot = due(now, env, state); if (!slot) return "no slot now";
-    if (held(now, env, state, await planned(env, channel, now), waiting.length, slot)) return "waits for a stronger hour today";
+    slot = due(now, env, state, channel); if (!slot) return "no slot now";
+    if (held(now, env, state, await planned(env, channel, now), waiting.length, slot, channel)) return "waits for a stronger hour today";
   } else {
     const clock = (t) => new Date(t + Number(env.UTC_OFFSET || 0) * 3600e3).toISOString(), day = clock(now).slice(0, 10), used = state.day === day ? state.used : [];
     if (now < when.at) return "two hours after TikTok";
     if (state.last && now - Date.parse(state.last.at) < APART * 60e3) return "an hour between two Reels";
-    if (used.length >= most(env, day)) return `${most(env, day)} a day: enough for today`;
+    if (used.length >= most(env, day, channel)) return `${most(env, day, channel)} a day: enough for today`;
     slot = { day, used, slot: clock(when.at).slice(11, 16), launch: when.launch };
   }
   const got = await env.VAULT.get(next.key); if (!got) return "busy";

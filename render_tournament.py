@@ -144,14 +144,14 @@ def reddit(keep, lane="chaos"):
     import r2; on = r2.ready()
     try: posts = [q for q in reddit_scout.shelf() if not patterns.blocked(q.get("creator"), q["id"])] if on else []      # what harvest_vault.yml put aside comes first, also a post that was refused before the footage rules changed: it passed today's rules, and it leaves the shelf after one look
     except r2.R2Error: posts, on = [], False
-    before = len(used); waited = {q["id"] for q in posts}; known = set(used) | set(reddit_scout.seen() if on else []); reddit_scout.SEEN.update({q["id"]: q["raw"] for q in posts if q.get("raw")}); heard = None
+    before = len(used); waited = {q["id"] for q in posts}; known = set(reddit_scout.seen()) if on else set(used); reddit_scout.SEEN.update({q["id"]: q["raw"] for q in posts if q.get("raw")}); heard = None
     for p in turns(lane) if len(posts) < 8 * keep else ():                                                      # the pillar whose turn it is first, then the others fill up
         reddit_scout.ONLY = p.get("subreddits", [])
         with outcome.listen() as heard: posts += [{**q, "judge": p.get("judge")} for q in reddit_scout.posts(kind) if q["id"] not in known and not patterns.blocked(q.get("creator"), q["id"]) and all(q["id"] != o["id"] for o in posts)][:8]
         if len(posts) >= 8 * keep: break
     reddit_scout.ONLY = []
     print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [heard and outcome.reason(heard.text()) or f"no {name} post that was not used before"]
-    for post in posts[:15]:
+    for post in posts[:10 + 5 * keep]:
         if made >= keep: break
         if post["id"] in waited:                                           # used once, whatever comes of it
             try: reddit_scout.note([post["id"]])
@@ -168,7 +168,7 @@ def reddit(keep, lane="chaos"):
             if not who["passed"]: tried.append(who["why"]); print("passed over: " + tried[-1]); continue
         except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x:
             if isinstance(x, SystemExit) and "Requested format is not available" in str(x): used.append(post["id"])      # it will never be bigger: not one of tomorrow's places again
-            tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else outcome.crash(x))); print("passed over: " + tried[-1]); continue
+            tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else outcome.crash(x))); print("passed over: " + tried[-1] + (outcome.network(x) if isinstance(x, SystemExit) else "")); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
         import golden, vault; done = json.loads(plan.read_text(encoding="utf-8")); g = golden.score(video, done)      # against the owner's 10/10 benchmark (user, 2026-12-31)
@@ -184,7 +184,7 @@ def reddit(keep, lane="chaos"):
         made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
     try:
-        if on: reddit_scout.note(used[-500:]); [reddit_scout.take_off(i) for i in waited & set(used[before:])]      # the harvester must not bring them again
+        if on: reddit_scout.note(used[before:]); [reddit_scout.take_off(i) for i in waited & set(used[before:])]      # the harvester must not bring them again
     except r2.R2Error: print("the vault did not answer, so the used posts are only noted here")
     print(f"{made} {name} clips made")
     if not made: outcome.note("; ".join(dict.fromkeys(tried))[:300])
@@ -193,7 +193,7 @@ def reddit(keep, lane="chaos"):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("do", choices=["render", "pick", "all", *LANES]); ap.add_argument("--niche", default="streamers"); ap.add_argument("--slot", type=int, default=0); ap.add_argument("--keep", type=int, default=2); ap.add_argument("--review", action="store_true"); a = ap.parse_args()
-    import vault; a.keep = min(a.keep, vault.ramp())                       # never more than the warm-up of the accounts allows on this day
+    import vault; day = vault.ramp("channel_doomroast"); a.keep = min(a.keep or (day + 1) // 2, day)      # never more than Doomroast may post on this day; 0: half of it from Reddit, 1 in the warm-up, then 4
     if a.do == "render": render(a.niche, a.slot)
     elif a.do == "pick": pick(a.keep, review=a.review)
     elif a.do in LANES: reddit(a.keep, a.do)

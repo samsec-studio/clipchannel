@@ -119,6 +119,6 @@ A Reel is public the moment it is posted. Each tournament run posts its best cli
 
 ## Switching hands-free on
 1. Run **Daily Shorts** by hand with **Upload** ticked, videos per channel **1**. YouTube gets it as scheduled (see YouTube Studio); the Instagram Reel is public at once.
-2. For Instagram every day, follow `CLOUDFLARE_SETUP.md`: 2 posts a day an account until 4 January 2027, then 5, each after your tap. The variable `UPLOAD` = `true` lets a tapped couples clip go to YouTube too.
+2. For Instagram every day, follow `CLOUDFLARE_SETUP.md`: 2 posts a day an account until 4 January 2027, then 7 for Doomroast and 5 for the others, each after your tap. The variable `UPLOAD` = `true` lets a tapped couples clip go to YouTube too.
 
 On your tap: everything on Instagram and on TikTok (for Reddit clips ask the creator first). TikTok goes through Zernio: CLOUDFLARE_SETUP.md, "Good to know".

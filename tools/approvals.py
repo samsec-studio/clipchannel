@@ -78,10 +78,10 @@ def youtube_time(vid, channel, now):
     return datetime.fromisoformat(yts.next_slot(yts.history(), now).replace("Z", "+00:00")), None      # neither of them took it
 
 def youtube_room(channel, when):
-    """The time, moved to the same hour of a later day while the account has its posts for that day already (vault.ramp: 2 a day in the warm-up, then 5)."""
+    """The time, moved to the same hour of a later day while the account has its posts for that day already (vault.ramp: 2 a day in the warm-up, then 7 for Doomroast and 5 for the others)."""
     import vault
     day = lambda t: f"{t + timedelta(hours=1):%Y-%m-%d}"; taken = [day(datetime.fromisoformat(q["posted"].replace("Z", "+00:00"))) for q in (r2.get_json(k) for k, _, t in r2.listing(f"published/youtube/{channel}/") if t > datetime.now(timezone.utc) - timedelta(days=30)) if q and q.get("posted")]
-    while taken.count(day(when)) >= vault.ramp(when): when += timedelta(days=1)
+    while taken.count(day(when)) >= vault.ramp(channel, when): when += timedelta(days=1)
     return when
 
 def youtube_lane(now=None):

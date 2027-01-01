@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker, { due, step, link, settle, tiktokStep, tiktokBody, visitor } from "../src/index.js";
 
 const C = "channel_doomroast", ID = "0123456789abcdef", ACC = { ig_id: "1", token: "SECRETTOKEN" };
 const at = (hhmm, day = "2027-01-10") => Date.parse(`${day}T${hhmm}:00Z`) - 3600e3;      // West Africa Time
-const ENV = (over = {}) => ({ PREVIEW_ONLY: "false", PUBLISH: "on", SLOTS: "08:00,12:00,15:00,18:00,21:00", UTC_OFFSET: "1", FULL_FROM: "2027-01-05", PUBLIC_URL: "https://x.example", LINK_KEY: "k", VAULT: bucket(), ...over });
+const ENV = (over = {}) => ({ PREVIEW_ONLY: "false", PUBLISH: "on", SLOTS: "08:00,12:00,15:00,18:00,21:00", UTC_OFFSET: "1", FULL_FROM: "2027-01-05", WARM_SLOTS: "12:00,18:00", PUBLIC_URL: "https://x.example", LINK_KEY: "k", VAULT: bucket(), ...over });
 
 function bucket(files = {}) {
   const f = new Map(Object.entries(files)); let n = 0; const tags = new Map();
@@ -26,6 +27,17 @@ test("warm-up by date: two slots a day until 4 January 2027, five from the 5th o
   assert.deepEqual(open("2027-06-01", ENV({ FULL_FROM: undefined })), ["12:00", "18:00"]);      // no date: it stays slow
   assert.equal(due(Date.parse("2027-01-04T23:10:00Z"), ENV({ SLOTS: "00:00,01:00,02:00,03:00,04:00" }), {}).slot, "00:00"); assert.equal(due(Date.parse("2027-01-03T23:10:00Z"), ENV({ SLOTS: "00:00,01:00,02:00,03:00,04:00" }), {}), null);      // midnight in Nigeria, not in London
   assert.equal(due(at("18:00", "2027-01-04"), ENV(), { day: "2027-01-04", used: ["09:30", "14:00"] }), null);      // two that followed TikTok count too
+});
+test("the real settings: two a day for everybody until 4 January, then seven for Doomroast and five for the others", () => {
+  const toml = readFileSync(new URL("../wrangler.toml", import.meta.url), "utf8"), e = Object.fromEntries([...toml.matchAll(/^(\w+) = "([^"]*)"/gm)].map((m) => [m[1], m[2]]));
+  const day = (d, channel) => { const used = []; for (let m = 0; m < 1440; m += 5) { const t = Date.parse(`${d}T00:00:00Z`) - 3600e3 + m * 60e3, got = due(t, e, { day: d, used: [...used] }, channel); if (got) { assert.equal(got.day, d); used.push(got.slot); } } return used; };
+  for (const c of ["channel_doomroast", "channel_lumacue", "channel_nearr"]) for (const d of ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"]) assert.deepEqual(day(d, c), ["12:30", "19:30"]);
+  for (const d of ["2027-01-05", "2027-03-28"]) { assert.deepEqual(day(d, "channel_doomroast"), ["08:30", "11:00", "13:30", "16:00", "18:30", "20:30", "22:30"]); for (const c of ["channel_lumacue", "channel_nearr"]) assert.deepEqual(day(d, c), ["09:00", "12:30", "16:00", "19:30", "22:00"]); }
+});
+test("seven Reels a day for Doomroast, each two hours after TikTok, and not an eighth", async () => {
+  const own = { SLOTS_DOOMROAST: "08:30,11:00,13:30,16:00,18:30,20:30,22:30", ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }; instagram(good);
+  const go = (used) => { const e = ENV(own); queued(e); e.VAULT.f.set(`published/tiktok/${C}/${ID}.json`, JSON.stringify({ posted: new Date(at("18:30")).toISOString(), slot: "18:30" })); e.VAULT.f.set(`state/drip_${C}.json`, JSON.stringify({ day: "2027-01-10", used })); return step(e, C, ACC, at("20:31")); };
+  assert.equal(await go(["1", "2", "3", "4", "5", "6"]), "started"); assert.equal(await go(["1", "2", "3", "4", "5", "6", "7"]), "7 a day: enough for today");
 });
 test("due", () => {
   const e = ENV(), slow = ENV({ FULL_FROM: "2027-02-01" }); assert.equal(due(at("08:05"), slow, {}), null); assert.equal(due(at("12:05"), slow, {}).slot, "12:00"); assert.equal(due(at("18:59"), slow, {}).slot, "18:00"); assert.equal(due(at("19:01"), slow, {}), null);

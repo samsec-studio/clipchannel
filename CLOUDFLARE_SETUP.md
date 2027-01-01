@@ -5,9 +5,9 @@ How it fits together:
 1. **Your PC** (`fetch_vault.py`) finds and downloads footage, where YouTube answers, and stores small packages in the **R2 vault**.
 2. **GitHub**, once a day, draws the packages and sends each clip to your **Telegram** with an "Approve for Instagram" button.
 3. **You tap** the ones you like. No tap, no post.
-4. **Cloudflare** posts the approved clips on Instagram, one per slot: 09:00, 12:30, 16:00, 19:30 and 22:00 (West Africa Time). It looks every 5 minutes, so a clip is live about 5 minutes after its slot.
+4. **Cloudflare** posts the approved clips, one per slot: on TikTok at the times in `wrangler.toml` (West Africa Time), on Instagram two hours later; YouTube follows four hours after TikTok. It looks every 5 minutes, so a clip is live about 5 minutes after its slot.
 
-Each account starts with **2 a day** (12:30 and 19:30). One week after its first post it goes to **5 a day** by itself.
+Each account starts with **2 a day** (12:30 and 19:30). From 5 January 2027 on it is **7 a day** for Doomroast and **5 a day** for Lumacue and NEARR, by itself.
 
 Posting is **off** until you switch it on in Part 5. The daily batch already runs: it only sends clips to Telegram.
 

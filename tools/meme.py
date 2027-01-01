@@ -106,7 +106,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         if ahead is not None and ahead + FLASH <= segs[k]["end"]: segs = [{**segs[k], "start": ahead, "end": ahead + FLASH, "ahead": True}, *segs]; files = [files[k], *files]; total += FLASH
         else: ahead = None
     if not 6 <= total <= 20: print(f"note: {total:.1f}s; this layout works best between 8 and 18 seconds")
-    import quality_gate; low = quality_gate.least_lines(p)      # 480 on Doomroast (user, 2027-01-01)
+    import quality_gate; low = quality_gate.least_lines(p)      # 240 for a Reddit meme, 720 for another one on Doomroast (user, 2027-01-01)
     at = 0; chains = []; inputs = []; audio = []; heights = []; fps = 60; words = []
     part = series.of(branding.channel_of(p), p.get("caption", ""), p.get("source_title"), vibe=p.get("vibe") or ""); png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
     sizes = [json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0] for f, _ in files]

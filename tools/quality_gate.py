@@ -1,7 +1,7 @@
 """Only sharp, popular and clean footage gets into the vault (user, 2026-12-31). Three questions, the numbers are in config/vault_sources.json ("quality"):
 source(info)  before a download: at least 1080 lines, and a stream of 2500 kbit/s or more (4500 for 4K)
 proof(info)   before a download, only for streams, skits and general searches (never for scene packs, twixtors and clips for edits, nor for Lumacue and NEARR): people replay a part of it (YouTube's heatmap, without the opening, which is replayed whatever is in it), or many watch it every day
-              Reddit only (user, 2026-12-31): 720 lines are enough, both sides 720 or more, because its own player often has nothing bigger. Its 720p needs 1500 kbit/s, its 1080p 3000. Everything else about it stays as strict: sharpness, writing on the picture, niche. YouTube and Telegram keep 1080
+              Reddit memes for Doomroast only (user, 2027-01-01): 240 lines on the shorter side and 180 kbit/s, and nobody asks how sharp they are: old clips that went round the world are small, the joke decides. Logos, added text, niche and the vision scores are asked as before
 local(file)   after a download: the same two numbers, measured on the very stream that was fetched, before our own encoder touches it (stream, note_source)
 clean(files)  before an upload: all of that, no small picture inside a frame, a Laplacian score of 120 or more, and no added logo, name, sticker or subtitle:
               a vision model reads every sampled frame, and what it finds is looked at again in full size, so that one real mark is enough to refuse the clip
@@ -11,16 +11,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 import cv2, numpy as np
 ROOT = Path(__file__).resolve().parent.parent
-RULES = {"min_height": 1080, "max_height": 1080, "telegram_max_height": 2160, "min_kbps": 2500, "min_kbps_4k": 4500, "chaos_kbps": 650, "chaos_lines": 480, "chaos_laplacian": 60, "heat_peak": .75, "views_a_day": 1000, "min_laplacian": 120, "reddit_score": 1000, "reddit_ratio": .88, "niche_least": 6.5, "lead_away": 4, "lead_away_stream": 45}
+RULES = {"min_height": 1080, "max_height": 1080, "telegram_max_height": 2160, "min_kbps": 2500, "min_kbps_4k": 4500, "chaos_kbps": 650, "chaos_lines": 720, "chaos_laplacian": 60, "meme_kbps": 180, "meme_lines": 240, "heat_peak": .75, "views_a_day": 1000, "min_laplacian": 120, "reddit_score": 1000, "reddit_ratio": .88, "niche_least": 6.5, "lead_away": 4, "lead_away_stream": 45}
 SKIP = .06                                                                 # the opening of a video, as in auto_director.hot_window
 
 def rules(): f = ROOT / "config/vault_sources.json"; return {**RULES, **(json.loads(f.read_text(encoding="utf-8")).get("quality", {}) if f.exists() else {})}
 
 def relaxed(plan):
-    """Is it one of Doomroast's memes, fails or streamer clips? There the joke counts, not the camera (user, 2027-01-01): 480 lines, 650 kbit/s and a soft phone picture are enough ("chaos_..." in the config). Its film scenes, and everything on Lumacue and NEARR, need 1080 lines as before."""
+    """Is it one of Doomroast's memes, fails or streamer clips? There the joke counts, not the camera (user, 2027-01-01). "reddit": a meme from a Reddit post, 240 lines, 180 kbit/s, however soft ("meme_..." in the config).
+    "stream": a streamer's or another clip, 720 lines, 650 kbit/s and a soft phone picture ("chaos_..."). "": its film scenes, and everything on Lumacue and NEARR, which need 1080 lines as before."""
     import branding, onscreen
-    return branding.channel_of(plan) == "channel_doomroast" and (plan.get("style") in ("wasted_meme", "wasted_trilogy") or onscreen.streamer(plan))
-def ease(on=True): r = rules(); return {"least": r["chaos_kbps"], "lines": r["chaos_lines"]} if on else {}      # the other limits of local(), poor() and clean()
+    if branding.channel_of(plan) != "channel_doomroast" or not (plan.get("style") in ("wasted_meme", "wasted_trilogy") or onscreen.streamer(plan)): return ""
+    files = [Path(str(q.get("source"))).name for q in [plan, *plan.get("segments", [])] if q.get("source")]
+    return "reddit" if plan.get("style") == "wasted_meme" and files and all(re.fullmatch(r"reddit_\w+\.mp4", f) for f in files) else "stream"
+def ease(on=True):
+    """The other limits of local(), poor() and clean(). on: what relaxed() says."""
+    r = rules(); k = "meme" if on == "reddit" else "chaos"; return {"least": r[k + "_kbps"], "lines": r[k + "_lines"]} if on else {}
 
 def cap(height=None):
     """The most lines that are ever downloaded: 1080 (user, 2026-12-31: a quarter of the data of 4K). "max_height" in config/vault_sources.json; 2160 would bring 4K back."""
@@ -97,8 +102,8 @@ def stream(f):
 def lines_of(d): w, h = d["width"], d["height"]; return min(w, h) if h > w else max(h, w * 9 // 16)      # upright footage counts by its width (608x1080 has 608); a film without its bars by what it was
 
 def least_lines(plan):
-    """The lines the source of a plan must have: 1080, and only for Doomroast's memes and streamers 480."""
-    return rules()["chaos_lines" if relaxed(plan) else "min_height"]
+    """The lines the source of a plan must have: 1080; for Doomroast's streamers 720 and for its Reddit memes 240."""
+    return ease(relaxed(plan)).get("lines") or rules()["min_height"]
 
 def poor(d, least=None, lines=None):
     """Why a measured stream is too small or too thin, or "". least and lines: other limits for the bit rate and the size (ease)."""
@@ -165,8 +170,8 @@ def window(f):
     return (int(q[-1][0]) / int(full[1]), int(q[-1][1]) / int(full[2])) if q and full else (1.0, 1.0)
 
 def clean(files, marks=True, spans=None, check_file=False, least=None, lines=None):
-    """Why this footage may not go into the vault, or "". marks=False: the creator's own upload, whose graphics are the creator's. spans: {file: (from, to)} when only a part of a file is used. check_file: these are the downloads themselves, so their size and bit rate count too. least, lines: as in poor; with them the picture may be soft (chaos_laplacian), and an enlarged one is no fault."""
-    files = [Path(f) for f in files]; r = rules(); pics = []; true = []; weak = next((w for w in (local(f, least, lines) for f in files) if w), "") if check_file else ""
+    """Why this footage may not go into the vault, or "". marks=False: the creator's own upload, whose graphics are the creator's. spans: {file: (from, to)} when only a part of a file is used. check_file: these are the downloads themselves, so their size and bit rate count too. least, lines: as in poor; with them the picture may be soft (chaos_laplacian), and an enlarged one is no fault; of a Reddit meme (meme_lines) the sharpness is not asked at all."""
+    files = [Path(f) for f in files]; r = rules(); any_sharpness = bool(lines) and lines <= r["meme_lines"]; pics = []; true = []; weak = next((w for w in (local(f, least, lines) for f in files) if w), "") if check_file else ""
     if weak: return weak
     spans = {Path(k): v for k, v in (spans or {}).items()}
     for f in files:
@@ -175,14 +180,15 @@ def clean(files, marks=True, spans=None, check_file=False, least=None, lines=Non
             w, h = window(f)
             if w < .9 or h < .70: return "a small picture inside a frame"
         n = max(1, min(12, round(16 / len(files)))); at = [a + (b - a) * (i + .5) / n for i in range(n)]; got = [p for p in (frame(f, t) for t in at) if p is not None and p.mean() > 10]; pics += got
-        d = stream(f) if lines else {"width": 1920, "height": 1080}; small = d["height"] < 1080 and d["width"] <= 1920 and min(d["width"], d["height"]) >= 480
+        d = stream(f) if lines else {"width": 1920, "height": 1080}; small = not any_sharpness and d["height"] < 1080 and d["width"] <= 1920 and min(d["width"], d["height"]) >= 480
         true += [p for p in (native(f, t, d["width"], d["height"]) for t in at) if p is not None and p.mean() > 10] if small else got      # what the sharpness is measured on
     if not true: return "nothing to see in it"
     if not pics: return "nothing to see in it"
-    sharp = float(np.percentile([laplacian(p) for p in true[:16]], 70))
+    sharp = 999.0 if any_sharpness else float(np.percentile([laplacian(p) for p in true[:16]], 70))
     if sharp < (need := r["chaos_laplacian" if lines else "min_laplacian"]): return f"a soft or enlarged picture (Laplacian score {sharp:.0f}, needs {need:.0f})"
-    fall, finest = np.percentile([edges(p) for p in true[:16]], 70, 0)
-    if not lines and (fall < FALL or finest < FINEST): return f"an enlarged picture: its finest edges are missing ({fall:.2f}, {finest:.2f})"
+    if not lines:
+        fall, finest = np.percentile([edges(p) for p in true[:16]], 70, 0)
+        if fall < FALL or finest < FINEST: return f"an enlarged picture: its finest edges are missing ({fall:.2f}, {finest:.2f})"
     if marks:
         import auto_director as brain
         if not brain.have_key(): return "nobody could look for logos and subtitles"

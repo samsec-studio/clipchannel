@@ -23,9 +23,11 @@ PUBLISH = "on"
 REPLIES = "on"
 # Taps in Telegram are answered here at once (src/taps.js). "off" gives them back to telegram_approvals.yml, which looks only about once an hour.
 TAPS = "on"
-# Five slots a day, West Africa Time (UTC+1): 9:00 AM, 12:30 PM, 4:00 PM, 7:30 PM, 10:00 PM.
-# Warm-up (user, 2027-01-01): until FULL_FROM, a date in West Africa Time, only the 2nd and the 4th are used (12:30 and 19:30 WAT), two posts a day for each account; from that day on all five.
+# Times of TikTok, West Africa Time (UTC+1); Instagram follows two hours later, YouTube four (user, 2027-01-01).
+# Warm-up: until FULL_FROM, a date in West Africa Time, every account uses WARM_SLOTS, two posts a day. From that day on Lumacue and NEARR use SLOTS (five), Doomroast SLOTS_DOOMROAST (seven).
 SLOTS = "09:00,12:30,16:00,19:30,22:00"
+SLOTS_DOOMROAST = "08:30,11:00,13:30,16:00,18:30,20:30,22:30"
+WARM_SLOTS = "12:30,19:30"
 UTC_OFFSET = "1"
 FULL_FROM = "2027-01-05"
 # PUBLIC_URL is not here, because this file is public: this Worker's own address, printed by the first "wrangler deploy", without a / at the end. Instagram collects the video there.
