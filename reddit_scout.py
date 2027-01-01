@@ -4,7 +4,7 @@
    python reddit_scout.py --get URL --permission "u/name said yes on 30 Dec"      one post you may use -> download + wasted_meme plan
    python reddit_scout.py --check Unexpected funnyvideos                            does Reddit answer right now?
    python reddit_scout.py --stock                                                   harvest_vault.yml: clean posts for Doomroast into the private vault, for the next days
-Ways to get the lists, tried in this order (on GitHub the lists of reddit.com come through the user's proxy, tools/tube_proxy.py; the videos of v.redd.it never do, they are large and come directly):
+Ways to get the lists, tried in this order (on GitHub, too, everything comes directly and costs nothing, since 2027-01-01: the lists of reddit.com with the user's own login, the videos from v.redd.it):
   1. credentials/reddit.json {"client_id": "...", "client_secret": "..."} (Reddit's official app login): live numbers
      Without it, and only through the proxy: Reddit's public .json lists, first without and then with your cookies; one refusal ends this way
   2. Pullpush (api.pullpush.io), a public archive of Reddit run by others. No login or cookies. It gives real scores, lengths and video
@@ -150,16 +150,16 @@ def listings(c, head, category="wasted_meme"):
         failed = 0; yield f"r/{s} all-time", {"data": {"children": [{"data": d} for d in P]}}
 
 def own_lists(subs):
-    """Reddit's public lists of this week, through the proxy, under the program's own name. [(name, listing)], or [] when Reddit says no: one refusal without the login and one with it are enough."""
-    if not tube_proxy.on(): return []
-    for jar in (None, browser_login()[0]):
-        if jar is None and REFUSALS: continue
+    """Reddit's lists of this week, on GitHub, with the user's own login and under the program's own name. [(name, listing)], or [] when Reddit says no. Asked directly (measured 2027-01-01: 200 with the login, 403 without it, .rss 404), so no proxy, relay or tunnel is needed."""
+    if not os.environ.get("GITHUB_ACTIONS"): return []
+    for jar in (browser_login()[0],):
+        if jar is None: REFUSALS.append("no login"); print("reddit: its own lists need the login", flush=True); return []
         out = []
         for i, s in enumerate(subs):
             if i: time.sleep(2)
             try: out.append((f"r/{s} week", patient(address(s, "week", 50, "https://www.reddit.com"), jar)))
             except (OSError, ValueError) as x:
-                print(f"reddit: its own lists were refused ({why(x)}, {'with' if jar is not None else 'without'} the login)", flush=True); REFUSALS.append(why(x)); tube_proxy.pick("reddit", renew=True); break
+                print(f"reddit: its own lists were refused ({why(x)}, {'with' if jar is not None else 'without'} the login)", flush=True); REFUSALS.append(why(x)); break
         if out: print(f"reddit: {len(out)} of its own lists came", flush=True); return out
     return []
 REFUSALS = []
@@ -254,7 +254,7 @@ def stock(most=6, minutes=25):
             if why and not re.search(r"blocked|could not be|nobody|too many|did not answer", why): tried.append(q["id"])      # refused for good: not asked again
         if got >= room or time.time() > end: break
     if tried: note(tried)
-    print(f"reddit: {got} posts stored" + (f", its own lists: {'refused ' + REFUSALS[0] if REFUSALS else 'yes'}, proxy: {tube_proxy.report()}" if tube_proxy.on() else "") + "".join(f", {n} {w}" for w, n in no.most_common())); return got
+    print(f"reddit: {got} posts stored" + (f", its own lists: {'refused ' + REFUSALS[0] if REFUSALS else 'yes'}" if os.environ.get("GITHUB_ACTIONS") else "") + "".join(f", {n} {w}" for w, n in no.most_common())); return got
 
 def plan_of(url, category, permission, strict=False, judge=None, again=None):
     """Downloads one post and writes its plan, for Doomroast only: NEARR and Lumacue take nothing from Reddit (user, 2026-12-31). strict (the cloud job): None for a clip that is poor, dull or off the subject. judge: the pillar's own question for the vision model."""

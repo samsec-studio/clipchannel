@@ -1,4 +1,5 @@
-"""The home-internet proxies for YouTube and Reddit, on GitHub only (user, 2027-01-01). YT_PROXY_POOL: one address a line; else YT_PROXY_URL.
+"""The way to YouTube from GitHub, whose own machines YouTube refuses. Since 2027-01-01 (user) it costs nothing: FREE_TUNNEL is Cloudflare WARP on the same machine (.github/actions/warp).
+The paid home proxies (YT_PROXY_POOL, one address a line, else YT_PROXY_URL) have a limit of 0 MB: nothing touches them until the user sets the repository variable PAID_PROXY_MB to a number of megabytes a day.
    python tools/tube_proxy.py --test      one short 720p part of a listed stream through the proxy, then it is deleted; prints numbers only
 One address stays with one video, because YouTube ties a download link to the address that asked for it; after a refusal another one is taken.
 The address, its name and its password are never printed and never stand in a command line (`hush`, `options`).
@@ -14,7 +15,16 @@ def whole(v):
     """One address in the form http://name:password@host:port, or None."""
     v = v.strip().strip("\"'"); v = v if re.match(r"(?i)(?:https?|socks5h?)://", v) else "http://" + v
     return v if re.fullmatch(r"(?i)(?:https?|socks5h?)://(?:[^\s@/]+@)?[\w.-]+:\d{2,5}/?", v) else None
+def free():
+    """The free tunnel of this machine, or None."""
+    v = os.environ.get("FREE_TUNNEL", "").strip(); return v if re.fullmatch(r"http://127\.0\.0\.1:\d{2,5}", v) else None
+def paid():
+    """MB a day that the user allows for the paid proxies: 0 unless PAID_PROXY_MB says otherwise, and never more than DAY."""
+    try: return min(float(DAY), max(0.0, float(os.environ.get("PAID_PROXY_MB") or 0)))
+    except ValueError: return 0.0
 def pool():
+    if free(): return [free()]
+    if not paid() > 0: return []
     for n in NAMES:
         got = [u for u in map(whole, re.split(r"[\s,]+", os.environ.get(n, "").strip())) if u] if os.environ.get(n, "").strip() else []
         if got: return list(dict.fromkeys(got))
@@ -34,7 +44,7 @@ def pick(key, renew=False):
         return u
 def old(key):
     """Is the address of this video about to change? Then its links are worth nothing any more and are asked for again."""
-    u, since = NOW.get(key, (None, 0)); return bool(u) and time.time() - since > max(60, life(u) - 150)
+    u, since = NOW.get(key, (None, 0)); return bool(u) and not free() and time.time() - since > max(60, life(u) - 150)
 def key_of(args):
     """What a yt-dlp call is about: the id of a YouTube video, "search" for a list or a search, "reddit" (one address for the whole job, because a login may go with it; not its video server v.redd.it, which answers GitHub too), None for every other site."""
     if any(re.match(r"https?://(?:(?:[\w-]+\.)*reddit\.com|(?:www\.)?redd\.it)(?:[/:?]|$)", str(a)) for a in args): return "reddit"
@@ -89,7 +99,7 @@ def read(prefix=""):
     except (r2.R2Error, OSError, ValueError): return None
 def write():
     """Notes what this job has used so far, and looks what the others have used."""
-    if not on() or BOOK["used"] <= BOOK["written"]: return
+    if free() or not on() or BOOK["used"] <= BOOK["written"]: return
     import r2
     try: r2.put_json(page(), {"mb": round(BOOK["used"] / 1e6, 1)}); BOOK["written"] = BOOK["used"]
     except (r2.R2Error, OSError, ValueError): pass
@@ -102,24 +112,28 @@ def count(n):
         if BOOK["used"] - BOOK["written"] >= 8e6: write()
 atexit.register(write)
 def spent(): return BOOK["used"]
+FREE_MB = 1500                                                             # what one job may fetch through the free tunnel: it costs nothing, but it is somebody else's line
 def limit():
-    try: return max(1, float(os.environ.get("YT_PROXY_MB") or DAY)) * 1e6
-    except ValueError: return DAY * 1e6
+    if free(): return FREE_MB * 1e6
+    try: return min(paid(), max(1, float(os.environ.get("YT_PROXY_MB") or DAY))) * 1e6
+    except ValueError: return paid() * 1e6
 def left():
     """Bytes that may still come today."""
+    if free(): return max(0, limit() - BOOK["used"])
     if BOOK["others"] is None: BOOK["others"] = read()
-    return 0 if BOOK["others"] is None else max(0, min(DAY * 1e6 - BOOK["others"] * 1e6 - EDGE, limit()) - BOOK["used"])
+    return 0 if BOOK["others"] is None else max(0, min(paid() * 1e6 - BOOK["others"] * 1e6 - EDGE, limit()) - BOOK["used"])
 def full(share=1.0, need=0): return on() and (spent() >= limit() * share or left() <= need)
 def report():
     """For the public log: numbers only."""
-    write(); every = read("state/proxy/"); return f"{spent() / 1e6:.0f} MB now, {(BOOK['others'] or 0) + spent() / 1e6:.0f} of {DAY} today" + (f", {(every + spent() / 1e6) / 1000:.2f} GB in all" if every is not None else "")
+    if free() or not on(): return f"0 MB paid, {spent() / 1e6:.0f} MB through the free tunnel"
+    write(); every = read("state/proxy/"); return f"{spent() / 1e6:.0f} MB now, {(BOOK['others'] or 0) + spent() / 1e6:.0f} of {paid():.0f} today" + (f", {(every + spent() / 1e6) / 1000:.2f} GB in all" if every is not None else "")
 ENOUGH = "the data limit for the proxy is reached"
 
 def test():
     """Does YouTube answer through the proxy? Numbers only: this log is public."""
     sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT)); import json, common, quality_gate, slices, vod_miner
     print(f"addresses: {len(pool())}; on: {on()}")
-    if not on(): print("::error::no proxy is set"); return 1
+    if not on(): print("::error::the free tunnel does not stand"); return 1
     try: spent(); print("country: " + (re.search(r"loc=(\w+)", opener("test")("https://www.cloudflare.com/cdn-cgi/trace", timeout=25).read().decode()) or [0, "?"])[1])
     except OSError as x: print("::error::the proxy does not answer: " + hush(str(x))[:200]); return 1
     U = [u for g in json.loads((ROOT / "config/vault_sources.json").read_text(encoding="utf-8"))["youtube_cloud"]["streams"] for u in g["urls"]]; url = U[0]; vid = key_of([url])

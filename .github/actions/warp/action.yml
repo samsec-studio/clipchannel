@@ -1,0 +1,23 @@
+name: Free tunnel
+description: Cloudflare WARP (free, no account) as a local proxy for YouTube's questions alone; everything else of the job goes the ordinary way. Sets FREE_TUNNEL when it stands (user, 2027-01-01)
+outputs:
+  up:
+    description: "yes when the tunnel answers"
+    value: ${{ steps.warp.outputs.up }}
+runs:
+  using: composite
+  steps:
+    - id: warp
+      shell: bash
+      run: |
+        set +e
+        curl -fsSL https://pkg.cloudflareclient.com/pubkey.gpg | sudo gpg --yes --dearmor --output /usr/share/keyrings/cloudflare-warp-archive-keyring.gpg
+        echo "deb [signed-by=/usr/share/keyrings/cloudflare-warp-archive-keyring.gpg] https://pkg.cloudflareclient.com/ $(lsb_release -cs) main" | sudo tee /etc/apt/sources.list.d/cloudflare-client.list > /dev/null
+        sudo apt-get update -qq > /dev/null 2>&1; sudo apt-get install -y -qq cloudflare-warp > /dev/null 2>&1
+        for i in 1 2 3 4 5; do warp-cli --accept-tos registration new > /dev/null 2>&1 && break; sleep 3; done
+        warp-cli --accept-tos mode proxy > /dev/null 2>&1; warp-cli --accept-tos connect > /dev/null 2>&1
+        for i in $(seq 1 15); do
+          if curl -fsS -m 6 -x http://127.0.0.1:40000 https://www.cloudflare.com/cdn-cgi/trace 2> /dev/null | grep -q "^warp=on"; then echo "free tunnel: ready"; echo "up=yes" >> "$GITHUB_OUTPUT"; echo "FREE_TUNNEL=http://127.0.0.1:40000" >> "$GITHUB_ENV"; exit 0; fi
+          sleep 2
+        done
+        echo "::warning::the free tunnel does not stand, so YouTube is not asked this time"

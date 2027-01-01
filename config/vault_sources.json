@@ -7,11 +7,13 @@
   {"name": "kai", "most": 10, "urls": ["https://www.youtube.com/watch?v=EvQsm3loY4I", "https://www.youtube.com/watch?v=TyuRq9LhaGo"]},
   {"name": "speed 2", "most": 12, "urls": ["https://www.youtube.com/watch?v=QZqOLX2VQy4"]},
   {"name": "speed 3", "most": 12, "urls": ["https://www.youtube.com/watch?v=QmMJgqAf_vk"]}]},
- "_twitch_clips": "What harvest_vault.yml takes from Twitch for Doomroast, free and without the proxy (fetch_vault.py --twitch; user, 2027-01-01). streamers: whose most watched clips of the week are asked for; telegram: public channels whose newest posts link to Twitch clips; a_run = packages in one run, each = of one streamer, looks = clips that are downloaded and looked at, most = packages that may wait. A clip needs views_a_day like every streamer video.",
- "twitch_clips": {"a_run": 6, "each": 2, "looks": 20, "most": 20, "telegram": ["livestreamfail"], "streamers": [
+ "_twitch_clips": "What harvest_vault.yml takes from Twitch for Doomroast, free and without the proxy (fetch_vault.py --twitch; user, 2027-01-01). streamers: whose most watched clips of the last 24 hours are asked for, then those of the week; seconds = how long a clip may be; telegram: public channels whose newest posts link to Twitch clips; a_run = packages in one run, each = of one streamer, looks = clips that are downloaded and looked at, most = packages that may wait. A clip needs views_a_day like every streamer video.",
+ "twitch_clips": {"a_run": 6, "each": 3, "looks": 30, "seconds": [15, 45], "most": 20, "telegram": ["livestreamfail"], "streamers": [
   {"name": "Speed", "full": "IShowSpeed", "login": "ishowspeed"},
   {"name": "Kai Cenat", "login": "kaicenat"},
   {"name": "CaseOh", "login": "caseoh_"},
+  {"name": "Fanum", "login": "fanum"},
+  {"name": "Agent 00", "login": "agent00"},
   {"name": "Jynxzi", "login": "jynxzi"},
   {"name": "PlaqueBoyMax", "login": "plaqueboymax"},
   {"name": "Druski", "login": "druski"}]},
@@ -50,7 +52,8 @@
    {"name": "skits", "about": "Sketches from the creators' own channels", "engine": "scene", "kind": "skit", "look": "streamer_hype", "seconds": [14, 58], "captions": true, "lang": "en", "own_channel": true, "min_seconds": 60, "max_minutes": 20, "channels": ["https://www.youtube.com/@RDCworld1/videos"]},
    {"name": "instant_karma", "about": "Instant karma and bully justice", "engine": "reddit", "subreddits": ["InstantKarma", "JusticeServed", "instantregret"]},
    {"name": "jaw_droppers", "about": "Heroic saves, reflexes and talent", "engine": "reddit", "judge": "jaw_meme", "subreddits": ["nextfuckinglevel", "BeAmazed", "HumansBeingBros"]},
-   {"name": "laughter", "about": "Contagious laughter and street reactions", "engine": "reddit", "subreddits": ["ContagiousLaughter", "LivestreamFail", "Unexpected"]}
+   {"name": "laughter", "about": "Contagious laughter and street reactions", "engine": "reddit", "subreddits": ["ContagiousLaughter", "LivestreamFail", "Unexpected"]},
+   {"name": "chaos", "about": "Sudden chaos and things that go wrong", "engine": "reddit", "subreddits": ["AbruptChaos", "Whatcouldgowrong"]}
   ],
   "channel_lumacue": [
    {"name": "romance_kdrama", "about": "K-drama romance, jealousy and heartbreak", "engine": "velocity", "world": "nearr", "moods": ["emotional_slowed", "kdrama_velocity", "high_tension"], "queries": ["queen of tears scene pack 4k", "lovely runner scene pack 4k", "our beloved summer scene pack 4k", "crash landing on you scene pack 4k", "goblin kdrama scene pack 4k", "twenty five twenty one scene pack 4k", "my demon kdrama scene pack 4k"], "match": ["queen of tears", "lovely runner", "our beloved summer", "crash landing", "goblin", "twenty five twenty one", "twenty-five twenty-one", "2521", "my demon"]},

@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "What to harvest. youtube test: one short part through the proxy; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
+        description: "What to harvest. youtube test: one short part through the free tunnel; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
         type: choice
         options: [all, mega, twitch, youtube, youtube test, link test, mega check]
         default: all
@@ -137,14 +137,14 @@ jobs:
         env:
           REDDIT_COOKIES_TXT: ${{ secrets.REDDIT_COOKIES_TXT }}
           REDDIT_APP_JSON: ${{ secrets.REDDIT_APP_JSON }}
-          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
-          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_URL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_URL || '' }}
+          YT_PROXY_POOL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_POOL || '' }}
         run: python tools/ci_secrets.py
       - name: Find, check and store posts
         env:
-          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
-          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
-          YT_PROXY_MB: "10"                     # only Reddit's lists
+          YT_PROXY_URL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_URL || '' }}
+          YT_PROXY_POOL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_POOL || '' }}
+          PAID_PROXY_MB: ${{ vars.PAID_PROXY_MB }}
         run: |
           mkdir -p temp logs work state source
           python reddit_scout.py --stock > logs/reddit.txt 2>&1 || python tools/outcome.py logs/reddit.txt
@@ -153,7 +153,7 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
-  youtube:                          # slices of 20 seconds from the user's streams for Doomroast, through the user's proxy (2027-01-01), 250 MB a day at most (tools/tube_proxy.py). Without a proxy secret it does nothing
+  youtube:                          # slices of 20 seconds from the user's streams for Doomroast, through a free Cloudflare WARP tunnel on the machine itself (user, 2027-01-01: nothing is paid any more). Without the tunnel nothing is asked
     name: YouTube
     if: ${{ inputs.only != 'link test' && inputs.only != 'mega check' && inputs.only != 'mega' && inputs.only != 'twitch' }}
     runs-on: ubuntu-latest
@@ -162,42 +162,35 @@ jobs:
       group: harvest-youtube
       cancel-in-progress: false
     steps:
-      - name: Is a proxy set?
-        id: proxy
-        env:
-          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
-          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
-        run: if [ -n "$YT_PROXY_URL$YT_PROXY_POOL" ]; then echo "set=yes" >> "$GITHUB_OUTPUT"; else echo "::notice::No proxy secret, so YouTube is not asked."; fi
       - uses: actions/checkout@v4
-        if: ${{ steps.proxy.outputs.set }}
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
-        if: ${{ steps.proxy.outputs.set }}
         with:
           youtube: "true"
-      - name: Write the logins and hide the proxy from this log
-        if: ${{ steps.proxy.outputs.set }}
+      - uses: ./.github/actions/warp
+        id: warp
+      - name: Write the logins
         env:
           YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
-          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
-          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_URL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_URL || '' }}
+          YT_PROXY_POOL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_POOL || '' }}
         run: python tools/ci_secrets.py
       - name: Test one part
-        if: ${{ steps.proxy.outputs.set && inputs.only == 'youtube test' }}
+        if: ${{ (steps.warp.outputs.up || vars.PAID_PROXY_MB) && inputs.only == 'youtube test' }}
         env:
-          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
-          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
-          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
+          YT_PROXY_URL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_URL || '' }}
+          YT_PROXY_POOL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_POOL || '' }}
+          PAID_PROXY_MB: ${{ vars.PAID_PROXY_MB }}
         run: |
           mkdir -p temp logs work state
           python tools/tube_proxy.py --test
       - name: Find, check and store moments and scenes
-        if: ${{ steps.proxy.outputs.set && inputs.only != 'youtube test' }}
+        if: ${{ (steps.warp.outputs.up || vars.PAID_PROXY_MB) && inputs.only != 'youtube test' }}
         env:
-          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
-          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
-          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
+          YT_PROXY_URL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_URL || '' }}
+          YT_PROXY_POOL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_POOL || '' }}
+          PAID_PROXY_MB: ${{ vars.PAID_PROXY_MB }}
         run: |
           mkdir -p temp logs plans work state
           python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }

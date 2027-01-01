@@ -323,7 +323,7 @@ def diary(save=False):
 
 def youtube():
     """The cloud's own YouTube harvest (user, 2027-01-01): short slices of the long streams the user picked, for Doomroast, and the search lanes of "lanes" in the config (none since the same day: Lumacue and NEARR live on Telegram, Mega and Google Drive, which cost nothing). Lines that start with "youtube:" hold numbers only."""
-    if not tube_proxy.on(): print("youtube: no proxy is set"); return 0
+    if not tube_proxy.on(): print("youtube: the free tunnel does not stand, so nothing is asked"); return 0
     cfg = sources()["youtube_cloud"]; diary(); book = ROOT / "state/stream_taken.json"; taken = json.loads(book.read_text(encoding="utf-8")) if book.exists() else {}; total = 0
     for g in cfg["streams"]:
         mine = taken.setdefault(g["name"], {"stored": 0, "done": False}); left = min(cfg["a_run"], g["most"] - mine["stored"])
@@ -352,15 +352,15 @@ def youtube():
             except Exception as x: skipped(outcome.where(x))
             diary(save=True)
         total += kept; print(f"youtube: {c.removeprefix('channel_')}: {need} needed, {kept} stored" + told())
-    print(f"youtube: {total} stored, proxy: {tube_proxy.report()}"); return 0
+    print(f"youtube: {total} stored, {tube_proxy.report()}"); return 0
 CLIPPED = "state/twitch_seen.json"                                           # in the vault: clips that were stored or refused for good
 def clips():
-    """This week's most watched clips of the streamers in "twitch_clips" (config), and the Twitch clips that the public Telegram channels named there posted last (LivestreamFail is a copy of r/LivestreamFail): [moment], the most watched of every streamer first. Details only. Twitch answers GitHub directly, without a login and without the paid proxy (user, 2027-01-01)."""
+    """The most watched clips of the last 24 hours, then of this week, of the streamers in "twitch_clips" (config), and the Twitch clips that the public Telegram channels named there posted last (LivestreamFail is a copy of r/LivestreamFail): [moment], the most watched of every streamer first. Details only. Twitch answers GitHub directly, without a login and without the paid proxy (user, 2027-01-01)."""
     import common, html, urllib.request
-    cfg = sources()["twitch_clips"]; by = {}; seen = set(r2.get_json(CLIPPED) or [])
+    cfg = sources()["twitch_clips"]; by = {}; short, long = cfg.get("seconds", [14, 62]); seen = set(r2.get_json(CLIPPED) or [])
     def add(d, who="", full=""):
         vid = "t" + str(d.get("id") or "").zfill(10); who = who or d.get("channel") or ""; url = str(d.get("webpage_url") or d.get("url") or "")
-        if not re.fullmatch(r"t\d{10}", vid) or not who or vid in seen or not re.match(r"https://(?:www\.twitch\.tv/\w+/clip|clips\.twitch\.tv)/[\w-]+$", url) or not 14 <= (d.get("duration") or 0) <= 62 or (d.get("age_limit") or 0) >= 18 or quality_gate.proof(d): return
+        if not re.fullmatch(r"t\d{10}", vid) or not who or vid in seen or not re.match(r"https://(?:www\.twitch\.tv/\w+/clip|clips\.twitch\.tv)/[\w-]+$", url) or not short <= (d.get("duration") or 0) <= long or (d.get("age_limit") or 0) >= 18 or quality_gate.proof(d): return
         if any(m["video"] == vid for L in by.values() for m in L): return
         by.setdefault(who.lower(), []).append({"video": vid, "who": who, "full": full or who, "stream": str(d.get("title") or "")[:140], "posted": d.get("timestamp") or 0, "url": url, "start": 0, "end": float(d["duration"]), "score": quality_gate.views_a_day(d), "text": str(d.get("title") or "")[:140], "why": "clip"})
     def ask(*a):
@@ -368,7 +368,8 @@ def clips():
         return [json.loads(x) for x in out.splitlines() if x.startswith("{")]
     for s in cfg["streamers"]:
         if s.get("off") or not re.fullmatch(r"\w{2,25}", s["login"]): continue
-        for d in ask("--flat-playlist", "--playlist-end", "20", "-j", f"https://www.twitch.tv/{s['login']}/clips?filter=clips&range=7d"): add(d, s["name"], s.get("full") or s["name"])
+        for span in ("24hr", "7d"):
+            for d in ask("--flat-playlist", "--playlist-end", "20", "-j", f"https://www.twitch.tv/{s['login']}/clips?filter=clips&range={span}"): add(d, s["name"], s.get("full") or s["name"])
     links = []
     for n in cfg.get("telegram", []):
         try:
