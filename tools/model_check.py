@@ -54,7 +54,7 @@ def main(models):
             order = s[:]; turned and random.Random(99 + n).shuffle(order); f = scene_indexer.picture([x for _, x, _, _ in order], Path(D.name) / f"{n}{turned}.jpg"); Q.append((n, c, order, f)); r2.put(f"state/check/{n}{turned}.jpg", f)
     print(f"{len(S)} sheets of 36, each in two orders", flush=True); all_ = {}
     for m in models:
-        gemini.MODELS = (m,); gemini.PATIENCE = 130; by = {}; took = []; none = 0
+        gemini.MODELS = (m,); gemini.PATIENCE = 200; by = {}; took = []; none = 0
         for n, c, order, f in Q:
             brain.DOWN.discard("GEMINI"); t = time.time(); got = scene_indexer.tag(f, 36, *([c] if c in scene_indexer.QUIET else [])); took.append(round(time.time() - t, 1)); none += not got
             for i, (shot, _, rate, bad) in enumerate(order, 1): by.setdefault((n, shot), [shot, rate, bad]).append(got.get(i))

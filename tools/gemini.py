@@ -6,6 +6,7 @@ import atexit, base64, http.client, json, os, re, threading, time, urllib.error,
 MODELS = ("gemini-3.1-flash-lite", "gemini-3.5-flash-lite", "gemini-3-flash-preview", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-4-helium", "gemma-4-26b-a4b-it")
 REST, BUSY, PATIENCE = 60, 30, 200                                          # seconds; PATIENCE: how long one question may wait for a model
 PACE = {"gemma-4-26b-a4b-it": 2.5}; STEADY = 4.5                             # seconds between two questions to the same model (user, 2027-01-01), so that the limits for a minute are never reached
+SLOW = 150                                                                 # seconds Gemma may take for an answer
 NEXT = {}                                                                  # model -> when its next question may go out
 AWAY, LOCK, USED, LIMITS = {}, threading.Lock(), {}, set()                                 # model -> when it may be asked again; answers of each model in this run
 NEVER = float("inf")
@@ -14,8 +15,9 @@ class Refused(OSError): "The key itself is not accepted."
 def call(key, model, prompt, image=None, timeout=45, mime="image/jpeg", fps=None):
     """mime, fps: a video instead of a picture, and how many of its pictures a second are looked at."""
     parts = [{"text": prompt}] + ([] if image is None else [{"inline_data": {"mime_type": mime, "data": base64.b64encode(image).decode()}, **({"video_metadata": {"fps": fps}} if fps else {})}])
-    body = {"contents": [{"parts": parts}], **({} if model.startswith("gemma") else {"generationConfig": {"responseMimeType": "application/json"}})}
-    return post(key, model, body, timeout)
+    gemma = model.startswith("gemma")      # without long thinking a full sheet takes it 30 to 40 s; with it, it never answered in time (measured 2027-01-01)
+    body = {"contents": [{"parts": parts}], "generationConfig": {"thinkingConfig": {"thinkingLevel": "minimal"}} if gemma else {"responseMimeType": "application/json"}}
+    return post(key, model, body, max(timeout, SLOW) if gemma else timeout)
 
 def post(key, model, body, timeout):
     q = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", json.dumps(body).encode(), {"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": "clip-engine/1.0"})
