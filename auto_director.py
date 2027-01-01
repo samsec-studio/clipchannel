@@ -5,7 +5,7 @@ from pathlib import Path
 import numpy as np
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools")); TEMP = ROOT / "temp"
 import ab_hook_engine, caption_linter, cover_maker, extract_signals, hook_optimizer, score_windows as sw, speech, story_gate, viral_radar as radar
-import beat_map, branding, hud, notify, outcome, slices, vod_miner
+import beat_map, branding, gemini, hud, notify, outcome, slices, vod_miner
 from common import ytdlp
 FOOTBALL = r"ronaldo|messi|mbapp|yamal|neymar|haaland|football|soccer|penalty|goalkeeper|free ?kick|\bgoal\b|\bsiu+\b|\bsui+\b|world cup|champions league|takra|header|juggl"
 BLOCK = [re.compile(l, re.I) for l in (ROOT / "config/blocked_words.txt").read_text(encoding="utf-8").splitlines() if l.strip() and not l.startswith("#")]
@@ -58,6 +58,11 @@ def llm(prompt, image=None):
     for who in ("OPENAI", "GEMINI") if image is not None else ("OPENAI", "GEMINI", "GROQ"):
         key = setting(f"{who}_API_KEY")
         if not key or who in DOWN: continue
+        if who == "GEMINI" and not setting("GEMINI_MODEL"):                 # its free models, one after the other (tools/gemini.py)
+            try: got = gemini.ask(key, prompt, image)
+            except OSError as x: DOWN.add(who); print(f"Gemini is not available ({x}), going on without it", flush=True); continue
+            if got: return got
+            print("Gemini: every free model rests, no answer", flush=True); continue
         models = [setting(f"{who}_MODEL") or MODELS[who]] + ([SECOND] if who == "OPENAI" else [])
         for i, model in enumerate(models):
             try:
@@ -386,12 +391,13 @@ def whole(parts, W, lo, hi, cap):
         elif not out or p[1] > out[-1][1] + .05: out.append([max(p[0], out[-1][1]) if out else p[0], *p[1:]])
     return out if story_gate.length(parts) < story_gate.length(out) <= cap and not blocked(text([w for w in W if any(p[0] <= w["s"] < p[1] for p in out)])) else parts
 
-def direct(parts, W, f, off, lo, cap, title="", channel=None):
+def direct(parts, W, f, off, lo, cap, title="", channel=None, hits=(), eye=None):
     """The story architect on one moment of a stream (user, 2026-12-31): the vision model must find a hook, a build-up and a payoff in it, and says where the clip opens and where it stops. One filmed moment keeps its own order of events; what is dull before the hook or after the peak goes, on sentence edges.
-    Returns (parts, score, None) or (None, 0, why it was passed over). Without a vision model the parts stay as they are (such a clip never gets past notify.cleared anyway)."""
+    Returns (parts, score, None) or (None, 0, why it was passed over). eye: a dict that gets everything the model said. Without a vision model the parts stay as they are (such a clip never gets past notify.cleared anyway)."""
     import visual_director
     if not visual_director.ready(): return parts, None, None
-    a, b = parts[0][0], parts[-1][1]; v = visual_director.judge(f, text([w for w in W if a <= w["s"] < b]), "stream", start=a - off, end=b - off, title=title, span=(min(lo, b - a), min(cap, b - a)), channel=channel)
+    a, b = parts[0][0], parts[-1][1]; v = visual_director.judge(f, text([w for w in W if a <= w["s"] < b]), "stream", start=a - off, end=b - off, title=title, span=(min(lo, b - a), min(cap, b - a)), channel=channel, hits=hits, edit=eye is not None)
+    if eye is not None: eye.update(v or {})
     if not v: return None, 0, "no vision model answered, so nobody could check the story"
     if not v["passed"]: return None, 0, visual_director.verdict(v)
     U = story_gate.units([w for w in W if a - .05 <= w["s"] < b]); climax = v["climax_sec"] + off; first = [u["s"] - story_gate.PRE for u in U if u["first"] and a < u["s"] - story_gate.PRE <= min(v["setup_start"] + off + .3, climax - 4)]; last = [u["e"] + .2 for u in U if max(v["end_sec"] + off, climax + 1.5) <= u["e"] + .2 < b]
@@ -423,13 +429,15 @@ def plan(ms, files, niche, out, cta=None, want=5):
         if len(top) == n: break
         _, s, m, f, off, W = q; end = off + story_gate.words_end(f); parts = widen(s["parts"], W, off, end, (lo + 1) / n, hi / n); full = whole(parts, W, off, end, STORY) if kind == "single" else parts; parts = resolve(full, W, end, max(hi / n + 14, min(STORY, story_gate.length(full) + 14)) if kind == "single" else hi / n + 14, 3.5 if kind == "single" else 2.0)
         if not parts: why = "it stops before the outcome"; print("  passed over: " + why); continue
-        parts, seen, no = direct(parts, W, f, off, lo if kind == "single" else 5.0, STORY, m.get("stream", ""), branding.channel_of({"niche": niche}))
+        import cut_points, quality_gate, visual_director
+        once = visual_director.LOOKS == 1; eye = {} if once else None; x, y = parts[0][0] - off, parts[-1][1] - off      # one look for the story, the end and the graphics together (user, 2027-01-01)
+        parts, seen, no = direct(parts, W, f, off, lo if kind == "single" else 5.0, STORY, m.get("stream", ""), branding.channel_of({"niche": niche}), [t for t, _ in cut_points.peaks(story_gate.energy(f), x, y)] if once else (), eye)
         if no: why = no; print("  passed over: " + (no if not os.environ.get("GITHUB_ACTIONS") else "no hook, build-up and payoff")); continue
         if kind == "single":                                               # the setup and the whole reaction: seen, heard and then held by hard rules (user, 2027-01-01)
-            import cut_points
-            got, no = cut_points.lock(f, [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in W], parts[0][0] - off, parts[-1][1] - off, s["climax"] - off, hi=end - off, least=lo, cap=STORY)
+            got, no = cut_points.lock(f, [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in W], parts[0][0] - off, parts[-1][1] - off, s["climax"] - off, hi=end - off, least=lo, cap=STORY, seen=eye)
             if no: why = no; print("  passed over: " + no); continue
             parts = cut_points.refit(parts, round(got[0] + off, 2), round(got[1] + off, 2))
+        if eye and "clutter" in eye: quality_gate.BUSY[Path(f).name] = quality_gate.busy(eye["clutter"] / 100, eye["talk"] / 100, eye["action"] / 100)
         if any(q[0] <= s["climax"] < q[1] for q in parts): top.append((s, m, f, off, parts, seen))
         else: why = "its peak fell out of the cut"; print("  passed over: " + why)
     if not top: raise Unresolved(why)

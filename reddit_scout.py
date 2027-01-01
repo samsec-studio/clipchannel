@@ -278,7 +278,7 @@ def plan_of(url, category, permission, strict=False, judge=None, again=None):
     subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(src)], cwd=ROOT, capture_output=True)
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)], capture_output=True, text=True).stdout or 0)
     comments = top_comments(m[1], login()); import auto_director, hook_lab, visual_director
-    seen = visual_director.judge(src, title, judge or category, title=title, channel="channel_doomroast")
+    seen = visual_director.judge(src, title, judge or category, title=title, channel="channel_doomroast", looks=1)
     if strict and not (seen and (seen["passed"] or again is not None)): src.unlink(); info.unlink(missing_ok=True); return None      # nobody looked: not taken
     if seen and not seen["passed"]: print(f"Note: little happens on screen ({seen['score']}/100). You may want another clip.")
     heard = ROOT / f"work/{src.stem}.json"; spoken = " ".join(q.get("text", "") for q in json.loads(heard.read_text(encoding="utf-8")).get("segments", [])) if heard.exists() else ""

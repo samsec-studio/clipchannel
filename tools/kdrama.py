@@ -581,12 +581,13 @@ def plan(url, cfg, channel, title=None, world=None):
     return compose(files, info, url, cfg, channel, title, world)
 
 FETCHED = []                                                               # the packs this run downloaded
+LAST = {}                                                                    # the pack from_library offered last
 def from_library(cfg, channel, world=None, used=()):
     """An edit from single shots that wait in the vault, for a day (or a machine) on which YouTube does not answer. Returns (plan file, why not, number of the pack)."""
     import shot_slicer
     for pack in shot_slicer.library(f"channel_{channel}", ("kdrama", "movie", "anime")):
         if pack["id"] in used or len(pack.get("shots", [])) < 9: continue
-        info = {"id": pack["id"], "title": pack.get("title") or "", "uploader": pack.get("credit") or ""}; q, why = compose(shot_slicer.bring(pack), info, pack.get("url") or "", cfg, channel, None, world or channel)
+        LAST.update(id=pack["id"], title=pack.get("title")); info = {"id": pack["id"], "title": pack.get("title") or "", "uploader": pack.get("credit") or ""}; q, why = compose(shot_slicer.bring(pack), info, pack.get("url") or "", cfg, channel, None, world or channel)
         if q: d = json.loads(q.read_text(encoding="utf-8")); q.write_text(json.dumps({**d, "world_kind": {"movie": "cinema", "anime": "anime"}.get(pack.get("kind")), "source_channel": pack.get("from") or pack.get("credit"), "source_query": pack.get("query") or "", "source_video": pack["id"], "source_title": pack.get("title")}, ensure_ascii=False, indent=1), encoding="utf-8")
         return q, why, pack["id"]
     return None, "no pack in the vault that was not used", None

@@ -160,6 +160,8 @@ def reddit(keep, lane="chaos"):
         if len(posts) >= 8 * keep: break
     reddit_scout.ONLY = []
     print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [heard and outcome.reason(heard.text()) or f"no {name} post that was not used before"]
+    import refused
+    def no(why): tried.append(why); refused.note("channel_doomroast", post["id"], post.get("title"), why, "meme", source=post.get("subreddit"))
     for post in posts[:10 + 5 * keep]:
         if made >= keep: break
         if post["id"] in waited:                                           # used once, whatever comes of it
@@ -169,19 +171,19 @@ def reddit(keep, lane="chaos"):
             with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True, judge=post.get("judge"), again=post.get("redo"))
             used.append(post["id"])
             if not plan:
-                eye = ROOT / f"state/vision/reddit_{post['id']}.json"; tried.append(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else reddit_scout.REFUSED[post["id"]] if post["id"] in reddit_scout.REFUSED else "nobody could look at it"); print("passed over: " + tried[-1]); continue
+                eye = ROOT / f"state/vision/reddit_{post['id']}.json"; no(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else reddit_scout.REFUSED[post["id"]] if post["id"] in reddit_scout.REFUSED else "nobody could look at it"); print("passed over: " + tried[-1]); continue
             subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
             video = ROOT / f"output/{plan.stem}.mp4"
-            if bad := qa_check.failed(qa_check.check(video, quiet=True)): tried.append(bad[0]); print("passed over: " + tried[-1]); continue
+            if bad := qa_check.failed(qa_check.check(video, quiet=True)): no(bad[0]); print("passed over: " + tried[-1]); continue
             who = visual_director.cleared(video)
-            if not who["passed"]: tried.append(who["why"]); print("passed over: " + tried[-1]); continue
+            if not who["passed"]: no(who["why"]); print("passed over: " + tried[-1]); continue
         except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x:
             if isinstance(x, SystemExit) and "Requested format is not available" in str(x): used.append(post["id"])      # it will never be bigger: not one of tomorrow's places again
-            tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else outcome.crash(x))); print("passed over: " + tried[-1] + (outcome.network(x) if isinstance(x, SystemExit) else "")); continue
+            no(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else outcome.crash(x))); print("passed over: " + tried[-1] + (outcome.network(x) if isinstance(x, SystemExit) else "")); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         found = post.get("found"); place = post["creator"] if found else f"{post['creator']} (r/{post['subreddit']})"; credit = f"{'found on' if found else 'credit:'} {place}\n{post['url']}"      # a Telegram channel only passes videos on, so it is not called their maker
         import golden, vault; done = json.loads(plan.read_text(encoding="utf-8")); g = golden.score(video, done)      # against the owner's 10/10 benchmark (user, 2026-12-31)
-        if not g["passed"]: tried.append(g["why"]); print("passed over: " + (tried[-1] if not CI else "under the benchmark")); continue
+        if not g["passed"]: no(g["why"]); print("passed over: " + (tried[-1] if not CI else "under the benchmark")); continue
         vid = hashlib.sha256((f"reddit_{post['id']}" + (f"_{len(post['redo'])}" if post.get("redo") else "")).encode()).hexdigest()[:16]      # a new line is a new clip with its own buttons
         src = [Path(s) if Path(s).is_absolute() else ROOT / s for s in {str(q.get("source") or done.get("source") or "") for q in [done, *done.get("segments", [])]} if s]; import quality_gate; facts = quality_gate.facts([f for f in src if f.is_file()]) if any(f.is_file() for f in src) else {}
         meta = {"id": vid, "channel": "channel_doomroast", "kind": kind, "title": caption, "caption": f"{caption}\n\n{credit}\n\n#funny #fails #fyp", "credit": f"{place}\n{post['url']}", "source_title": post.get("title") or "", "vibe": done.get("vibe"), "footage": {**(facts or {}), "from": post.get("title"), "channel": post["creator"], "query": post["creator"].split()[0] if found else f"r/{post['subreddit']}", "video": post["id"]}}
@@ -189,7 +191,7 @@ def reddit(keep, lane="chaos"):
         try:                                                               # into the vault, with Approve and Reject like every other clip (user, 2027-01-01): a tap puts it into the three queues, its credit stands in every caption
             if not on: raise r2.R2Error("no vault")
             with outcome.listen(): sent = vault.deliver(video, meta, vault.features(video, meta, done))
-        except (r2.R2Error, RuntimeError, OSError, subprocess.CalledProcessError, KeyError, ValueError) as x: tried.append(f"could not be put into the vault ({type(x).__name__})"); print("passed over: " + tried[-1]); continue
+        except (r2.R2Error, RuntimeError, OSError, subprocess.CalledProcessError, KeyError, ValueError) as x: no(f"could not be put into the vault ({type(x).__name__})"); print("passed over: " + tried[-1]); continue
         hook_lab.told(caption); made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
     try:

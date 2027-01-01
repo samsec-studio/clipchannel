@@ -4,7 +4,16 @@
  "calibration": {
   "raw": 7.85,
   "is": 8.5,
-  "_help": "measured 2026-12-31: the model gives the owner's 10/10 clips 7.96 to 8.22 of its own points, weak and mixed ones 3.8 to 7.8. Its 7.85 therefore counts as 8.5"
+  "_help": "measured 2026-12-31: the model gives the owner's 10/10 clips 7.96 to 8.22 of its own points, weak and mixed ones 3.8 to 7.8. Its 7.85 therefore counts as 8.5. 'models' (2027-01-01): Google's free models are milder teachers, on the clips the owner approved their own points are 8.15 to 9.8, so each has its own level here; 'any' is for those that were not measured",
+  "models": {
+   "gemini-3.1-flash-lite": 8.15,
+   "gemini-3.5-flash-lite": 8.4,
+   "any": 8.4
+  },
+  "judge": {
+   "_help": "the 82-point look of visual_director.judge, measured 2027-01-01 with three looks on each clip: gemini-3.1-flash-lite gives approved clips 78 to 92 and the edit that got 4/10 from the owner 45, so its 78 counts as 82; gemini-3.5-flash-lite gives them 82 to 92 and needs no change",
+   "gemini-3.1-flash-lite": 78
+  }
  },
  "weights": {
   "story": 0.35,

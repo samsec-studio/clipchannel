@@ -51,11 +51,15 @@ def total(got, weights):
     """The one number out of the five marks of an answer, or None when one is missing."""
     try: m = {k: min(10.0, max(0.0, float(got[k]))) for k in MARKS}
     except (KeyError, TypeError, ValueError): return None
-    return round(on_scale(sum(m[k] * weights[k] for k in MARKS)), 2), m
+    return round(on_scale(sum(m[k] * weights[k] for k in MARKS), got.get("_by")), 2), m
 
-def on_scale(raw):
+def on_scale(raw, by=None):
     """The model is a strict teacher: it gave the owner's own 10/10 clips 8.0 to 8.2, and the edit that got 4/10 from the owner 3.8 (measured 2026-12-31, 20 clips). So its own number at the level of those 10/10 clips ("calibration") stands for 8.5 here."""
-    c = book()["calibration"]; return raw * c["is"] / c["raw"] if raw <= c["raw"] else c["is"] + (raw - c["raw"]) * (10 - c["is"]) / (10 - c["raw"])
+    c = book()["calibration"]; M = c.get("models", {}); return bent(raw, M.get(by, M.get("any", c["raw"])) if by else c["raw"], c["is"], 10)
+
+def bent(x, level, is_, top):
+    """x on a scale where the value level stands for is_; 0 and top stay where they are."""
+    return x * is_ / level if x <= level else is_ + (x - level) * (top - is_) / (top - level)
 
 def ours(plan, key):
     """What we wrote on the picture ourselves, so that it is not taken for somebody else's mark."""

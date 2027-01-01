@@ -170,14 +170,14 @@ def build(f, off, info, p, channel, url, folder):
     L = visual_director.length(g); W, lang = words_of(g, p.get("lang")); said = " ".join(q["w"] for q in W)
     if director.blocked(said): return None, "a blocked word in what is said"
     H = beat_map.hits(g); quiet = channel in scene_indexer.QUIET; span = tuple(p.get("seconds", (LEAST, LONGEST)))
-    seen = visual_director.judge(g, said if lang == "en" or p.get("lang") else "", p["kind"], title=title, hits=[] if quiet else [t for t, _ in H][:12], span=span, channel=channel)
+    seen = visual_director.judge(g, said if lang == "en" or p.get("lang") else "", p["kind"], title=title, hits=[] if quiet else [t for t, _ in H][:12], span=span, channel=channel, edit=p["kind"] == "skit" and visual_director.LOOKS == 1)
     if not seen: return None, "no vision model answered, so nobody could judge the scene"
     if seen["burned_text"] and not p.get("own_channel"): return None, "marks or subtitles on screen"
     if not seen["passed"]: return None, visual_director.verdict(seen)
     shots = kdrama.camera_shots(g); cuts = sorted({round(x, 2) for a0, b0 in shots for x in (a0 - .06, b0 + .08) if x > .1}); c = impact(g, seen["climax_sec"], H) if p["kind"] in ("movie_action", "anime", "sport") else seen["climax_sec"]
     s, e = bounds(seen["setup_start"], c, seen["end_sec"], W, cuts, L, span)
     if p["kind"] == "skit":                                                # people talk and react: the same close look at the peak as for streams
-        got, no = cut_points.lock(g, W, s, e, c, hi=L, least=LEAST, cap=span[1])
+        got, no = cut_points.lock(g, W, s, e, c, hi=L, least=LEAST, cap=span[1], seen=seen)
         if no: return None, no
         s, e = got
     if quiet: e = linger(s, e, W, L, min(LONGEST, span[1]))

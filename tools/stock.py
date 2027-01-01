@@ -31,10 +31,10 @@ def full(channel):
 def posts(): return [k for k, _, _ in r2.listing("raw/channel_doomroast/reddit/") if k.endswith(".json")]
 
 def tidy():
-    """Removes the arcs that became a clip or were refused for good. Returns how many."""
-    n = 0
+    """Removes the arcs that became a clip, or were refused for good two weeks ago. Returns how many."""
+    import refused; kept = {(q["channel"], q["id"]) for q in refused.lately()}; refused.sweep(); n = 0
     for c in USED:
-        old = spent(c)
+        old = {i for i in spent(c) if (c, i) not in kept}                  # a refused set stays two weeks, for the day a rule changes
         for i, q in lying(c).items():
             if i in old: [r2.delete(k) for k in sorted(q["keys"], key=lambda k: not k.endswith(".json"))]; n += 1      # the description first: half an arc is never offered
     return n

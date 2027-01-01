@@ -101,6 +101,10 @@ def online(wait=1800):
     return True
 
 WHY = []                                                                   # why candidates were passed over, for the message when an account gets nothing
+def no(why, channel, id_, title, stage):
+    """A refusal for good, with its reason, into the private vault (tools/refused.py)."""
+    import refused as diary
+    if for_good(str(why)): diary.note(channel, id_, title, why, stage)
 def skipped(why): WHY.append(str(why)[:140]); print("  skipped: " + str(why), flush=True)
 
 def tried(make):
@@ -144,7 +148,7 @@ def drama(channel, n, p=None):
         if tries >= most: break                                            # the next pillar gets its chance, after a look into the shot library
         tries += 1; q, why = tried(lambda: kdrama.plan(f"https://www.youtube.com/watch?v={v['id']}", cfg, channel, world=world))
         if not q and for_good(why): remember(name, v["id"])
-        if not q: skipped(why); continue
+        if not q: skipped(why); no(why, f"channel_{channel}", v["id"], v.get("title"), "drama"); continue
         remember(name, v["id"]); made += 1; yield tag(q, v)
     later = []                                                             # arcs nobody could look at just now: they stay for another day
     while made < n and world == channel and len(later) < 3:                                                        # YouTube gave nothing: an edit from single shots that wait in the vault
@@ -152,6 +156,7 @@ def drama(channel, n, p=None):
         if pack and (q or for_good(why)): remember(f"library_used_{channel}", pack)
         elif pack: later.append(pack)
         if not q: print("  the shot library: " + why, flush=True)
+        if pack and not q: no(why, f"channel_{channel}", pack, kdrama.LAST.get("title"), "shots")
         if not pack: return
         if q: made += 1; yield q
 
@@ -173,7 +178,7 @@ def scene(channel, n, p):
         if v["id"] in memory(name) or refused(v): continue
         tries += 1; q, why = tried(lambda: scenes.plan(f"https://www.youtube.com/watch?v={v['id']}", p, channel))
         if q or for_good(why): remember(name, v["id"])
-        if not q: skipped(why); continue
+        if not q: skipped(why); no(why, channel, v["id"], v.get("title"), "scene"); continue
         made += 1; yield tag(q, v)
     if made < n and p.get("kind") == "movie_action": yield from packs(channel, n - made, p)
 
@@ -188,7 +193,7 @@ def packs(channel, n, p):
         except SLOW as x: q, why = None, f"could not be used ({type(x).__name__})"
         finally: f.unlink(missing_ok=True)
         if q or for_good(why): remember(f"library_used_packs_{channel}", vid)      # when nobody could look, the scene stays for another day
-        if not q: skipped(why); continue
+        if not q: skipped(why); no(why, channel, vid, info.get("title"), "pack"); continue
         yield tag(q, {"channel": info.get("from"), "query": info.get("query"), "id": vid}); n -= 1
         if n <= 0: return
 
@@ -202,14 +207,14 @@ def aura(n, p=None):
         if v["id"] in memory("football_aura_used") or refused(v): continue
         p, why = tried(lambda: director.aura_plan(f"https://www.youtube.com/watch?v={v['id']}", cfg))
         if p or for_good(why): remember("football_aura_used", v["id"])
-        if not p: skipped(why); continue
+        if not p: skipped(why); no(why, "channel_lumacue", v["id"], v.get("title"), "sport"); continue
         made += 1; yield tag(p, v)
     import landscape, shot_slicer
     for pack in shot_slicer.library("channel_lumacue", "sport") if made < n else ():      # YouTube gave nothing: single shots of one athlete that wait in the vault
         if pack["id"] in memory("library_used_sport") or bool(re.search(cfg["match"] if other else NOT_FOOTBALL, pack.get("title") or "", re.I)) != other: continue      # any footballer, not only the names of the searches
         p, why = tried(lambda: landscape.moment(files=shot_slicer.bring(pack), title=pack.get("title") or "", credit=pack.get("credit") or ""))
         if p or for_good(why): remember("library_used_sport", pack["id"])
-        if not p: skipped(why); continue
+        if not p: skipped(why); no(why, "channel_lumacue", pack["id"], pack.get("title"), "sport"); continue
         yield tag(p, {"channel": pack.get("from") or pack.get("credit"), "query": pack.get("query"), "id": pack["id"]}); return
 
 STREAMS = {}
@@ -246,10 +251,13 @@ def cut(m, after=45, files=None):
     a, b = max(0, m["start"] - 15), m["end"] + after
     if tube_proxy.on(): m = {**m, "end": min(m["end"], m["start"] + SLICE - 3)}; a, b = m["start"] + 1, m["start"] + SLICE - 3      # paid data: the replayed place and nothing round it (slices.PAD adds two seconds on each side)
     try: files = files or slices.fetch_all([(m["url"], a, b)], vod_miner.yt, easy=True); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
-    except (*SLOW, director.Unresolved) as x: skipped(outcome.reason(x) or str(x)[:120]); return None
+    except (*SLOW, director.Unresolved) as x:
+        skipped(outcome.reason(x) or str(x)[:120])
+        if isinstance(x, director.Unresolved): no(str(x), "channel_doomroast", vid, m.get("who"), "stream")
+        return None
     if not r: skipped("no complete story in this moment"); return None
     dull = quality_gate.creator([f for f, _ in files], {f: (max(0.0, m["start"] - o), m["end"] - o + 4) for f, o in files})
-    if dull: skipped(dull); return None
+    if dull: skipped(dull); no(dull, "channel_doomroast", vid, m.get("who"), "stream"); return None
     plan, _, meta = r; plan["fps"] = cfg.get("fps", 60); plan.update(source_channel=m.get("who") or "", source_video=vid); plan.update(title=meta["title"], description=f"{meta['title']}\n\n{meta['description']}")
     p = ROOT / f"plans/auto_vaultplan_{vid}.json"; p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
     h = yts.history(); h.setdefault("used", []).append({"video": m["video"], "start": m["start"], "end": m["end"], "made": f"vault_{vid}"}); yts.save(h); return p
@@ -482,6 +490,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); ap.add_argument("--youtube", action="store_true", help="GitHub only: the harvest through the proxy"); ap.add_argument("--twitch", action="store_true", help="GitHub only: the week's most watched Twitch clips for Doomroast, without the proxy"); ap.add_argument("--stream", nargs="+", metavar="URL", help="up to 12 places of each of these streams, for Doomroast"); ap.add_argument("--most", type=int, default=99, help="with --stream: stop after so many packages"); a = ap.parse_args()
     global LIBRARY
     LIBRARY = a.library
+    if os.environ.get("GITHUB_ACTIONS"): import visual_director; visual_director.LOOKS = 1      # looking for footage asks once; the finished video is looked at three times (user, 2027-01-01)
     if not r2.ready(): sys.exit("The vault is not set up yet. Missing in .env: " + ", ".join(r2.missing()) + "\nThe steps are in CLOUDFLARE_SETUP.md.")
     if a.youtube:
         if not a.yes: sys.exit("Add --yes: this one downloads.")

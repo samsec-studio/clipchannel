@@ -217,6 +217,7 @@ def render(key):
         if not why:
             used = json.loads(plan.read_text(encoding="utf-8")); sent = deliver(video, {**meta, "source_title": used.get("source_title") or (meta.get("footage") or {}).get("from") or "", "package": str(tar), "vibe": used.get("vibe"), "receipt": receipt(video, used, meta)}, features(video, meta, used)); r2.delete(key); again(meta, bool(sent)); print("made, and " + ("sent to Telegram" if sent else "NOT sent to Telegram")); return 0 if sent else 1
         if any("no vision model answered" in w or "got no answer" in w for w in why): raise Stop      # nobody looked at it: it stays for another day
+        import refused; refused.note(meta["channel"], meta["id"], meta.get("title"), "; ".join(why), "finished", package=key, footage=(meta.get("footage") or {}).get("from"))
         r2.delete(key)                                                     # it would fail in the same way tomorrow
     except Stop: pass
     except (subprocess.CalledProcessError, ValueError, KeyError, OSError, tarfile.TarError) as x: why = [f"could not be made ({type(x).__name__})"]

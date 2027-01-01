@@ -87,12 +87,12 @@ def ask(f, W, L, peak, lo, hi):
     if not R: return None
     mid = lambda k: float(np.median([r[k] for r in R])); return {"start": mid(0), "end": mid(1), "peak": mid(2), "closed": 2 * sum(r[3] for r in R) > len(R), "what": R[0][4]}
 
-def lock(f, W, start, end, climax, lo=0.0, hi=None, least=12.0, cap=58.0, L=None):
-    """((start, end), None), or (None, why not). start, end: what was chosen so far; the model moves an end only as far as it could see it."""
+def lock(f, W, start, end, climax, lo=0.0, hi=None, least=12.0, cap=58.0, L=None, seen=None):
+    """seen: what visual_director.judge said with edit=True about the same stretch; then nobody is asked again. ((start, end), None), or (None, why not). start, end: what was chosen so far; the model moves an end only as far as it could see it."""
     import visual_director as eye
     hi = eye.length(f) if hi is None else hi; L = story_gate.energy(f) if L is None else L; top = loudest(L, max(start, climax - 4), min(end + 2, climax + 8, hi)); peak = climax if top is None else top
     if eye.ready():
-        v = ask(f, W, L, peak, lo, hi)
+        v = {"start": seen["setup_start"], "end": seen["end_sec"], "closed": seen["closed"]} if seen and "closed" in seen else ask(f, W, L, peak, lo, hi)
         if v is None: return None, "no vision model answered, so nobody could check where the reaction ends"
         if not v["closed"]: return None, "the reaction is not over in the footage"
         a, b = (v["start"] if start >= peak - HEARD else start), (v["end"] if end <= peak + HEARD else end)
