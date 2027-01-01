@@ -26,11 +26,16 @@ OFF = {      # what a title gives away before anything is downloaded
     "channel_lumacue": r"streamer|livestream|twitch|vlog|podcast|prank|gameplay|trailer|speech|stand.?up",
     "channel_doomroast": r"speech|concert|award show|choir|podcast|lo-?fi|romantic|wedding|proposal"}
 
-LEAST = float(json.loads((Path(__file__).resolve().parent.parent / "config/vault_sources.json").read_text(encoding="utf-8"))["quality"]["niche_least"])      # of 10: how well a clip must fit its account (user: 8 on 2026-12-31, 6.5 since 2027-01-01, because the taps on Approve and Reject decide the rest)
+_SET = json.loads((Path(__file__).resolve().parent.parent / "config/vault_sources.json").read_text(encoding="utf-8")); LEAST = float(_SET["quality"]["niche_least"])      # of 10: how well a clip must fit its account (user: 8 on 2026-12-31, 6.5 since 2027-01-01, because the taps on Approve and Reject decide the rest)
+PICKED = {m[1] for g in _SET.get("youtube_cloud", {}).get("streams", []) for u in g.get("urls", []) if (m := re.search(r"(?:v=|youtu\.be/|live/)([\w-]{11})", u))}      # the Speed and Kai streams the user chose
+PICKED_SCORE, PICKED_NICHE = _SET["quality"]["picked_score"], float(_SET["quality"]["picked_niche"])      # their own marks (user, 2027-01-01): 70 of 100 instead of 82, 6 of 10 instead of 6.5. Nothing else gets them
+def picked(what):
+    """Is this footage from one of the streams the user picked? what: a plan (its source_video) or a file cut from a stream (its name starts with the video)."""
+    return str(what.get("source_video") or "")[:11] in PICKED and what.get("channel", "channel_doomroast") == "channel_doomroast" if isinstance(what, dict) else Path(str(what)).name[:11] in PICKED
 SCORE = "niche_score, 0 to 10 (how clearly what you SEE belongs to this account: {}; 8 and more only when nobody could doubt it, 0 when it does not)"
-def on_niche(got):
+def on_niche(got, least=None):
     """Did the vision model give at least LEAST of 10? No number is a no."""
-    try: return float(got.get("niche_score")) >= LEAST
+    try: return float(got.get("niche_score")) >= (LEAST if least is None else least)
     except (TypeError, ValueError): return False
 
 class ClipRejectedError(SystemExit):
