@@ -78,7 +78,7 @@ def brings(plan):
     """What a Reddit meme brought along is no fault (user, 2027-01-01)."""
     import quality_gate
     if quality_gate.relaxed(plan) != "reddit": return ""
-    return "This is a meme that somebody else posted: captions, subtitles, a user name or a small mark that are already on it are allowed and cost no points, neither in clean nor in framing; only a TV station's logo or a mark across the picture does. " + ("It has a caption of its own, so no line of ours stands above it: that is wanted and no fault. " if plan.get("own_headline") else "Our line above it stays there to the end: that is wanted and no fault. ")
+    return "This is a meme that somebody else posted: captions, subtitles, a user name or a small mark that are already on it are allowed and cost no points, neither in clean nor in framing; only a TV station's logo or a mark across the picture does. " + ("It has a caption of its own, so no line of ours stands above it: that is wanted and no fault. " if plan.get("own_headline") else "Our line above it or over its upper part stays there to the end: that is wanted and no fault. ") + "An upright clip fills the whole screen and a wide one stands in full width on black: both are its wanted design. "
 
 def side(video): return ROOT / f"state/golden/{Path(video).stem}.json"
 def said(video):

@@ -4,6 +4,7 @@
   Words    what is said, two or three words at y 64%, the spoken one in the colour of the account
   Stream   clips cut from a stream or a creator's video on Doomroast (STREAM; user, 2027-01-01): words centred at y 68%, a thick outline, the spoken word in bright yellow, the handle right under them at y 78%, softer pushes
   Wide     films, dramas and daily sport stand as a whole 16:9 picture on black (BOX, BOXED): the line above it at y 26%, words at y 69% and the handle at y 74% under it
+  Memes    have their own places: y 12% and 86% on upright clips, 40 px above and below a wide one (meme.py; user, 2027-01-01)
   Handle   the account name, 40%, centred at y 82%, or at y 74% right under a wide picture: nobody can cut it away without cutting the clip
   Letters  4 to 7 words written for that scene, a normal sentence or lowercase: never capitals, never an opening label such as NO MERCY:, never a stock line. No line is better than a stock line
   Loop     the last three pictures flow into the first one through a soft flash, the last 0.25 s of sound swell into the opening (mixer.bridge)

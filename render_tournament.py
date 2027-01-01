@@ -137,7 +137,7 @@ def turns(lane, day=None):
 
 REDO = "state/reddit_redo.json"
 def redo():
-    """Posts that get a new line and come to Telegram once more: [{"id", "url", "title", "creator", "subreddit", "redo": [the lines they had]}]. Each is taken once."""
+    """Posts that get a new line and come to Telegram once more: [{"id", "url", "title", "creator", "subreddit", "redo": [the lines they had]}]. Each is taken once. "line": it keeps this line and only the picture is drawn anew."""
     import r2
     try: L = [q for q in r2.get_json(REDO) or [] if isinstance(q, dict) and q.get("url") and q.get("redo")]; L and r2.put_json(REDO, []); return L
     except (r2.R2Error, ValueError): return []
@@ -168,7 +168,7 @@ def reddit(keep, lane="chaos"):
             try: reddit_scout.note([post["id"]])
             except r2.R2Error: pass
         try:
-            with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True, judge=post.get("judge"), again=post.get("redo"))
+            with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True, judge=post.get("judge"), again=post.get("redo"), line=post.get("line"))
             used.append(post["id"])
             if not plan:
                 eye = ROOT / f"state/vision/reddit_{post['id']}.json"; no(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else reddit_scout.REFUSED[post["id"]] if post["id"] in reddit_scout.REFUSED else "nobody could look at it"); print("passed over: " + tried[-1]); continue
