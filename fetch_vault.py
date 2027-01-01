@@ -288,7 +288,7 @@ def streams(urls, yes, most=99, share=1.0):
         if M: L.append(M)
     for m in by_words([M[i] for i in range(vod_miner.PEAKS) for M in L if i < len(M)]) if yes else ():      # the strongest of every stream first, those that promise the most before the others
         vid = f"{m['video']}_{int(m['start'])}"; print(f"{vid}:", flush=True); before = len(WHY); had = set(parts.glob("*")) if parts.exists() else set()
-        if kept >= most or tube_proxy.full(share, 20e6) or not online(): break
+        if kept >= most or tube_proxy.full(share, 10e6) or not online(): break
         if m["video"] not in STREAMS:                                      # picked by the user: no proof of popularity is asked, only a sharp picture
             try: STREAMS[m["video"]] = quality_gate.source(fastslice.info(m["url"]), easy=True)
             except SLOW as x:

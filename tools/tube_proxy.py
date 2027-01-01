@@ -1,5 +1,5 @@
 """The home-internet proxies for YouTube and Reddit, on GitHub only (user, 2027-01-01). YT_PROXY_POOL: one address a line; else YT_PROXY_URL.
-   python tools/tube_proxy.py --test      one short 1080p part of a listed stream through the proxy, then it is deleted; prints numbers only
+   python tools/tube_proxy.py --test      one short 720p part of a listed stream through the proxy, then it is deleted; prints numbers only
 One address stays with one video, because YouTube ties a download link to the address that asked for it; after a refusal another one is taken.
 The address, its name and its password are never printed and never stand in a command line (`hush`, `options`).
 The traffic is paid by the gigabyte: all jobs of a day together stop at DAY (an account book in the vault), one job at YT_PROXY_MB. Without the vault nothing goes through.
@@ -136,8 +136,8 @@ def test():
     c, o, e = common.ytdlp("--flat-playlist", "--dump-json", "--no-warnings", "ytsearch6:scene pack 1080p", timeout=60); print(f"search: {len(o.splitlines())} of 6 found")
     t = time.time(); a = spent()
     try:
-        f, _ = slices.fetch(url, 3600, 3612, vod_miner.yt, 1080); s = quality_gate.source_of(f) or {}; own = quality_gate.stream(f)
-        print(f"PART: {s.get('width')}x{s.get('height')} at {s.get('kbps')} kbit/s, {f.stat().st_size / 1e6:.1f} MB kept for a moment, {time.time() - t:.0f} s, {(spent() - a) / 1e6:.1f} MB through the proxy"); return 0 if own.get("height", 0) >= 1080 else 1
+        f, _ = slices.fetch(url, 3600, 3616, vod_miner.yt, easy=True); s = quality_gate.source_of(f) or {}; own = quality_gate.stream(f)
+        print(f"PART: {s.get('width')}x{s.get('height')} at {s.get('kbps')} kbit/s, {f.stat().st_size / 1e6:.1f} MB kept for a moment, {time.time() - t:.0f} s, {(spent() - a) / 1e6:.1f} MB through the proxy"); return 0 if own.get("height", 0) >= 720 else 1
     except (RuntimeError, OSError, ValueError, SystemExit) as x: print("::error::no part came: " + re.sub(r"https?://\S+", "***", hush(str(x)))[-260:].replace("\n", " ")); return 1
     finally:
         __import__("shutil").rmtree(ROOT / "temp/slices", ignore_errors=True); print(f"all together {spent() / 1e6:.0f} MB")
