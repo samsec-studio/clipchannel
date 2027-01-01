@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "What to harvest. youtube test: one short part through the proxy, nothing is stored"
+        description: "What to harvest. youtube test: one short part through the proxy; link test: the files of state/link_test.json from Mega and Drive; both store nothing"
         type: choice
-        options: [all, youtube, youtube test]
+        options: [all, youtube, youtube test, link test]
         default: all
 permissions:
   contents: read
@@ -24,6 +24,19 @@ env:
   OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
   GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
 jobs:
+  links:
+    name: Link test
+    if: ${{ inputs.only == 'link test' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          sudo apt-get update -qq; sudo apt-get install -y -qq --no-install-recommends megatools ffmpeg > /dev/null
+          pip install -q gdown==7.0.1
+          python tools/tg_links.py --test | tee -a "$GITHUB_STEP_SUMMARY"
   telegram:
     name: Scene packs
     if: ${{ github.event_name == 'schedule' || inputs.only == 'all' }}
@@ -147,7 +160,7 @@ jobs:
   count:
     name: What lies in the vault
     needs: [telegram, reddit, youtube]
-    if: ${{ !cancelled() && inputs.only != 'youtube test' }}
+    if: ${{ !cancelled() && inputs.only != 'youtube test' && inputs.only != 'link test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

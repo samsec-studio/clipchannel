@@ -141,3 +141,18 @@ class Disk:
         with open(self.f, "rb") as g:
             g.seek(offset)
             while b := g.read(request_size): yield b
+
+def test():
+    """Does this machine really get files from Mega and Drive? The links wait in the vault (state/link_test.json: [[service, id, key]]). Whole files are fetched, measured and thrown away; numbers only, never a link."""
+    import tempfile, time, r2
+    print("programs:", ", ".join(sorted(tools())) or "none"); good = 0; L = r2.get_json("state/link_test.json") or []
+    for n, q in enumerate(L, 1):
+        with tempfile.TemporaryDirectory() as d:
+            f = __import__("pathlib").Path(d) / "x.mp4"; t = time.time()
+            try: no = look(tuple(q)) or fetch(tuple(q), f)
+            except Later as x: no = str(x)
+            a = None if no else about(f); good += bool(a)
+            print(f"{n}. {q[0]}{' (out of a folder)' if '/' in q[2] else ''}: " + (f"{a.size / 1e6:.0f} MB in {time.time() - t:.0f} s, {a.width}x{a.height}, {a.duration:.0f} s of video" if a else no or "came, but is no video"), flush=True)
+    print(f"{good} of {len(L)} files came"); return 0 if good else 1
+
+if __name__ == "__main__": sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); sys.exit(test() if sys.argv[1:] == ["--test"] else __doc__)
