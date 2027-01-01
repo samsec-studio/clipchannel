@@ -135,15 +135,23 @@ def turns(lane, day=None):
     P = [p for p in fetch_vault.pillars("channel_doomroast") if p["engine"] == "reddit"]; day = int(time.time() // 86400) if day is None else day
     return [P[(day + i) % len(P)] for i in range(len(P))] or [{}]
 
+REDO = "state/reddit_redo.json"
+def redo():
+    """Posts that get a new line and come to Telegram once more: [{"id", "url", "title", "creator", "subreddit", "redo": [the lines they had]}]. Each is taken once."""
+    import r2
+    try: L = [q for q in r2.get_json(REDO) or [] if isinstance(q, dict) and q.get("url") and q.get("redo")]; L and r2.put_json(REDO, []); return L
+    except (r2.R2Error, ValueError): return []
+
 def reddit(keep, lane="chaos"):
     """Popular Reddit posts sent to Telegram with the creator's name and link: chaos for Doomroast in the meme look. NEARR takes nothing from Reddit since 2026-12-31.
     They are other people's videos: each carries its creator and link, and is posted only after the owner's tap on Approve. Public logs get no titles, names or links."""
     import patterns, qa_check, reddit_scout
-    import auto_director, visual_director                 # loaded before the output is muted: they set up the real one
+    import auto_director, hook_lab, visual_director       # loaded before the output is muted: they set up the real one
     kind, handle, name = LANES[lane]; used_file = ROOT / f"state/{lane}_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
     import r2; on = r2.ready()
     try: posts = [q for q in reddit_scout.shelf() if not patterns.blocked(q.get("creator"), q["id"])] if on else []      # what harvest_vault.yml put aside comes first, also a post that was refused before the footage rules changed: it passed today's rules, and it leaves the shelf after one look
     except r2.R2Error: posts, on = [], False
+    more = redo() if on else []; posts = [*more, *(q for q in posts if q["id"] not in {m["id"] for m in more})]; keep += len(more)      # those come on top of what was asked for
     before = len(used); waited = {q["id"] for q in posts}; known = set(reddit_scout.seen()) if on else set(used); reddit_scout.SEEN.update({q["id"]: q["raw"] for q in posts if q.get("raw")}); heard = None
     for p in turns(lane) if len(posts) < 8 * keep else ():                                                      # the pillar whose turn it is first, then the others fill up
         reddit_scout.ONLY = p.get("subreddits", [])
@@ -157,7 +165,7 @@ def reddit(keep, lane="chaos"):
             try: reddit_scout.note([post["id"]])
             except r2.R2Error: pass
         try:
-            with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True, judge=post.get("judge"))
+            with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True, judge=post.get("judge"), again=post.get("redo"))
             used.append(post["id"])
             if not plan:
                 eye = ROOT / f"state/vision/reddit_{post['id']}.json"; tried.append(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else reddit_scout.REFUSED[post["id"]] if post["id"] in reddit_scout.REFUSED else "nobody could look at it"); print("passed over: " + tried[-1]); continue
@@ -173,7 +181,7 @@ def reddit(keep, lane="chaos"):
         credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
         import golden, vault; done = json.loads(plan.read_text(encoding="utf-8")); g = golden.score(video, done)      # against the owner's 10/10 benchmark (user, 2026-12-31)
         if not g["passed"]: tried.append(g["why"]); print("passed over: " + (tried[-1] if not CI else "under the benchmark")); continue
-        vid = hashlib.sha256(f"reddit_{post['id']}".encode()).hexdigest()[:16]
+        vid = hashlib.sha256((f"reddit_{post['id']}" + (f"_{len(post['redo'])}" if post.get("redo") else "")).encode()).hexdigest()[:16]      # a new line is a new clip with its own buttons
         src = [Path(s) if Path(s).is_absolute() else ROOT / s for s in {str(q.get("source") or done.get("source") or "") for q in [done, *done.get("segments", [])]} if s]; import quality_gate; facts = quality_gate.facts([f for f in src if f.is_file()]) if any(f.is_file() for f in src) else {}
         meta = {"id": vid, "channel": "channel_doomroast", "kind": kind, "title": caption, "caption": f"{caption}\n\n{credit}\n\n#funny #fails #fyp", "credit": f"{post['creator']} (r/{post['subreddit']})\n{post['url']}", "source_title": post.get("title") or "", "vibe": done.get("vibe"), "footage": {**(facts or {}), "from": post.get("title"), "channel": post["creator"], "query": f"r/{post['subreddit']}", "video": post["id"]}}
         meta["receipt"] = vault.receipt(video, done, {**meta, "credit": post["creator"]})
@@ -181,7 +189,7 @@ def reddit(keep, lane="chaos"):
             if not on: raise r2.R2Error("no vault")
             with outcome.listen(): sent = vault.deliver(video, meta, vault.features(video, meta, done))
         except (r2.R2Error, RuntimeError, OSError, subprocess.CalledProcessError, KeyError, ValueError) as x: tried.append(f"could not be put into the vault ({type(x).__name__})"); print("passed over: " + tried[-1]); continue
-        made += 1; print("sent to Telegram" if sent else "made, but not sent")
+        hook_lab.told(caption); made += 1; print("sent to Telegram" if sent else "made, but not sent")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
     try:
         if on: reddit_scout.note(used[before:]); [reddit_scout.take_off(i) for i in waited & set(used[before:])]      # the harvester must not bring them again

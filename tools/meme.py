@@ -87,7 +87,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     import caption_linter
     bad = caption_linter.problems(p.get("caption", "")) if p.get("caption_lint", True) else []
     if bad or not p.get("caption", "").strip():
-        import hook_lab; old = onscreen.quiet(p.get("caption")); new = old if old and not caption_linter.problems(old) else caption_linter.best(p.get("source_title"), p.get("top_comments", [])) or hook_lab.fresh("", branding.channel_of(p) or "channel_doomroast", title=p.get("source_title", "")) or ""; print(f'caption rejected ({"; ".join(bad) or "empty"}), ' + ("another one is used" if new else "so the video has none")); p = {**p, "caption": new}
+        import hook_lab; old = onscreen.quiet(p.get("caption")); new = old if old and not caption_linter.problems(old) else caption_linter.best(p.get("source_title"), p.get("top_comments", [])) or hook_lab.roast(title=p.get("source_title", "")) or ""; print(f'caption rejected ({"; ".join(bad) or "empty"}), ' + ("another one is used" if new else "so the video has none")); p = {**p, "caption": new}
     p = {**p, "caption": onscreen.sentence(p.get("caption"))}
     out = Path(p.get("out", f"output/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True)
     path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; segs = p["segments"]; files = [(path(s.get("source") or p["source"]), s.get("offset", p.get("offset", 0) if not s.get("source") else 0)) for s in segs]

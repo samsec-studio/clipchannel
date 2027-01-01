@@ -1,14 +1,14 @@
 """Checks and drafts the white header captions.
    python caption_linter.py "Bro Tried To Jump The Fence 😂😂😂"            what is wrong with it
    python caption_linter.py --from "Guy tries to jump a fence" [--comment "..."]   one line for that scene
-The checker is strict about form (4 to 7 words, casual, never in capitals, no label before it, at most one emoji, no robot words). It cannot know what is funny,
+The checker is strict about form (4 to 8 words, casual, never in capitals, no label before it, at most one emoji, no robot words). It cannot know what is funny,
 and it writes nothing itself: a line is written for its own scene by the model or by hand."""
 import argparse, json, re, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
 from common import FONT
 EMOJI = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
-from hook_lab import FILLER, LEAST as MIN_WORDS, MOST as MAX_WORDS, TENSE
+from hook_lab import FILLER, MEME_LEAST as MIN_WORDS, MEME_MOST as MAX_WORDS
 import onscreen
 MAX_LINES, MAX_EMOJI = 2, 1
 
@@ -52,7 +52,7 @@ def best(title, comments=()):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("caption", nargs="?"); ap.add_argument("--from", dest="title"); ap.add_argument("--comment", action="append", default=[]); a = ap.parse_args()
-    if a.title: import hook_lab; print(best(a.title, a.comment) or hook_lab.fresh("", "channel_doomroast", title=a.title) or "no line: write one for this scene")
+    if a.title: import hook_lab; print(hook_lab.roast(title=a.title, comments=a.comment) or best(a.title, a.comment) or "no line: write one for this scene")
     elif a.caption:
         p = problems(a.caption); print("fine" if not p else "rejected: " + "; ".join(p)); sys.exit(1 if p else 0)
     else: ap.print_help()

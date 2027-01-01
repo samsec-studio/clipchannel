@@ -256,8 +256,9 @@ def stock(most=6, minutes=25):
     if tried: note(tried)
     print(f"reddit: {got} posts stored" + (f", its own lists: {'refused ' + REFUSALS[0] if REFUSALS else 'yes'}, proxy: {tube_proxy.report()}" if tube_proxy.on() else "") + "".join(f", {n} {w}" for w, n in no.most_common())); return got
 
-def plan_of(url, category, permission, strict=False, judge=None):
+def plan_of(url, category, permission, strict=False, judge=None, again=None):
     """Downloads one post and writes its plan, for Doomroast only: NEARR and Lumacue take nothing from Reddit (user, 2026-12-31). strict (the cloud job): None for a clip that is poor, dull or off the subject. judge: the pillar's own question for the vision model."""
+    # again: lines this post had before; it passed the look at its footage then, and only gets a new line (render_tournament.redo). The finished video goes through every check as always
     import subprocess
     if category == "couples_meme": sys.exit("NEARR takes nothing from Reddit any more.")
     m = re.search(r"/comments/(\w+)", url)
@@ -274,12 +275,13 @@ def plan_of(url, category, permission, strict=False, judge=None):
     title, who = (post["title"], "u/" + post.get("author", "?")) if post else (i.get("title", ""), i.get("uploader"))
     subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(src)], cwd=ROOT, capture_output=True)
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)], capture_output=True, text=True).stdout or 0)
-    comments = top_comments(m[1], login()); import auto_director; pick, drafts = auto_director.best_caption(title, comments, None)
-    import visual_director
+    comments = top_comments(m[1], login()); import auto_director, hook_lab, visual_director
     seen = visual_director.judge(src, title, judge or category, title=title, channel="channel_doomroast")
-    if seen and seen["line"]: pick, drafts = seen["line"], [{"text": seen["line"]}, *drafts]
-    if strict and not (seen and seen["passed"]): src.unlink(); info.unlink(missing_ok=True); return None      # nobody looked: not taken
+    if strict and not (seen and (seen["passed"] or again is not None)): src.unlink(); info.unlink(missing_ok=True); return None      # nobody looked: not taken
     if seen and not seen["passed"]: print(f"Note: little happens on screen ({seen['score']}/100). You may want another clip.")
+    heard = ROOT / f"work/{src.stem}.json"; spoken = " ".join(q.get("text", "") for q in json.loads(heard.read_text(encoding="utf-8")).get("segments", [])) if heard.exists() else ""
+    pick = hook_lab.roast(visual_director.sheet(src), (seen or {}).get("what"), spoken, title, comments, again or ()) or (seen or {}).get("line"); drafts = [{"text": pick}] if pick else []
+    if not pick: pick, drafts = auto_director.best_caption(title, comments, None)
     plan = ROOT / f"plans/meme_reddit_{m[1]}.json"
     plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "judge": judge, "vibe": (seen or {}).get("vibe"), "keep_whole": True, "own_headline": quality_gate.HEADLINE.get(src, False), "caption": onscreen.sentence(pick), "caption_drafts": [q["text"] for q in drafts], "source_title": title, "top_comments": comments, "source_url": url, "credit": who, "permission": permission, "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
     return plan

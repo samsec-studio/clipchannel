@@ -49,7 +49,7 @@ KINDS = {      # what counts, the name of the line to write, how to write it
     "football": ("The video is football footage for an aura edit. High scores: a skill, a goal, a celebration, a stare or a walk-out with presence, a star player close to the camera. If it is not football, score under 30.",
                  "title", LINE),
     "wasted_meme": ("The video is a meme clip. High scores: a visible gag, fail, surprise or big reaction.",
-                    "caption", hook_lab.rule("channel_doomroast")),
+                    "caption", hook_lab.meme_rule()),
     "couples_meme": ("The video is a real moment between two lovers, for a warm, emotional edit with music. High scores: longing, visible affection, a reunion, a surprise that lands, tears, somebody protecting the other. If it does not show a couple, score under 50.",
                      "title", LINE),
     "stream": ("The video is a finished short clip from a livestream, a streamer or football. High scores: it builds to a shock, a fail, a skill, a goal, a big reaction or a punchline.", None, ""),
@@ -109,6 +109,10 @@ def grid(video, out, start=0.0, end=None):
     cv2.imwrite(str(out), np.vstack([np.hstack(tiles[i:i + columns]) for i in range(0, len(tiles), columns)]), [cv2.IMWRITE_JPEG_QUALITY, 85])
     return times
 
+def sheet(video):
+    """The story grid of a video that was judged already, as JPEG bytes, or None."""
+    f = ROOT / f"work/{Path(video).stem}_story_grid.jpg"; return f.read_bytes() if f.exists() else None
+
 def verdict(v):
     """A rejected clip in a few words, for the owner."""
     return f"0/100: {v['why']}" if v["why"] else f"scored {v['score']}/100, needs {MIN_SCORE}"
@@ -162,7 +166,7 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(),
     want, key, how = KINDS[kind]
     if key in ("title", "hook") and (channel or HOME.get(kind)) in routing.LINES: how = routing.LINES[channel or HOME.get(kind)]      # one sentence about this scene
     account = channel or HOME.get(kind); niche = routing.NICHE.get(account)      # what this account is about (user, 2026-12-31)
-    line_wanted = f"and {key} ({how}" + (f"; give three different drafts in a list, best first, and count the words of each: {hook_lab.LEAST} to {hook_lab.MOST}" if kind in MEMES else "") + "). " if key else ""
+    line_wanted = f"and {key} ({how}" + (f"; give three different drafts in a list, best first, and count the words of each: {hook_lab.MEME_LEAST} to {hook_lab.MEME_MOST}" if kind in MEMES else "") + "). " if key else ""
     basis = "counts what you see together with the words said" if kind in ("stream", "wasted_meme", "skit") else "counts only what you can SEE: physical action, comedy or clear emotion. People merely standing or sitting and talking score under 50"
     answers = ask("The picture is a grid of frames from one video, in time order, left to right and top to bottom. Each frame has its time in its top-left corner. " + want +
                     f" visual_score is 0 to 100 and {basis}.{SCALE} {WORTH}{PHONE if account == 'channel_doomroast' and kind in ROUGH else ''}"
@@ -459,7 +463,7 @@ def look(got, kind, key, start, end, niche=False, home=None):
     climax = at(got.get("climax_sec"), round((start + end) / 2, 2)); heroes = got.get("hero_closeups")
     drafts = got.get(key, "") if key else ""; drafts = drafts if isinstance(drafts, list) else [drafts]
     drafts = [" ".join(re.sub(r"[*_`#\"]", "", str(d)).split()) for d in drafts]      # it sometimes adds markdown
-    line = hook_lab.tensest([d for d in drafts if d and not caption_linter.problems(d) and not brain.blocked(d)] or drafts) or "" if kind in MEMES else (drafts[0] if drafts else "")
+    line = next((d for d in drafts if hook_lab.joke(d, got.get("what"))), "") if kind in MEMES else (drafts[0] if drafts else "")
     if key in ("title", "hook") and (home or HOME.get(kind)) in routing.LINES: line = routing.title(line, None, home or HOME.get(kind)) if line else None
     elif key == "title": line = hook_lab.good_line(line, 60)
     elif not key: line = None
