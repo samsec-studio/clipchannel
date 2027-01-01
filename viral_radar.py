@@ -33,12 +33,15 @@ def captions(vid):
     if not (out.exists() and info.exists()):
         if none.exists() and time.time() - none.stat().st_mtime < 3600: return None
         RADAR.mkdir(parents=True, exist_ok=True); out.parent.mkdir(exist_ok=True)
+        import open_video, os
+        if os.environ.get("GITHUB_ACTIONS") and (had := open_video.known(vid)): info.write_text(json.dumps(had[0], ensure_ascii=False), encoding="utf-8"); out.write_text(json.dumps({"source": "youtube captions", "segments": had[1]}, ensure_ascii=False), encoding="utf-8"); return had[1]      # asked once, kept in the vault
         c = e = ""
         if not (info.exists() and vtt.exists()): c, _, e = ytdlp("--no-playlist", "--no-warnings", "--socket-timeout", "20", "--write-auto-subs", "--write-subs", "--sub-lang", "en", "--sub-format", "vtt", "--write-info-json", "--skip-download", "-o", "temp/radar/%(id)s", f"https://www.youtube.com/watch?v={vid}", timeout=150)
         if not (info.exists() and vtt.exists()):
             if e.strip(): print(f"  captions of {vid}: {e.strip().splitlines()[-1][:160]}", flush=True)
             none.touch(); return None
         out.write_text(json.dumps({"source": "youtube captions", "segments": sw.parse_vtt(vtt)}, ensure_ascii=False), encoding="utf-8")
+        if os.environ.get("GITHUB_ACTIONS"): open_video.keep(vid, json.loads(info.read_text(encoding="utf-8")), json.loads(out.read_text(encoding="utf-8"))["segments"])
     return json.loads(out.read_text(encoding="utf-8"))["segments"]
 
 def keywords(text):

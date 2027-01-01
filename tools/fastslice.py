@@ -13,6 +13,9 @@ def info(url):
 def _info(url):
     k = tube_proxy.key_of([url])
     if url in INFO and tube_proxy.old(k): INFO.pop(url); tube_proxy.pick(k, renew=True)      # the links belong to an address that is about to go
+    if url not in INFO and tube_proxy.free():                              # first the open servers, which need nothing from YouTube (user, 2027-01-01)
+        import open_video
+        if d := open_video.info(k): INFO[url] = d
     if url not in INFO:
         for i in range(3):                                                 # YouTube sometimes answers with nothing
             c, o, e = ytdlp("--no-playlist", "--no-warnings", "--socket-timeout", "20", "-J", url, timeout=75)
@@ -25,7 +28,7 @@ def _info(url):
 def seed(url, d):
     """The details yt-dlp gave a moment ago together with the captions: asking again would cost another 4 to 5 MB."""
     k = tube_proxy.key_of([url])
-    if not d.get("formats") or tube_proxy.old(k): return
+    if not d.get("formats") or tube_proxy.old(k) or tube_proxy.free(): return      # in the free mode the open servers are asked first
     for f in d["formats"]: f["of"] = k
     INFO[url] = d
 
@@ -114,7 +117,7 @@ def stream_part(f, a, b, to):
 def part(f, a, b, to):
     if str(f.get("protocol")).startswith("m3u8"): return stream_part(f, a, b, to)
     ix, head = (cues if f.get("ext") == "webm" else index)(f); want = [s for i, s in enumerate(ix) if s[0] < b and (i + 1 == len(ix) or ix[i + 1][0] > a)]; lo, hi = want[0][1], want[-1][2]; step = 400_000                 # small requests: YouTube slows down big ones
-    with cf.ThreadPoolExecutor(5) as ex: data = b"".join(ex.map(lambda x: get(f, x, min(hi, x + step - 1)), range(lo, hi + 1, step)))
+    with cf.ThreadPoolExecutor(3 if f.get("of") == "open" else 5) as ex: data = b"".join(ex.map(lambda x: get(f, x, min(hi, x + step - 1)), range(lo, hi + 1, step)))
     to.write_bytes(head + data); return want[0][0], len(head) + len(data)
 
 def fetch(url, a, b, out, height=1440, least=1080):
@@ -122,7 +125,12 @@ def fetch(url, a, b, out, height=1440, least=1080):
     import quality_gate; height = quality_gate.cap(height)                 # never more than 1080 lines (user, 2026-12-31), through the paid proxy 720 (user, 2027-01-01)
     for i in range(4):
         try: return _fetch(url, a, b, out, height if i < 2 else min(height, 1080), least)
-        except Refused as x: print(f"  YouTube refused a link, asking for a new one ({i + 1})", flush=True); INFO.pop(url, None); tube_proxy.on() and tube_proxy.pick(tube_proxy.key_of([url]), renew=True); time.sleep(4 * (i + 1)); last = x
+        except RuntimeError as x:
+            F = (INFO.get(url) or {}).get("formats") or [{}]
+            if F[0].get("of") != "open" and not isinstance(x, Refused) or i == 3: raise
+            if F[0].get("of") == "open":                                   # that server does not manage it: the next one, then the tunnel
+                import open_video; open_video.failed(F[0]["server"]); INFO.pop(url, None); last = x; continue
+            print(f"  YouTube refused a link, asking for a new one ({i + 1})", flush=True); INFO.pop(url, None); tube_proxy.on() and tube_proxy.pick(tube_proxy.key_of([url]), renew=True); time.sleep(4 * (i + 1)); last = x
     raise last
 
 def _fetch(url, a, b, out, height, least=1080):

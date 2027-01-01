@@ -57,7 +57,8 @@ def options(url, folder):
     f = Path(folder) / "proxy.conf"; f.write_text(f"--proxy {shlex.quote(url)}\n", encoding="utf-8"); f.chmod(0o600); return ["--config-locations", str(f)]
 def handlers(key): u = pick(key); return [urllib.request.ProxyHandler({"http": u, "https": u})]
 def opener(key):
-    """Opens web addresses of one video through its proxy; without a proxy the ordinary way."""
+    """Opens web addresses of one video through its proxy; without a proxy the ordinary way. "open": an open server (open_video), always directly."""
+    if key == "open": import open_video; return open_video.open_
     if not on(): return urllib.request.urlopen
     return urllib.request.build_opener(*handlers(key)).open
 
