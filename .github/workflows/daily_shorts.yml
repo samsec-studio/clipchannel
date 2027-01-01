@@ -5,6 +5,7 @@ on:
   # and the Reddit memes. It never posts: Cloudflare does, after your tap in Telegram (CLOUDFLARE_SETUP.md).
   schedule:
     - cron: "0 5 * * *"
+    - cron: "20 8 2 1 *"      # once, on 2 January 2027: Google's free answers start anew at 08:00 UTC, and the evening before they were used up. Take this line out afterwards
   push:
     tags: ["test-run-*"]            # a test run without the website: git tag test-run-1 && git push origin test-run-1. It never uploads
   workflow_dispatch:

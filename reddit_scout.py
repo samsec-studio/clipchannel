@@ -227,6 +227,7 @@ MUTE = "the clip has no sound of its own"
 SHELF, KNOWN = "raw/channel_doomroast/reddit/", "state/reddit_seen.json"    # clean posts that wait for the next days (private, with their credit), and the numbers of all posts that were tried or used
 def seen(): import r2; return r2.get_json(KNOWN) or []
 def note(ids): import r2; r2.put_json(KNOWN, list(dict.fromkeys([*seen(), *ids]))[-1500:])
+def unnote(pid): import r2; r2.put_json(KNOWN, [i for i in seen() if i != pid])
 def shelf():
     """[{the entry of posts(), "raw": what Reddit says about the post}] of the posts that wait in the vault, oldest first."""
     import r2; L = [d for _, k in sorted((at, k) for k, _, at in r2.listing(SHELF) if k.endswith(".json")) if isinstance(d := r2.get_json(k), dict) and re.fullmatch(r"\w+", str(d.get("id")))]; return sorted(L, key=lambda d: not d.get("drop"))      # what the user sent with /drop first

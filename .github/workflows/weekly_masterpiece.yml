@@ -4,6 +4,7 @@ on:
   # Nothing is posted. To pause it, set the repository variable WEEKLY_MASTERPIECE to "off".
   schedule:
     - cron: "0 4 * * 6"
+    - cron: "10 8 2 1 *"      # once, on 2 January 2027, after the free AI answers start anew. Take this line out afterwards
   workflow_dispatch:
 permissions:
   contents: read

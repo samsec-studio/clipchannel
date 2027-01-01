@@ -5,7 +5,7 @@
    python render_tournament.py all --niche football --review          the same, but the winners only go to Telegram: never posted, never queued
    python render_tournament.py chaos --keep 2                         Reddit fails, chaos and instant karma for Doomroast, to Telegram with Approve and Reject; the creator's name and link stand in every caption
 The score is about picture and sound: the quality check, sharpness, movement, cuts on the beat, loudness. It cannot tell which moment is funnier."""
-import argparse, hashlib, json, os, shutil, subprocess, sys, time
+import argparse, hashlib, json, os, re, shutil, subprocess, sys, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import notify, outcome, outlier_multiplier, vault_scheduler, youtube_scheduler as yts
@@ -160,7 +160,10 @@ def reddit(keep, lane="chaos"):
         if len(posts) >= 8 * keep: break
     reddit_scout.ONLY = []
     print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [heard and outcome.reason(heard.text()) or f"no {name} post that was not used before"]
-    import refused
+    import refused; unseen = []
+    def blind():
+        """The free AI answers of the day are used up: this post was not looked at, so it is not used up either (2027-01-01: fifteen posts were lost that way)."""
+        if re.search(r"nobody could|no vision model", tried[-1]): unseen.append(post["id"]); return True
     def no(why): tried.append(why); refused.note("channel_doomroast", post["id"], post.get("title"), why, "meme", source=post.get("subreddit"))
     import together; ready = {}; line_up = posts[:10 + 5 * keep]
     def planned(post):
@@ -176,19 +179,27 @@ def reddit(keep, lane="chaos"):
             plan = together.value(ready[post["id"]], lambda: planned(post))
             used.append(post["id"])
             if not plan:
-                eye = ROOT / f"state/vision/reddit_{post['id']}.json"; no(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else reddit_scout.REFUSED[post["id"]] if post["id"] in reddit_scout.REFUSED else "nobody could look at it"); print("passed over: " + tried[-1]); continue
+                eye = ROOT / f"state/vision/reddit_{post['id']}.json"; no(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else reddit_scout.REFUSED[post["id"]] if post["id"] in reddit_scout.REFUSED else "nobody could look at it"); print("passed over: " + tried[-1])
+                if blind(): break
+                continue
             subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa"], cwd=ROOT, check=True, capture_output=CI)
             video = ROOT / f"output/{plan.stem}.mp4"
             if bad := qa_check.failed(qa_check.check(video, quiet=True)): no(bad[0]); print("passed over: " + tried[-1]); continue
             who = visual_director.cleared(video)
-            if not who["passed"]: no(who["why"]); print("passed over: " + tried[-1]); continue
+            if not who["passed"]:
+                no(who["why"]); print("passed over: " + tried[-1])
+                if blind(): break
+                continue
         except (SystemExit, subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x:
             if isinstance(x, SystemExit) and "Requested format is not available" in str(x): used.append(post["id"])      # it will never be bigger: not one of tomorrow's places again
             no(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else outcome.crash(x))); print("passed over: " + tried[-1] + (outcome.network(x) if isinstance(x, SystemExit) else "")); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
         found = post.get("found"); place = post["creator"] if found else f"{post['creator']} (r/{post['subreddit']})"; credit = f"{'found on' if found else 'credit:'} {place}\n{post['url']}"      # a Telegram channel only passes videos on, so it is not called their maker
         import golden, vault; done = json.loads(plan.read_text(encoding="utf-8")); g = golden.score(video, done)      # against the owner's 10/10 benchmark (user, 2026-12-31)
-        if not g["passed"]: no(g["why"]); print("passed over: " + (tried[-1] if not CI else "under the benchmark")); continue
+        if not g["passed"]:
+            no(g["why"]); print("passed over: " + (tried[-1] if not CI else "under the benchmark"))
+            if blind(): break
+            continue
         import watch
         if bad := [w for w in watch.problems(watch.look(video, done)) if "nothing happens" not in w]: no(bad[0]); print("passed over: " + tried[-1]); continue      # a meme stays as long as its maker made it
         vid = hashlib.sha256((f"reddit_{post['id']}" + (f"_{len(post['redo'])}" if post.get("redo") else "")).encode()).hexdigest()[:16]      # a new line is a new clip with its own buttons
@@ -200,6 +211,13 @@ def reddit(keep, lane="chaos"):
             with outcome.listen(): sent = vault.deliver(video, meta, vault.features(video, meta, done))
         except (r2.R2Error, RuntimeError, OSError, subprocess.CalledProcessError, KeyError, ValueError) as x: no(f"could not be put into the vault ({type(x).__name__})"); print("passed over: " + tried[-1]); continue
         hook_lab.told(caption); made += 1; print("sent to Telegram" if sent else "made, but not sent")
+    if unseen:
+        print("the free AI answers of today are used up: what nobody saw waits for the next run"); used = [i for i in used if i not in unseen]
+        try: [reddit_scout.unnote(i) for i in unseen]
+        except r2.R2Error: print("the vault did not answer, so a post nobody saw stays marked")
+    left = [m for m in more if m["id"] in unseen or m["id"] not in used]     # to be drawn again and not reached, or not seen
+    try: left and r2.put_json(REDO, left)
+    except r2.R2Error: print("the vault did not answer, so the list of posts to draw again is lost")
     used_file.parent.mkdir(exist_ok=True); used_file.write_text(json.dumps(used[-500:]), encoding="utf-8")
     try:
         if on: reddit_scout.note(used[before:]); [reddit_scout.take_off(i) for i in waited & set(used[before:])]      # the harvester must not bring them again

@@ -38,7 +38,8 @@ def pause(code, text):
 
 def ask(key, prompt, image=None, models=None, now=time.time, sleep=time.sleep, patience=None, **film):
     """A dict, or None when no model answers in time. Refused when the key is not accepted."""
-    return turns(lambda m: read(call(key, m, prompt, image, **({"timeout": 150, **film} if film else {}))), models or MODELS, now, sleep, PATIENCE if patience is None else patience)
+    models = models or (MODELS if image is None else tuple(m for m in MODELS if m != SCREENER))      # Gemma judges no picture unless it is asked by name: how strict it is there was never measured
+    return turns(lambda m: read(call(key, m, prompt, image, **({"timeout": 150, **film} if film else {}))), models, now, sleep, PATIENCE if patience is None else patience)
 
 def turns(run, models, now, sleep, patience):
     """run(model) with the first model that is not resting; waits for one when all of them rest."""
