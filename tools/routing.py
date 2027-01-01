@@ -27,7 +27,7 @@ OFF = {      # what a title gives away before anything is downloaded
     "channel_doomroast": r"speech|concert|award show|choir|podcast|lo-?fi|romantic|wedding|proposal"}
 
 _SET = json.loads((Path(__file__).resolve().parent.parent / "config/vault_sources.json").read_text(encoding="utf-8")); LEAST = float(_SET["quality"]["niche_least"])      # of 10: how well a clip must fit its account (user: 8 on 2026-12-31, 6.5 since 2027-01-01, because the taps on Approve and Reject decide the rest)
-PICKED = {m[1] for g in _SET.get("youtube_cloud", {}).get("streams", []) for u in g.get("urls", []) if (m := re.search(r"(?:v=|youtu\.be/|live/)([\w-]{11})", u))}      # the Speed and Kai streams the user chose
+PICKED = {m[1] for g in _SET.get("youtube_cloud", {}).get("streams", []) if not g.get("usual") for u in g.get("urls", []) if (m := re.search(r"(?:v=|youtu\.be/|live/)([\w-]{11})", u))}      # the Speed and Kai streams the user chose; "usual": other streamers, with the marks of everybody
 PICKED_SCORE, PICKED_NICHE = _SET["quality"]["picked_score"], float(_SET["quality"]["picked_niche"])      # their own marks (user, 2027-01-01): 70 of 100 instead of 82, 6 of 10 instead of 6.5. Nothing else gets them
 def picked(what):
     """Is this footage from one of the streams the user picked? what: a plan (its source_video) or a file cut from a stream (its name starts with the video)."""

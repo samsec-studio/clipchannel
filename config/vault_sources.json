@@ -6,7 +6,10 @@
   {"name": "speed 1", "most": 12, "urls": ["https://www.youtube.com/watch?v=VnK2QEnDGjw"]},
   {"name": "kai", "most": 10, "urls": ["https://www.youtube.com/watch?v=EvQsm3loY4I", "https://www.youtube.com/watch?v=TyuRq9LhaGo"]},
   {"name": "speed 2", "most": 12, "urls": ["https://www.youtube.com/watch?v=QZqOLX2VQy4"]},
-  {"name": "speed 3", "most": 12, "urls": ["https://www.youtube.com/watch?v=QmMJgqAf_vk"]}]},
+  {"name": "speed 3", "most": 12, "urls": ["https://www.youtube.com/watch?v=QmMJgqAf_vk"]},
+  {"name": "druski", "usual": true, "most": 9, "urls": ["https://www.youtube.com/watch?v=KWYO6FiYZ4g", "https://www.youtube.com/watch?v=HgT8q2nj6Bg", "https://www.youtube.com/watch?v=DkaSy_wnG5k"]},
+  {"name": "caseoh", "usual": true, "most": 8, "urls": ["https://www.youtube.com/watch?v=HkvosUZZsF4"]},
+  {"name": "fanum", "usual": true, "most": 6, "urls": ["https://www.youtube.com/watch?v=eeB4ruWBre8", "https://www.youtube.com/watch?v=XNEIGhaTdsU"]}]},
  "_twitch_clips": "What harvest_vault.yml takes from Twitch for Doomroast, free and without the proxy (fetch_vault.py --twitch; user, 2027-01-01). streamers: whose most watched clips of the last 24 hours are asked for, then those of the week; seconds = how long a clip may be; telegram: public channels whose newest posts link to Twitch clips; a_run = packages in one run, each = of one streamer, looks = clips that are downloaded and looked at, most = packages that may wait. A clip needs views_a_day like every streamer video.",
  "twitch_clips": {"a_run": 6, "each": 3, "looks": 30, "seconds": [15, 45], "most": 20, "telegram": ["livestreamfail"], "streamers": [
   {"name": "Speed", "full": "IShowSpeed", "login": "ishowspeed"},
@@ -26,6 +29,9 @@
   "keywords": ["scenepack 4k", "twixtor 1080p", "kdrama scenepack", "anime twixtor 4k", "football clips 4k", "action scenepack 1080p"],
   "members": 3000, "files": 100, "days": 14, "fitting": 3, "every_days": 3
  },
+ "_telegram_memes": "Funny videos for Doomroast's memes from the open pages of big public Telegram channels (tools/tg_memes.py; user, 2027-01-01). channels: read each time; keywords: tg_channels.py searches them; members = subscribers at least; seconds = length of a video; a_run = videos in one run, each = of one channel.",
+ "telegram_memes": {"channels": ["funnyvideos", "shitpost", "fails"], "members": 10000, "days": 7, "a_run": 4, "each": 2, "pages": 8, "seconds": [8, 60],
+  "keywords": ["instant karma videos", "fails and karma", "dark humor memes", "dank memes videos", "ishowspeed clips", "kai cenat clips", "streamer clips", "funny videos mp4"]},
  "telegram_channels": [
   {"name": "ScenepacksbyBeneG"},
   {"name": "UnrealScenepacks"},

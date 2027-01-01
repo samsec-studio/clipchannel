@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 FILE, STATE = ROOT / "config/discovered_tg_channels.json", "state/tg_channels.json"
-RULES = {"keywords": [], "members": 3000, "files": 100, "days": 14, "fitting": 3, "every_days": 3, "again_days": 30, "look_at": 12, "in_a_run": 8}
+RULES = {"keywords": [], "members": 3000, "files": 100, "days": 14, "fitting": 3, "every_days": 3, "again_days": 30, "look_at": 12, "in_a_run": 8, "words": 8}
 PAUSE = 5                                                                  # seconds between two questions to Telegram
 
 def rules(): return {**RULES, **json.loads((ROOT / "config/vault_sources.json").read_text(encoding="utf-8")).get("telegram_discovery", {})}
@@ -46,15 +46,17 @@ def judge(c, ch, fits, now, pause=time.sleep):
     return "" if good >= r["fitting"] else "no raw 1080p packs", facts
 
 def discover(c, fits, own, now=None, pause=time.sleep):
-    """Searches and checks when it is time again. fits(message): why a file is not worth its download, or "". Returns (the list, whether Telegram asked for a pause)."""
+    """Searches and checks when it is time again: at most "words" questions, the words that were not asked for the longest time first, those of tg_memes.py among them (their channels are only noted here and read through their open pages). fits(message): why a file is not worth its download, or "". Returns (the list, whether Telegram asked for a pause)."""
     from telethon.errors import FloodError, RPCError
     from telethon.tl.functions.contacts import SearchRequest
     now = now or datetime.now(timezone.utc); t = now.timestamp(); r = rules(); st = load()
-    if not r["keywords"] or t - st["searched"] < r["every_days"] * 86400: return st, False
+    import tg_memes; fun = tg_memes.rules(); mine = {w: True for w in fun["keywords"]}; asked = st.setdefault("asked", {}); words = sorted([*fun["keywords"], *r["keywords"]], key=lambda w: asked.get(w, 0))[:r["words"]]
+    if not words or t - st["searched"] < r["every_days"] * 86400: return st, False
     st["searched"] = t; keep(st); found, why, new, stop = {}, {}, 0, False      # written down first: a run that breaks off does not search again at once
     st["refused"] = {n: x for n, x in st["refused"].items() if t - x < r["again_days"] * 86400}
     try:
-        for w in r["keywords"]:
+        for w in words:
+            asked[w] = t
             try: got = c(SearchRequest(q=w, limit=20)).chats
             except RPCError as x:
                 if isinstance(x, FloodError): raise
@@ -62,7 +64,9 @@ def discover(c, fits, own, now=None, pause=time.sleep):
             pause(PAUSE)
             for ch in got:
                 n = name_of(ch) if getattr(ch, "broadcast", False) and not any(getattr(ch, k, False) for k in ("scam", "fake", "restricted")) else None
-                if n and n.lower() not in own and n.lower() not in st["refused"] and t - (st["channels"].get(n) or {}).get("checked", 0) > r["again_days"] * 86400: found[n] = (ch, w)
+                if n and w in mine:
+                    if (ch.participants_count or 0) >= fun["members"]: st.setdefault("memes", {})[n] = {**st.get("memes", {}).get(n, {}), "members": ch.participants_count, "from": w}
+                elif n and n.lower() not in own and n.lower() not in st["refused"] and t - (st["channels"].get(n) or {}).get("checked", 0) > r["again_days"] * 86400: found[n] = (ch, w)
         for n, (ch, w) in sorted(found.items(), key=lambda q: -(q[1][0].participants_count or 0))[:r["look_at"]]:
             try: no, facts = judge(c, ch, fits, now, pause)
             except FloodError: raise
@@ -71,7 +75,7 @@ def discover(c, fits, own, now=None, pause=time.sleep):
             else: new += n not in st["channels"]; st["channels"][n] = {**st["channels"].get(n, {}), **facts, "checked": round(t), "from": w}
             pause(PAUSE)
     except FloodError: stop = True; print("telegram: asks for a pause, so that is all for today", flush=True)
-    keep(st); print(f"telegram: {len(found)} new channels found, {new} taken" + "".join(f", {k} {w}" for w, k in why.items()), flush=True); return st, stop
+    keep(st); print(f"telegram: {len(found)} new channels found, {new} taken, {len(st.get('memes', {}))} with funny videos known" + "".join(f", {k} {w}" for w, k in why.items()), flush=True); return st, stop
 
 if __name__ == "__main__":
     import r2

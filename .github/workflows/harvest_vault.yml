@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "What to harvest. youtube test: one short part through the free tunnel; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
+        description: "What to harvest. memes: Reddit posts and the videos of Telegram meme channels; youtube test: one short part through the free tunnel; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
         type: choice
         options: [all, mega, twitch, youtube, youtube test, link test, mega check]
         default: all
@@ -122,7 +122,7 @@ jobs:
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   reddit:
     name: Reddit posts
-    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' }}
+    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' || inputs.only == 'memes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     concurrency:
@@ -149,13 +149,15 @@ jobs:
           mkdir -p temp logs work state source
           python reddit_scout.py --stock > logs/reddit.txt 2>&1 || python tools/outcome.py logs/reddit.txt
           grep -E "^reddit: ([0-9]+ posts stored|enough|[0-9]+ of its own lists|its own lists)" logs/reddit.txt | tee counts.txt || true      # numbers only
-          { echo "## Reddit"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
+          python tools/tg_memes.py > logs/memes.txt 2>&1 || python tools/outcome.py logs/memes.txt      # open pages of Telegram channels: no login, no proxy
+          grep -E "^memes: " logs/memes.txt | tee -a counts.txt || true      # numbers only
+          { echo "## Reddit and memes"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   youtube:                          # slices of 20 seconds from the user's streams for Doomroast, through a free Cloudflare WARP tunnel on the machine itself (user, 2027-01-01: nothing is paid any more). Without the tunnel nothing is asked
     name: YouTube
-    if: ${{ inputs.only != 'link test' && inputs.only != 'mega check' && inputs.only != 'mega' && inputs.only != 'twitch' }}
+    if: ${{ inputs.only != 'link test' && inputs.only != 'mega check' && inputs.only != 'mega' && inputs.only != 'twitch' && inputs.only != 'memes' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     concurrency:

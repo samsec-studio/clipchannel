@@ -178,12 +178,12 @@ def reddit(keep, lane="chaos"):
             if isinstance(x, SystemExit) and "Requested format is not available" in str(x): used.append(post["id"])      # it will never be bigger: not one of tomorrow's places again
             tried.append(outcome.reason(x) or (outcome.NO_VIDEO if isinstance(x, SystemExit) else outcome.crash(x))); print("passed over: " + tried[-1] + (outcome.network(x) if isinstance(x, SystemExit) else "")); continue
         caption = json.loads(plan.read_text(encoding="utf-8"))["caption"]
-        credit = f"credit: {post['creator']} (r/{post['subreddit']})\n{post['url']}"
+        found = post.get("found"); place = post["creator"] if found else f"{post['creator']} (r/{post['subreddit']})"; credit = f"{'found on' if found else 'credit:'} {place}\n{post['url']}"      # a Telegram channel only passes videos on, so it is not called their maker
         import golden, vault; done = json.loads(plan.read_text(encoding="utf-8")); g = golden.score(video, done)      # against the owner's 10/10 benchmark (user, 2026-12-31)
         if not g["passed"]: tried.append(g["why"]); print("passed over: " + (tried[-1] if not CI else "under the benchmark")); continue
         vid = hashlib.sha256((f"reddit_{post['id']}" + (f"_{len(post['redo'])}" if post.get("redo") else "")).encode()).hexdigest()[:16]      # a new line is a new clip with its own buttons
         src = [Path(s) if Path(s).is_absolute() else ROOT / s for s in {str(q.get("source") or done.get("source") or "") for q in [done, *done.get("segments", [])]} if s]; import quality_gate; facts = quality_gate.facts([f for f in src if f.is_file()]) if any(f.is_file() for f in src) else {}
-        meta = {"id": vid, "channel": "channel_doomroast", "kind": kind, "title": caption, "caption": f"{caption}\n\n{credit}\n\n#funny #fails #fyp", "credit": f"{post['creator']} (r/{post['subreddit']})\n{post['url']}", "source_title": post.get("title") or "", "vibe": done.get("vibe"), "footage": {**(facts or {}), "from": post.get("title"), "channel": post["creator"], "query": f"r/{post['subreddit']}", "video": post["id"]}}
+        meta = {"id": vid, "channel": "channel_doomroast", "kind": kind, "title": caption, "caption": f"{caption}\n\n{credit}\n\n#funny #fails #fyp", "credit": f"{place}\n{post['url']}", "source_title": post.get("title") or "", "vibe": done.get("vibe"), "footage": {**(facts or {}), "from": post.get("title"), "channel": post["creator"], "query": post["creator"].split()[0] if found else f"r/{post['subreddit']}", "video": post["id"]}}
         meta["receipt"] = vault.receipt(video, done, {**meta, "credit": post["creator"]})
         try:                                                               # into the vault, with Approve and Reject like every other clip (user, 2027-01-01): a tap puts it into the three queues, its credit stands in every caption
             if not on: raise r2.R2Error("no vault")

@@ -261,8 +261,8 @@ def plan_of(url, category, permission, strict=False, judge=None, again=None):
     # again: lines this post had before; it passed the look at its footage then, and only gets a new line (render_tournament.redo). The finished video goes through every check as always
     import subprocess
     if category == "couples_meme": sys.exit("NEARR takes nothing from Reddit any more.")
-    m = re.search(r"/comments/(\w+)", url)
-    if not m: sys.exit("That is not a Reddit post address.")
+    import tg_memes; m = re.search(r"/comments/(\w+)", url) or (None, tg_memes.post_of(url))      # a video from a public Telegram channel lies on the same shelf
+    if not m[1]: sys.exit("That is not a Reddit post address.")
     try: post = SEEN.get(m[1]) or next(iter(pullpush(ids=m[1])), None)
     except (OSError, ValueError, KeyError) as x: post = None; print(f"Pullpush gave no details for this post ({why(x)}).")
     if post and post.get("over_18"): sys.exit("That post is marked adults only, so nothing was downloaded.")
