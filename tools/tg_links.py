@@ -18,7 +18,7 @@ class Limit(Later): "Mega gives this machine nothing more for now: everything el
 
 def tools():
     """The services this machine has a program for."""
-    return {s for s, there in (("mega", shutil.which("curl") and shutil.which("openssl")), ("drive", importlib.util.find_spec("gdown"))) if there}
+    return {s for s, there in (("mega", shutil.which("curl") and shutil.which("openssl")), ("drive", importlib.util.find_spec("gdown")), ("pixel", True), ("mediafire", True)) if there}
 
 def one(url):
     """(service, id, key) of an address, or None."""
@@ -26,6 +26,7 @@ def one(url):
     if q := DRIVE.search(url): return "drive", q[1] or q[2], ""
     if q := MEGAS.search(url): return "megafolder", q[1] or q[3], (q[2] or q[4]) + (f"/{q[5]}/{q[6]}" if q[6] else "")
     if q := DRIVES.search(url): return "drivefolder", q[1], ""
+    import hosts; return hosts.one(url)                                    # Pixeldrain and MediaFire
 
 def mark(q): return "tl_" + hashlib.sha1(f"{q[0]}:{q[1]}".encode()).hexdigest()[:20]
 
@@ -87,10 +88,12 @@ def named(a, key):
 KNOWN = {}                                                                  # length in seconds of the videos that were listed, by their mark
 def tree(q):
     """Everything in a public Mega folder or behind a link to one file: [{"link", "name", "path", "size", "media"}], all sizes and kinds, subfolders too. None: gone or private. Only the list is fetched."""
-    import pyaes
     def note(L):
         for x in L: KNOWN[mark(x["link"])] = (x["media"] or (0, 0, 0))[2]
         return L
+    if not q[0].startswith("mega"):
+        import hosts; L = hosts.listing(q); return None if L is None else note(L)
+    import pyaes
     _, id_, key = q; fold = lambda k: bytes(x ^ y for x, y in zip(k[:16], k[16:]))
     if q[0] == "mega":
         got = mega({"a": "g", "p": id_})
@@ -144,15 +147,20 @@ def from_mega(q, to):
     return good
 
 class Remote:
-    """A Mega file in the place of a Telegram client: telethon_harvester.grab fetches a small one whole and of a long pack only the busiest seconds, so 400 MB of 8 GB are enough."""
+    """A file on Mega or one of tools/hosts.py in the place of a Telegram client: telethon_harvester.grab fetches a small one whole and of a long pack only the busiest seconds, so 400 MB of 8 GB are enough."""
     def __init__(self, q):
-        self.link = q
-        if not (A := address(q)): raise Later("gone")
-        self.url, self.size, self.key, self.nonce = A
+        self.link = q; self.key = None
+        if q[0] != "mega": import hosts; A = hosts.address(q)
+        else: A = address(q)
+        if not A: raise Later("gone")
+        self.url, self.size, *rest = A
+        if rest: self.key, self.nonce = rest
     def download_media(self, media, to):
-        if not from_mega(self.link, __import__("pathlib").Path(to)): raise Later("the download stopped")
+        import hosts
+        if not (from_mega if self.key else hosts.save)(self.link, __import__("pathlib").Path(to)): raise Later("the download stopped")
     def iter_download(self, media, offset=0, request_size=0, file_size=0):
         at = offset
+        if not self.key: import hosts; yield from hosts.chunks(self.url, self.link[0], offset, self.size, request_size); return
         try:
             with urllib.request.urlopen(urllib.request.Request(f"{self.url}/{offset}-{self.size - 1}", headers={"User-Agent": AGENT}), timeout=60) as r:
                 while b := r.read(request_size):
@@ -174,6 +182,11 @@ def look(q):
         got = mega({"a": "g", "p": id_})
         if got is None: return "the linked file is gone"
         name, size = "", got.get("s")
+    elif service != "drive":
+        L = tree(q)
+        if not L: return "the linked file is gone"
+        if not VIDEO.search(L[0]["name"]): return "the linked file is no single video"
+        size = L[0]["size"]
     else:
         r = ask(f"https://drive.usercontent.google.com/download?id={id_}&export=download&confirm=t")
         if r is None: return "the linked file is gone or private"
@@ -187,8 +200,9 @@ def look(q):
 def fetch(q, to):
     """Downloads one looked-at file to `to`. "" when it is there and a video, else why not."""
     service, id_, key = q; env, cmd = plain_env(), None
-    if service != "mega": cmd = [sys.executable, "-m", "gdown", "--quiet", "--no-cookies", "--user-agent", AGENT, "-O", str(to), f"https://drive.google.com/uc?id={id_}"]
-    try: done = from_mega(q, to) if not cmd else subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=SLOW, cwd=to.parent).returncode == 0 and to.exists()
+    if service == "drive": cmd = [sys.executable, "-m", "gdown", "--quiet", "--no-cookies", "--user-agent", AGENT, "-O", str(to), f"https://drive.google.com/uc?id={id_}"]
+    import hosts
+    try: done = (from_mega if service == "mega" else hosts.save)(q, to) if not cmd else subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=SLOW, cwd=to.parent).returncode == 0 and to.exists()
     except (subprocess.TimeoutExpired, OSError): done = False
     if not done: to.unlink(missing_ok=True); raise Later("the download stopped")
     with open(to, "rb") as f: head = f.read(12)

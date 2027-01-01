@@ -266,10 +266,10 @@ def look(c, st, yes=True):
 def linked(q, st, to, most):
     """(why a linked file is of no use or "", its files, its SHA-256): asked about, fetched, measured like a file on Telegram, and a long one cut to its busiest stretches. Raises tg_links.Later when it may be tried again."""
     _, m, k, *_ = q; st["links"][k] = st["links"].get(k, 0) + 1; keep(st)
-    if m.link[0] == "mega" and not tg_links.look(m.link):                  # a long pack is read in pieces, nothing of it that is not needed
-        if "/" not in m.link[2]: tg_links.tree(m.link)
+    if not tg_links.look(m.link):                  # a long pack is read in pieces, nothing of it that is not needed
+        if m.link[0] == "mega" and "/" not in m.link[2]: tg_links.tree(m.link)
         far = tg_links.Remote(m.link); long = tg_links.KNOWN.get(k) or 0
-        if far.size > PART * 1.25 and long and (F := stretches(far, types.SimpleNamespace(file=types.SimpleNamespace(size=far.size), media=None), to, most)):
+        if far.size > PART * 1.25 and (long or m.link[0] != "mega" and PACK.search(getattr(m, "part", "") or words(m))) and (F := stretches(far, types.SimpleNamespace(file=types.SimpleNamespace(size=far.size), media=None), to, most)):
             st["links"][k] = tg_links.TRIES; m.file = tg_links.about(F[0]); no = "not a video file" if not m.file else fits(m.file) or wanted({"home": 1}, m) or ("a whole film or episode" if long > PLAIN and not PACK.search(getattr(m, "part", "") or words(m)) else "")
             return (no, [], "") if no else ("", F, hashlib.sha256("".join(map(digest, F)).encode()).hexdigest())
     no = tg_links.look(m.link) or tg_links.fetch(m.link, to); st["links"][k] = tg_links.TRIES      # an answer, whatever it is: never again

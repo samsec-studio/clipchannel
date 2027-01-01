@@ -1,17 +1,20 @@
-"""The user's own list of public Mega links with scene packs (2027-01-01), beside what Telegram posts link to.
+"""The user's own list of public links with scene packs (2027-01-01), beside what Telegram posts link to: Mega, Google Drive, Pixeldrain and MediaFire, files and folders (tools/tg_links.py, tools/hosts.py). TeraBox and Gofile are left alone.
    python tools/mega_sources.py --check      reads the lists of files only (no video) of the links in the vault's state/mega_links.json and writes state/mega_report.json there
    python tools/mega_sources.py --yes        fetches packs from state/mega_sources.json into the shot library, through the same checks as every other pack (GitHub only, harvest_vault.yml)
-The links are keys to somebody's files and the repository is public: they live in the private vault alone, and logs get numbers only. Mega is asked directly, never through the paid proxy.
+   python tools/mega_sources.py --add nearr kdrama "Queen of Tears" LINK      puts one more link on the list (kinds: kdrama, movie, anime, sport), from this PC too: nothing is downloaded
+A page that only collects links (Carrd, Webflow) can stand in the vault's state/source_hubs.json ([{"channel", "kind", "name", "url"}]); its direct links are read in each run.
+The links are keys to somebody's files and the repository is public: they live in the private vault alone, and logs get numbers only. Every host is asked directly, never through the paid proxy.
 Scene packs only: whole films and whole episodes stay out (full). Files of 8 GB at most; of a long one only the busiest stretches are read, and every file is gone from the disk before the next one starts.
-Short clips of the same person or couple (one subfolder) make one pack. What was looked at once is remembered (state/mega_state.json), so the next run goes on with the rest; when Mega's free limit is reached the run ends quietly."""
+Short clips of the same person or couple (one subfolder) make one pack. What was looked at once is remembered (state/mega_state.json), so the next run goes on with the rest; when a host's free limit is reached its links wait for the next run."""
 import collections, hashlib, os, re, sys, tempfile, time, types
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import tg_links
-LINKS, REPORT, LIST, STATE = "state/mega_links.json", "state/mega_report.json", "state/mega_sources.json", "state/mega_state.json"      # LINKS: [{"channel", "name", "link": [service, id, key]}]; LIST: the same with "kind" and "ok" (ids of long files without a label that were looked at by hand)
+LINKS, REPORT, LIST, STATE, HUBS = "state/mega_links.json", "state/mega_report.json", "state/mega_sources.json", "state/mega_state.json", "state/source_hubs.json"      # LINKS: [{"channel", "name", "link": [service, id, key]}]; LIST: the same with "kind" and "ok" (ids of long files without a label that were looked at by hand)
 EACH, TRIES, STRIKES = 10, 3, 3                                            # good packs for each account in a run, attempts for a file that fails for the moment, packs of one link with marks on them before it rests for this run
 SOUND = 150                                                                # kbit/s of a file that are its sound: the list knows only both together
 SMALL, LONG, CLIPS, TOGETHER, ROOM = 180, 20 * 60, 16, 600, 4.5e8          # seconds: shorter clips are put together, a longer file must call itself a pack; clips, seconds and bytes of one pack made of clips
+VIDEO, MKV, UNSEEN = re.compile(r"\.(?:mp4|mov|mkv)$", re.I), 4e9, 3.7e8    # an .mkv is fetched whole and put into an .mp4 first, so 4 GB at most; bytes from which a file of unknown length has to call itself a pack (20 minutes at the lowest bit rate)
 WHOLE = re.compile(r"(?i)\bfull (?:episodes?|movies?|films?|seasons?)\b|\ball episodes\b|\bcomplete (?:movie|film|season|series)\b|\bthe movie\b")
 LABEL = re.compile(r"(?i)scene ?packs?|\bscenes?\b|\bscps?\b|\bcuts?\b|\bclips?\b|twixtor|\braws?\b")
 OTHER = re.compile(r"(?i)premiere|now playing|trailer|teaser|featurette|interview|behind the scenes|\bbts\b|\bendings?\b|\bopenings?\b")      # no footage of the story itself
@@ -27,17 +30,21 @@ def check(entries, pause=1.0):
         out.append({**e, "state": state, "files": [{"path": x["path"], "size": x["size"], "media": x["media"], "link": x["link"]} for x in L or []]}); time.sleep(pause)
     return out
 
+NAMELESS = "long, and nothing says that it is a pack"
+class Refused(Exception): "Seen only when the download began: never again."
 def bare(text): return re.sub(r"@[\w.]+", " ", text)                       # "@hstvscenes" is a name, not a label
 def no(f, entry):
     """Why a file of a list is not fetched, or "". Everything here comes from the list: name, size, and the length and picture size Mega noted."""
     import quality_gate, telethon_harvester as H
     way = bare(f["path"]); name = way.rsplit(" / ", 1)[-1]; w, h, t = f.get("media") or (0, 0, 0)
-    if not tg_links.VIDEO.search(f["path"]): return "not a video file"
+    if not VIDEO.search(f["path"]): return "not a video file"
     if WHOLE.search(way) or H.FILM.search(way): return "a whole film or episode"
     if t > LONG and not LABEL.search(name) and f["link"][1] not in entry.get("ok", ()): return "a whole film or episode"
     if OTHER.search(way): return "no footage of the story"
     if f["size"] > tg_links.MOST: return "over 8 GB"
     if H.HDR.search(way): return "an HDR copy"
+    if f["path"].lower().endswith(".mkv") and f["size"] > MKV: return "an .mkv over 4 GB"
+    if not t and f["link"][0] != "mega": return NAMELESS if f["size"] > UNSEEN and not LABEL.search(name) and f["link"][1] not in entry.get("ok", ()) else "too short" if 0 < f["size"] < 3e6 else ""      # only Mega tells how long a video is
     if not t: return "" if f["size"] > 3e6 else "too short"
     if t < 8: return "too short"
     if w < h: return "somebody's finished tall edit"
@@ -77,12 +84,20 @@ def done():
     try: return set(state()["done"])
     except (RuntimeError, OSError, ValueError): return set()
 
-def bring(files, folder, key):
+def bring(files, folder, key, entry):
     """(files on this disk, SHA-256 of the pack): small ones whole, of a large one its busiest stretches."""
-    import telethon_harvester as H
+    import subprocess, telethon_harvester as H
     F, S = [], []
     for n, f in enumerate(files):
-        to = Path(folder) / f"{key}_{n:02d}.mp4"; far = tg_links.Remote(tuple(f["link"])); m = types.SimpleNamespace(file=types.SimpleNamespace(size=far.size, duration=(f["media"] or (0, 0, 600))[2]), media=None)
+        to = Path(folder) / f"{key}_{n:02d}.mp4"; far = tg_links.Remote(tuple(f["link"]))
+        if why := no({**f, "size": far.size}, entry): raise Refused(why)       # a folder on Google Drive is listed without sizes
+        if f["path"].lower().endswith(".mkv"):
+            raw = to.with_suffix(".mkv"); far.download_media(None, str(raw)); done = subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(raw), "-map", "0:v:0", "-map", "0:a:0?", "-c:v", "copy", "-c:a", "aac", str(to)], stdin=subprocess.DEVNULL, capture_output=True).returncode; raw.unlink(missing_ok=True)
+            if done or not to.exists(): raise Refused("not a video file")
+            if to.stat().st_size > H.PART * 1.25: big = to.with_name("whole_" + to.name); to.rename(big); got = H.stretches(tg_links.Disk(big), types.SimpleNamespace(file=types.SimpleNamespace(size=big.stat().st_size), media=None), to, 10); S.append(H.digest(big)); big.unlink(); F += got
+            else: S.append(H.digest(to)); F.append(to)
+            continue
+        m = types.SimpleNamespace(file=types.SimpleNamespace(size=far.size, duration=(f["media"] or (0, 0, 600))[2]), media=None)
         if sha := H.grab(far, m, to, 10): S.append(sha); F += H.parts(to)
         if len(files) > 1: time.sleep(1)
     return F, (S[0] if len(S) == 1 else hashlib.sha256("".join(S).encode()).hexdigest()) if S else ""
@@ -100,10 +115,35 @@ def bad(F):
         else: good.append(f)
     return good, why
 
+def hubs(L):
+    """The direct links on pages that only collect links. Nothing else of such a page is followed."""
+    import hosts, html
+    out, seen = [], set()
+    for h in L[:12]:
+        if h.get("off") or not re.match(r"https://[\w.-]+/", str(h.get("url")) + "/"): continue
+        try:
+            with hosts.ask(h["url"], "hub") or [] as r: page = html.unescape(r.read(4_000_000).decode("utf-8", "replace"))
+        except (tg_links.Later, AttributeError, TypeError): continue
+        for a, text in re.findall(r'(?is)<a\b[^>]*href="([^"]+)"[^>]*>(.*?)</a>', page):
+            q = tg_links.one(a)
+            if q and q[:2] not in seen and len(out) < 200: seen.add(q[:2]); out.append({"channel": h.get("channel"), "kind": h.get("kind"), "name": (" ".join(re.sub(r"<[^>]+>", " ", text).split()) or h.get("name") or "Scenes")[:60], "link": list(q)})
+    return out
+
+def add(account, kind, name, url):
+    import r2
+    q, a = tg_links.one(url), f"channel_{account.lower()}"
+    if a not in ("channel_nearr", "channel_lumacue") or kind not in ("kdrama", "movie", "anime", "sport"): sys.exit("Say: --add nearr|lumacue kdrama|movie|anime|sport \"name\" LINK")
+    if not q: sys.exit("This host is not supported. Mega, Google Drive, Pixeldrain and MediaFire are.")
+    L = r2.get_json(LIST) or []
+    if any(tuple(e["link"][:2]) == q[:2] for e in L): print("This link is on the list already."); return 0
+    files = tg_links.tree(q)
+    if not files: sys.exit("The link is dead, private or empty.")
+    e = {"channel": a, "name": name, "kind": kind, "link": list(q), "ok": []}; r2.put_json(LIST, [*L, e]); print(f"Added: {len(files)} files, {len(packs(files, e))} packs."); return 0
+
 def run(minutes=90):
     import patterns, quality_gate, r2, shot_slicer, stock, subprocess, telethon_harvester as H
     if not r2.ready(): print("mega: no vault"); return 0
-    E = [e for e in r2.get_json(LIST) or [] if e.get("channel") in ("channel_lumacue", "channel_nearr") and not e.get("off")]; st = state(); tg = r2.get_json(H.STATE) or {}; gone = set(st["done"]) | {k for k, n in (tg.get("links") or {}).items() if n >= tg_links.TRIES}
+    E = [e for e in [*(r2.get_json(LIST) or []), *hubs(r2.get_json(HUBS) or [])] if e.get("channel") in ("channel_lumacue", "channel_nearr") and not e.get("off")]; st = state(); tg = r2.get_json(H.STATE) or {}; gone = set(st["done"]) | {k for k, n in (tg.get("links") or {}).items() if n >= tg_links.TRIES}
     sizes = {k.split("_")[0] for k in tg.get("files") or {}}; shas = set((tg.get("files") or {}).values()) | set(st.get("shas") or []); end = time.time() + 60 * minutes; C = ("channel_nearr", "channel_lumacue")
     have = {a: len(stock.arcs(a)) for a in C}; full = {a: stock.full(a) for a in C}; got, tries = {a: 0 for a in C}, {a: 0 for a in C}; why, lists, strikes, arcs, resting, fails = collections.Counter(), {}, collections.Counter(), 0, set(), 0
     def keep(): st["shas"] = list(shas)[-6000:] if len(shas) < 6000 else list(shas)[:6000]; st["done"] = dict(list(st["done"].items())[-20000:]); r2.put_json(STATE, st)
@@ -120,15 +160,17 @@ def run(minutes=90):
             if patterns.blocked(source, key): over(P, "you rejected its like"); why["you rejected its like"] += 1; continue
             (ROOT / "temp").mkdir(exist_ok=True)
             with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:       # gone before the next one starts
-                F, sha = bring(P, d, key); fails = 0; F, said = bad(F)
-                said = said if not F else "the same file as an earlier one" if sha in shas else "an HDR copy" if H.grey(F[0]) else quality_gate.clean(F, marks=False, check_file=True) or H.marked(F); shas.add(sha)
+                F, sha = bring(P, d, key, e); fails = 0; F, said = bad(F)
+                said = said or "nothing came of it" if not F else "the same file as an earlier one" if sha in shas else "an HDR copy" if H.grey(F[0]) else quality_gate.clean(F, marks=False, check_file=True) or H.marked(F); shas.add(sha)
                 if said:
                     over(P, said); why[re.sub(r"\s*\(.*", "", said)] += 1; strikes[k] += said.startswith("somebody's logo")
                     if strikes[k] == STRIKES: resting.add(id(e)); why["links left for this run: they mark their packs"] += 1
                     keep(); continue
                 n = shot_slicer.store(F, a, key, title(e, P), f"{who} (scene pack)" if who else "fan scene pack", "", e["kind"], source=source, query=e["kind"])
             over(P, f"{n} arcs"); got[a] += bool(n); have[a] += n; arcs += n; full[a] = stock.full(a); why["too few clean shots in it"] += not n; print(f"  mega: {n} arcs for {a.removeprefix('channel_')} ({e['kind']})", flush=True)
-        except tg_links.Limit: print("mega: Mega's free limit is reached, the rest waits for the next run", flush=True); break
+        except Refused as x: over(P, str(x)); why[str(x)] += 1
+        except tg_links.Limit:
+            s = e["link"][0].removesuffix("folder"); resting |= {id(q) for q in E if q["link"][0].removesuffix("folder") == s}; print(f"mega: the free limit of {s} is reached, the rest waits for the next run", flush=True)
         except (tg_links.Later, OSError, ValueError, KeyError, RuntimeError, subprocess.SubprocessError) as x:
             why[f"did not work this time ({type(x).__name__})"] += 1; fails += 1
             if k not in lists: resting.add(id(e))
@@ -150,6 +192,7 @@ def main():
 
 if __name__ == "__main__":
     if sys.argv[1:] == ["--check"]: sys.exit(main())
+    if sys.argv[1:2] == ["--add"] and len(sys.argv) == 6: sys.exit(add(*sys.argv[2:]))
     if sys.argv[1:] != ["--yes"]: sys.exit(__doc__)
     if not os.environ.get("GITHUB_ACTIONS"): sys.exit("Downloads run on GitHub only: gh workflow run harvest_vault.yml -f only=mega")
     run(float(os.environ.get("HARVEST_MINUTES") or 90))

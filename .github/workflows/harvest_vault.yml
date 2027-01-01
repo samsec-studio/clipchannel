@@ -39,8 +39,8 @@ jobs:
           if [ "$ONLY" = "mega check" ]; then pip install -q pyaes; python tools/mega_sources.py --check | tee -a "$GITHUB_STEP_SUMMARY"; else python tools/tg_links.py --test | tee -a "$GITHUB_STEP_SUMMARY"; fi
         env:
           ONLY: ${{ inputs.only }}
-  mega:                             # the user's own list of Mega links (state/mega_sources.json in the vault; 2027-01-01): asked directly, without the proxy, the bot's key or the Telegram login
-    name: Mega packs
+  mega:                             # the user's own list of links to Mega, Google Drive, Pixeldrain and MediaFire (state/mega_sources.json in the vault; 2027-01-01): asked directly, without the proxy, the bot's key or the Telegram login
+    name: Packs from links
     if: ${{ github.event_name == 'schedule' || inputs.only == 'all' || inputs.only == 'mega' }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
@@ -57,7 +57,7 @@ jobs:
           HARVEST_MINUTES: ${{ github.event.schedule == '0 3 * * *' && '90' || '240' }}
         run: |
           mkdir -p temp logs work state
-          pip install -q pyaes==1.6.1
+          pip install -q pyaes==1.6.1 gdown==7.0.1
           python tools/mega_sources.py --yes > logs/mega.txt 2>&1 || python tools/outcome.py logs/mega.txt
           grep -E "^mega: " logs/mega.txt | tee counts.txt || true      # numbers only: this log is public
           { echo "## Mega"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
