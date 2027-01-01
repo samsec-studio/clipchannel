@@ -193,6 +193,7 @@ def reddit(keep, lane="chaos"):
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("do", choices=["render", "pick", "all", *LANES]); ap.add_argument("--niche", default="streamers"); ap.add_argument("--slot", type=int, default=0); ap.add_argument("--keep", type=int, default=2); ap.add_argument("--review", action="store_true"); a = ap.parse_args()
+    import vault; a.keep = min(a.keep, vault.ramp())                       # never more than the warm-up of the accounts allows on this day
     if a.do == "render": render(a.niche, a.slot)
     elif a.do == "pick": pick(a.keep, review=a.review)
     elif a.do in LANES: reddit(a.keep, a.do)

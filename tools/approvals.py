@@ -77,6 +77,13 @@ def youtube_time(vid, channel, now):
     if any(k.endswith(f"_{vid}.json") for lane in ("tiktok", "queue") for k, _, _ in r2.listing(f"{lane}/{channel}/")): return None
     return datetime.fromisoformat(yts.next_slot(yts.history(), now).replace("Z", "+00:00")), None      # neither of them took it
 
+def youtube_room(channel, when):
+    """The time, moved to the same hour of a later day while the account has its posts for that day already (vault.ramp: 2 a day in the warm-up, then 5)."""
+    import vault
+    day = lambda t: f"{t + timedelta(hours=1):%Y-%m-%d}"; taken = [day(datetime.fromisoformat(q["posted"].replace("Z", "+00:00"))) for q in (r2.get_json(k) for k, _, t in r2.listing(f"published/youtube/{channel}/") if t > datetime.now(timezone.utc) - timedelta(days=30)) if q and q.get("posted")]
+    while taken.count(day(when)) >= vault.ramp(when): when += timedelta(days=1)
+    return when
+
 def youtube_lane(now=None):
     """Uploads the clips whose time is known; YouTube itself makes them public then. Returns how many."""
     if os.environ.get("UPLOAD") != "true" or notify.preview_only() or not r2.ready(): return 0
@@ -89,7 +96,7 @@ def youtube_lane(now=None):
         if not when or not login(channel): continue
         before = yts.TOKEN; yts.TOKEN = login(channel); r2.put_json(key, {**q, "sending": True})
         try:
-            with tempfile.TemporaryDirectory() as d: yts.upload(r2.get(f"clips/{vid}.mp4", Path(d) / "video.mp4"), q["title"], q["description"], q["tags"], at=f"{when[0]:%Y-%m-%dT%H:%M:%S}+00:00", niche=q["niche"], comment=q.get("comment"), extra={"file": vid, "channel": channel, "search": q.get("search"), **({"launch": when[1]} if when[1] else {})}, features=q.get("features"))
+            with tempfile.TemporaryDirectory() as d: yts.upload(r2.get(f"clips/{vid}.mp4", Path(d) / "video.mp4"), q["title"], q["description"], q["tags"], at=f"{youtube_room(channel, when[0]):%Y-%m-%dT%H:%M:%S}+00:00", niche=q["niche"], comment=q.get("comment"), extra={"file": vid, "channel": channel, "search": q.get("search"), **({"launch": when[1]} if when[1] else {})}, features=q.get("features"))
         except (RuntimeError, OSError) as x:
             if re.search(r"\bsaid 4\d\d\b", str(x)): r2.put_json(key, {**q, "tries": q.get("tries", 0) + 1}); print("youtube: refused, it stays in line")      # a full quota or a login: nothing was uploaded
             else: print(f"youtube: stopped in the middle ({type(x).__name__})")

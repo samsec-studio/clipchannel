@@ -23,13 +23,16 @@ const TIKTOK_WAIT = 120;        // minutes TikTok may take to publish
 
 const minutes = (hhmm) => { const [h, m] = hhmm.trim().split(":").map(Number); return h * 60 + m; };
 
+/** Posts a day for each account on each platform (user, 2027-01-01): two in the warm-up, every slot from FULL_FROM on, a date in local time. Without a date it stays at two. The daily batch and YouTube read the same date (tools/vault.py). */
+export const warming = (env, day) => !env.FULL_FROM || day < env.FULL_FROM;
+const most = (env, day) => warming(env, day) ? 2 : env.SLOTS.split(",").length;
+
 /** The slot that is due now and not used yet: { day, slot } or null. */
 export function due(now, env, state) {
   const local = new Date(now + Number(env.UTC_OFFSET || 0) * 3600e3), day = local.toISOString().slice(0, 10), at = local.getUTCHours() * 60 + local.getUTCMinutes();
   let slots = env.SLOTS.split(",").map((s) => s.trim());
-  const warm = !state.first || now - Date.parse(state.first) < Number(env.WARM_DAYS || 7) * 864e5;
-  if (warm) slots = slots.filter((_, i) => i === 1 || i === 3);
-  const used = state.day === day ? state.used : [];
+  if (warming(env, day)) slots = slots.filter((_, i) => i === 1 || i === 3);
+  const used = state.day === day ? state.used : []; if (used.length >= most(env, day)) return null;
   const slot = slots.find((s) => at >= minutes(s) && at < minutes(s) + LATE && !used.includes(s));
   return slot ? { day, slot, used } : null;
 }
@@ -50,9 +53,9 @@ async function planned(env, channel, now) {
   return Array.isArray(order) && now - Date.parse(plan.updated) < PLAN_LIFE * 864e5 ? order : null;
 }
 
-/** Whether a clip should wait: as many stronger slots as clips are still to come today. One day in five every slot is used, so that the other hours keep getting numbers. The first week stays as it is. */
+/** Whether a clip should wait: as many stronger slots as clips are still to come today. One day in five every slot is used, so that the other hours keep getting numbers. The warm-up stays as it is. */
 export function held(now, env, state, order, waiting, slot) {
-  if (!order || !state.first || now - Date.parse(state.first) < Number(env.WARM_DAYS || 7) * 864e5 || Math.floor(Date.parse(slot.day) / 864e5) % 5 === 0) return false;
+  if (!order || warming(env, slot.day) || Math.floor(Date.parse(slot.day) / 864e5) % 5 === 0) return false;
   const rank = (s) => { const i = order.indexOf(s); return i < 0 ? order.length : i; };
   return env.SLOTS.split(",").map((s) => s.trim()).filter((s) => minutes(s) > minutes(slot.slot) && !slot.used.includes(s) && rank(s) < rank(slot.slot)).length >= waiting;
 }
@@ -220,7 +223,7 @@ export async function step(env, channel, account, now) {
     const clock = (t) => new Date(t + Number(env.UTC_OFFSET || 0) * 3600e3).toISOString(), day = clock(now).slice(0, 10), used = state.day === day ? state.used : [];
     if (now < when.at) return "two hours after TikTok";
     if (state.last && now - Date.parse(state.last.at) < APART * 60e3) return "an hour between two Reels";
-    if (used.length >= 2 && (!state.first || now - Date.parse(state.first) < Number(env.WARM_DAYS || 7) * 864e5)) return "first week: two a day";
+    if (used.length >= most(env, day)) return `${most(env, day)} a day: enough for today`;
     slot = { day, used, slot: clock(when.at).slice(11, 16), launch: when.launch };
   }
   const got = await env.VAULT.get(next.key); if (!got) return "busy";

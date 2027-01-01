@@ -24,10 +24,10 @@ REPLIES = "on"
 # Taps in Telegram are answered here at once (src/taps.js). "off" gives them back to telegram_approvals.yml, which looks only about once an hour.
 TAPS = "on"
 # Five slots a day, West Africa Time (UTC+1): 9:00 AM, 12:30 PM, 4:00 PM, 7:30 PM, 10:00 PM.
-# In an account's first week only the 2nd and the 4th are used (12:30 and 19:30 WAT).
+# Warm-up (user, 2027-01-01): until FULL_FROM, a date in West Africa Time, only the 2nd and the 4th are used (12:30 and 19:30 WAT), two posts a day for each account; from that day on all five.
 SLOTS = "09:00,12:30,16:00,19:30,22:00"
 UTC_OFFSET = "1"
-WARM_DAYS = "7"
+FULL_FROM = "2027-01-05"
 # PUBLIC_URL is not here, because this file is public: this Worker's own address, printed by the first "wrangler deploy", without a / at the end. Instagram collects the video there.
 # Set it once:  npx wrangler deploy --var PUBLIC_URL:https://clip-drip.YOURNAME.workers.dev      keep_vars keeps it at every later deploy.
 

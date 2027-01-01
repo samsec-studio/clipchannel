@@ -147,15 +147,15 @@ def combos(M):
 
 def footage(): return {"goal": stock.TARGET, "arcs": {b: len(stock.arcs(c)) for c, b in BRANDS.items()}, "packages": {b: len(vault.waiting(c)) for c, b in BRANDS.items()}, "reddit_posts": len(stock.posts()), "bytes": r2.used(), "limit": r2.ROOM}
 
-def slots(now, first, n, order=None):
-    """The next n slots of an account, as the Worker counts them (due() and held() in src/index.js): in its first week only the second and the fourth of the day; with an order of the strongest hours the n clips take the best ones of each day, but one day in five all of them."""
+def slots(now, n, order=None):
+    """The next n slots of an account, as the Worker counts them (due() and held() in src/index.js): in the warm-up only the second and the fourth of the day; with an order of the strongest hours the n clips take the best ones of each day, but one day in five all of them."""
     V = tomllib.loads((ROOT / "cloudflare/drip-publisher/wrangler.toml").read_text(encoding="utf-8"))["vars"]; S = [s.strip() for s in V["SLOTS"].split(",")]; off = timedelta(hours=float(V.get("UTC_OFFSET", 0))); local = (now + off).replace(second=0, microsecond=0); out = []
     rank = lambda s: order.index(s) if s in order else len(order)
     for d in range(400):
         date = (local + timedelta(days=d)).date(); left = []
         for i, s in enumerate(S):
             h, m = map(int, s.split(":")); at = (local + timedelta(days=d)).replace(hour=h, minute=m) - off
-            warm = not first or at - when(first) < timedelta(days=float(V.get("WARM_DAYS", 7)))
+            warm = not V.get("FULL_FROM") or f"{date}" < V["FULL_FROM"]
             if at > now and (i in (1, 3) or not warm): left.append((s, iso(at), warm))
         if order and left and not any(w for *_, w in left) and (date - datetime(1970, 1, 1).date()).days % 5: best = sorted(left, key=lambda q: rank(q[0]))[:n - len(out)]; left = [q for q in left if q in best]
         out += [q[1] for q in left][:n - len(out)]
@@ -168,8 +168,8 @@ def queues(M, now):
     for c, b in BRANDS.items():
         out[b] = {}
         for platform, prefix, memory in (("instagram", "queue", "drip"), ("tiktok", "tiktok", "tiktok")):
-            L = [k.rsplit("_", 1)[-1][:16] for k, _, _ in sorted(r2.listing(f"{prefix}/{c}/"))]; n = len(L); out[b][platform] = {"waiting": n, "next": slots(now, (r2.get_json(f"state/{memory}_{c}.json") or {}).get("first"), max(1, min(n, 40)), (plan.get(c) or {}).get("order"))[:5]}; waits = {**(waits if platform == "tiktok" else {}), platform: L}
-        T = dict(zip(waits["tiktok"], slots(now, (r2.get_json(f"state/tiktok_{c}.json") or {}).get("first"), max(1, min(len(waits["tiktok"]), 40)), (plan.get(c) or {}).get("order"))))      # TikTok starts, the others follow
+            L = [k.rsplit("_", 1)[-1][:16] for k, _, _ in sorted(r2.listing(f"{prefix}/{c}/"))]; n = len(L); out[b][platform] = {"waiting": n, "next": slots(now, max(1, min(n, 40)), (plan.get(c) or {}).get("order"))[:5]}; waits = {**(waits if platform == "tiktok" else {}), platform: L}
+        T = dict(zip(waits["tiktok"], slots(now, max(1, min(len(waits["tiktok"]), 40)), (plan.get(c) or {}).get("order"))))      # TikTok starts, the others follow
         def after(clip, hours):
             t = T.get(clip) or (r2.get_json(f"published/tiktok/{c}/{clip}.json") or {}).get("posted"); return iso(max(now, when(t) + timedelta(hours=hours))) if t else None
         follow = [after(v, 2) for v in waits["instagram"][:5]]

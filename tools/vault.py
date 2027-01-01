@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(RO
 import notify, outcome, r2
 CI = bool(os.environ.get("GITHUB_ACTIONS"))
 CHANNELS = ("channel_doomroast", "channel_lumacue", "channel_nearr")       # the experimental action channel is never in here
-WARM, FULL, WARM_DAYS = 2, 5, 7                                            # clips a day for each account: the first week of posting, then every slot
+WARM, FULL = 2, 5                                                          # clips a day for each account: in the warm-up, then every slot (the date: ramp)
 KEEP_DAYS, KEEP_ARCS = 14, 90                                              # packages and clips nobody used are removed after this many days; arcs of footage (tools/stock.py) stay longer, they are the buffer
 MANIFEST = ROOT / "assets/audio/audio_manifest.json"
 VIDEO, SOUND = {".mp4", ".mkv", ".mov", ".webm"}, {".mp3", ".ogg", ".wav", ".m4a"}
@@ -22,12 +22,16 @@ def handle(channel):
     """@name of an account, for messages."""
     return json.loads((ROOT / "config/channels.json").read_text(encoding="utf-8")).get(channel, {}).get("handle", channel)
 
+def ramp(when=None):
+    """Posts a day for each account on the day of this moment: 2, and 5 from FULL_FROM on (user, 2027-01-01). The date stands once, in wrangler.toml, in Nigerian time; without it the count stays at 2."""
+    import tomllib
+    V = tomllib.loads((ROOT / "cloudflare/drip-publisher/wrangler.toml").read_text(encoding="utf-8"))["vars"]; day = f"{(when or datetime.now(timezone.utc)) + timedelta(hours=float(V.get('UTC_OFFSET', 0))):%Y-%m-%d}"
+    return FULL if V.get("FULL_FROM") and day >= V["FULL_FROM"] else WARM
+
 def keep(channel, now=None):
-    """Clips a day. The number in KEEP wins; else 2 until the account has been posting for a week, then 5. The publisher notes the first post."""
+    """Clips a day. KEEP may ask for fewer, never for more than the warm-up allows on this day."""
     said = os.environ.get("KEEP", "").strip()
-    if said.isdigit(): return max(1, min(FULL, int(said)))
-    first = (r2.get_json(f"state/drip_{channel}.json") or {}).get("first"); now = now or datetime.now(timezone.utc)
-    return FULL if first and now - datetime.fromisoformat(first.replace("Z", "+00:00")) >= timedelta(days=WARM_DAYS) else WARM
+    most = ramp(now); return max(1, min(most, int(said))) if said.isdigit() else most
 
 # ---------------------------------------------------------------- on this PC: plan and footage -> one package
 def number(channel, plan): return hashlib.sha256(f"{channel}|{plan.get('source_url') or json.dumps(plan.get('segments'), sort_keys=True)}|{Path(plan['out']).stem}".encode()).hexdigest()[:16]

@@ -4,7 +4,7 @@ import worker, { due, step, link, settle, tiktokStep, tiktokBody, visitor } from
 
 const C = "channel_doomroast", ID = "0123456789abcdef", ACC = { ig_id: "1", token: "SECRETTOKEN" };
 const at = (hhmm, day = "2027-01-10") => Date.parse(`${day}T${hhmm}:00Z`) - 3600e3;      // West Africa Time
-const ENV = (over = {}) => ({ PREVIEW_ONLY: "false", PUBLISH: "on", SLOTS: "08:00,12:00,15:00,18:00,21:00", UTC_OFFSET: "1", WARM_DAYS: "7", PUBLIC_URL: "https://x.example", LINK_KEY: "k", VAULT: bucket(), ...over });
+const ENV = (over = {}) => ({ PREVIEW_ONLY: "false", PUBLISH: "on", SLOTS: "08:00,12:00,15:00,18:00,21:00", UTC_OFFSET: "1", FULL_FROM: "2027-01-05", PUBLIC_URL: "https://x.example", LINK_KEY: "k", VAULT: bucket(), ...over });
 
 function bucket(files = {}) {
   const f = new Map(Object.entries(files)); let n = 0; const tags = new Map();
@@ -19,8 +19,16 @@ const state = (env) => JSON.parse(env.VAULT.f.get(`state/drip_${C}.json`));
 function instagram(answers) { const calls = []; globalThis.fetch = async (url, o = {}) => { calls.push({ url: String(url), form: o.body instanceof URLSearchParams ? Object.fromEntries(o.body) : o.body, head: o.headers }); const a = answers(String(url), calls.length); if (a instanceof Error) throw a; return new Response(JSON.stringify(a.body ?? a), { status: a.status ?? 200 }); }; return calls; }
 const good = (url) => url.includes("media_publish") ? { id: "M1" } : url.includes("status_code") ? { status_code: "FINISHED" } : { id: "BOX" };
 
-test("two slots in the first week, five after it", () => {
-  const e = ENV(); assert.equal(due(at("08:05"), e, {}), null); assert.equal(due(at("12:05"), e, {}).slot, "12:00"); assert.equal(due(at("18:59"), e, {}).slot, "18:00"); assert.equal(due(at("19:01"), e, {}), null);
+test("warm-up by date: two slots a day until 4 January 2027, five from the 5th on (Nigerian time), whatever an account posted before", () => {
+  const S = ["08:00", "12:00", "15:00", "18:00", "21:00"], open = (day, e = ENV(), st = {}) => { const used = []; for (const s of S) { const d = due(at(s, day), e, { ...st, day, used: [...used] }); if (d) used.push(d.slot); } return used; };
+  for (const day of ["2027-01-01", "2027-01-02", "2027-01-03", "2027-01-04"]) assert.deepEqual(open(day, ENV(), { first: "2026-11-01T00:00:00Z" }), ["12:00", "18:00"]);
+  for (const day of ["2027-01-05", "2027-01-06", "2027-02-01"]) assert.deepEqual(open(day), S);
+  assert.deepEqual(open("2027-06-01", ENV({ FULL_FROM: undefined })), ["12:00", "18:00"]);      // no date: it stays slow
+  assert.equal(due(Date.parse("2027-01-04T23:10:00Z"), ENV({ SLOTS: "00:00,01:00,02:00,03:00,04:00" }), {}).slot, "00:00"); assert.equal(due(Date.parse("2027-01-03T23:10:00Z"), ENV({ SLOTS: "00:00,01:00,02:00,03:00,04:00" }), {}), null);      // midnight in Nigeria, not in London
+  assert.equal(due(at("18:00", "2027-01-04"), ENV(), { day: "2027-01-04", used: ["09:30", "14:00"] }), null);      // two that followed TikTok count too
+});
+test("due", () => {
+  const e = ENV(), slow = ENV({ FULL_FROM: "2027-02-01" }); assert.equal(due(at("08:05"), slow, {}), null); assert.equal(due(at("12:05"), slow, {}).slot, "12:00"); assert.equal(due(at("18:59"), slow, {}).slot, "18:00"); assert.equal(due(at("19:01"), slow, {}), null);
   const first = "2027-01-01T00:00:00Z"; for (const s of ["08:00", "12:00", "15:00", "18:00", "21:00"]) assert.equal(due(at(s), e, { first }).slot, s);
   assert.equal(due(at("12:05"), e, { first, day: "2027-01-10", used: ["12:00"] }), null); assert.equal(due(at("12:05"), e, { first, day: "2027-01-09", used: ["12:00"] }).slot, "12:00");
 });
@@ -121,10 +129,10 @@ test("Instagram keeps the slots itself when TikTok will not have the clip", asyn
   e = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }); queued(e); assert.equal(await step(e, C, ACC, at("12:01")), "started");      // never went to TikTok, or failed there
   e = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }); queued(e); tik(e); e.VAULT.f.set(`state/tiktok_${C}.json`, JSON.stringify({ blocked: at("11:00") })); assert.equal(await step(e, C, ACC, at("12:01")), "started");      // login refused today
 });
-test("Reels stay an hour apart, and two a day in the first week", async () => {
-  const make = (st) => { const e = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }); queued(e); e.VAULT.f.set(`published/tiktok/${C}/${ID}.json`, JSON.stringify({ posted: new Date(at("09:00")).toISOString(), slot: "09:00" })); e.VAULT.f.set(`state/drip_${C}.json`, JSON.stringify(st)); return e; }; instagram(good);
+test("Reels stay an hour apart, and two a day in the warm-up", async () => {
+  const make = (st, over = {}) => { const e = ENV({ ...over, ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }); queued(e); e.VAULT.f.set(`published/tiktok/${C}/${ID}.json`, JSON.stringify({ posted: new Date(at("09:00")).toISOString(), slot: "09:00" })); e.VAULT.f.set(`state/drip_${C}.json`, JSON.stringify(st)); return e; }; instagram(good);
   assert.equal(await step(make({ last: { id: "M0", at: new Date(at("11:30")).toISOString() } }), C, ACC, at("12:01")), "an hour between two Reels");
-  const two = { day: "2027-01-10", used: ["09:30", "11:00"] }; assert.equal(await step(make({ ...two, first: "2027-01-09T00:00:00Z" }), C, ACC, at("12:01")), "first week: two a day"); assert.equal(await step(make({ ...two, first: "2026-12-01T00:00:00Z" }), C, ACC, at("12:01")), "started");
+  const two = { day: "2027-01-10", used: ["09:30", "11:00"] }; assert.equal(await step(make(two, { FULL_FROM: "2027-01-11" }), C, ACC, at("12:01")), "2 a day: enough for today"); assert.equal(await step(make(two), C, ACC, at("12:01")), "started");
 });
 test("the lock holds TikTok too; each account only with its own key; TikTok works without Instagram", async () => {
   const e = ENV({ ZERNIO_API_KEY: "ZKEY", ZERNIO_TIKTOK_ID_DOOMROAST: Z.id }); tik(e); const calls = instagram(zern), go = () => worker.scheduled({ scheduledTime: at("12:01") }, e);

@@ -13,7 +13,7 @@ function bucket(files = {}) {
     async list({ prefix, limit }) { return { objects: [...f.keys()].filter((k) => k.startsWith(prefix)).sort().slice(0, limit).map((key) => ({ key })) }; } };
 }
 const at = new Date(T0).toISOString(), hook = "bro really thought he won";
-const ENV = (over = {}) => ({ PREVIEW_ONLY: "false", PUBLISH: "on", REPLIES: "on", OPENAI_API_KEY: "OSECRET", SLOTS: "09:00,12:30,16:00,19:30,22:00", UTC_OFFSET: "1", WARM_DAYS: "7",
+const ENV = (over = {}) => ({ PREVIEW_ONLY: "false", PUBLISH: "on", REPLIES: "on", OPENAI_API_KEY: "OSECRET", SLOTS: "09:00,12:30,16:00,19:30,22:00", UTC_OFFSET: "1", FULL_FROM: "2027-01-05",
   VAULT: bucket({ [`state/drip_${C}.json`]: { first: at, last: { id: "M1", at, hook } }, [`state/tiktok_${C}.json`]: { last: { id: "Z1", at, hook } }, [`state/live_youtube_${C}.json`]: [{ id: "Y1", at, hook }] }), ...over });
 const seen = (env, k) => env.VAULT.f.has(k) ? JSON.parse(env.VAULT.f.get(k)) : null;
 /** The outside world. say(comments) gives the model's drafts. */
@@ -89,7 +89,7 @@ const pick = (day, waiting, st = { first }, o = order) => { let used = []; for (
 test("few clips go to the strongest hours, enough clips use them all", () => {
   const day = "2027-01-11"; assert.notEqual(Math.floor(Date.parse(day) / 864e5) % 5, 0);
   assert.deepEqual([1, 2, 3, 5, 9].map((n) => pick(day, n)), [["19:30"], ["19:30", "22:00"], ["12:30", "19:30", "22:00"], ["09:00", "12:30", "16:00", "19:30", "22:00"], ["09:00", "12:30", "16:00", "19:30", "22:00"]]);
-  assert.deepEqual(pick(day, 1, { first }, null), ["09:00"]); assert.deepEqual(pick(day, 1, { first: "2027-01-09T00:00:00Z" }), ["09:00"]);      // no plan yet, or the first week: as before
+  assert.deepEqual(pick(day, 1, { first }, null), ["09:00"]); assert.equal(held(Date.parse(`${day}T12:00:00Z`), ENV({ FULL_FROM: "2027-01-12" }), {}, order, 1, { day, slot: "12:30", used: [] }), false);      // no plan yet, or the warm-up: as before
   const days = [0, 1, 2, 3, 4].map((i) => new Date(Date.parse(day) + i * 864e5).toISOString().slice(0, 10)); assert.equal(days.filter((d) => pick(d, 1)[0] === "09:00").length, 1);      // one day in five is for the other hours
 });
 test("the plan is read from the vault; an old one does not count", async () => {

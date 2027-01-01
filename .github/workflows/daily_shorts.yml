@@ -1,7 +1,7 @@
 name: Daily Shorts
 on:
   # One batch a day, at 05:00 UTC (06:00 WAT), one hour after analytics_loop.yml. To pause it, set the repository variable DAILY_BATCH to "off".
-  # First it harvests scene packs from Telegram into the vault (1080p, at most one pack for each account, once in 20 hours), then it draws what lies there (2 clips a day for each account, 5 after its first week of posting; the variable KEEP overrides that)
+  # First it harvests scene packs from Telegram into the vault (1080p, at most one pack for each account, once in 20 hours), then it draws what lies there (2 clips a day for each account until 4 January 2027, 5 from 5 January on: FULL_FROM in wrangler.toml; KEEP can only ask for fewer)
   # and the Reddit memes. It never posts: Cloudflare does, after your tap in Telegram (CLOUDFLARE_SETUP.md).
   schedule:
     - cron: "0 5 * * *"
@@ -22,7 +22,7 @@ on:
         type: boolean
         default: false
       keep:
-        description: Videos per channel in this run (auto = 2 in the first week of posting, then 5)
+        description: Videos per channel in this run (auto = 2 until 4 January 2027, then 5; never more than that day allows)
         type: choice
         options: ["auto", "1", "2", "5"]
         default: "auto"
