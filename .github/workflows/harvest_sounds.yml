@@ -35,6 +35,7 @@ jobs:
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
           R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: python sound_harvester.py --pull && python sound_harvester.py --count 6 || true      # YouTube often refuses GitHub's machines; the PC does this every day too
       - name: Fetch ten new sounds
         run: python sound_harvester.py --yes --count 10
