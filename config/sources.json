@@ -286,6 +286,14 @@
   }
  },
  "cinema_landscape_90": {
+  "films": [
+   {"name": "Brian O'Conner", "match": "brian o.?conner", "from": "furious", "look": "Brian O'Conner of the Fast and Furious films: a young man with short blond hair and blue eyes, in a T-shirt, an open shirt or a jacket, often at the wheel of a tuned Japanese sports car", "tags": "#fastandfurious #brianoconner #cinema"},
+   {"name": "Dominic Toretto", "match": "toretto", "from": "furious", "look": "Dominic Toretto of the Fast and Furious films: a broad muscular man with a shaved head, in a tank top or a dark shirt, with a cross on a chain, often at the wheel of a black American muscle car", "tags": "#fastandfurious #domtoretto #cinema"},
+   {"name": "Coriolanus Snow", "match": "coriolanus snow", "from": "hunger games", "look": "President Snow of the Hunger Games films: an old man with white hair and a full white beard, in an elegant suit or coat, often with a white rose", "tags": "#hungergames #coriolanussnow #cinema"},
+   {"name": "Haymitch Abernathy", "match": "haymitch abernathy thg", "from": "hunger games", "look": "Haymitch of the Hunger Games films: a man with chin-long blond hair and stubble, in a waistcoat, a suit or a dark coat", "tags": "#hungergames #haymitch #cinema"},
+   {"name": "John Wick", "match": "john wick", "from": "john wick", "look": "John Wick of the films: a man with long dark hair to the chin and a short beard, in a black suit", "tags": "#johnwick #cinema"}
+  ],
+  "_films": "Characters of the Saturday edit from 4K packs (tools/cinema4k.py; user, 2027-01-01), the one that waited longest first. match: what a pack on the Mega list has to be called; from: which links are opened for it; look: how the vision model recognises the character. Only files of 2560 pixels of width and more. Dead or empty on that day: The Batman, John Wick 4, Taxi Driver, Fight Club and Dune.",
   "_help": "The weekly widescreen edit for Lumacue (tools/landscape.py): ONE subject a week, never a mix (user, 2026-12-31). subjects take turns in this order. match: every title must name the subject; never: titles that name rivals or are no real footage; look: how the vision model recognises the subject (clothes, number, hair, drawing style). sources: how many videos of the subject. The whole picture is shown: a film wider than 16:9 keeps its black bars. Never a streamer's or creator's clip.",
   "sources": 6,
   "never_channels": [

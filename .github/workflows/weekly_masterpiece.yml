@@ -1,6 +1,6 @@
 name: Weekly TikTok masterpiece
 on:
-  # Every Saturday at 04:00 UTC (05:00 WAT). It draws the package that fetch_vault.py stored from your PC and sends the file to Telegram.
+  # Every Saturday at 04:00 UTC (05:00 WAT). It makes an edit from real 4K film packs of the Mega list (tools/cinema4k.py), or else draws the package that waits in the vault, and sends the file to Telegram.
   # Nothing is posted. To pause it, set the repository variable WEEKLY_MASTERPIECE to "off".
   schedule:
     - cron: "0 4 * * 6"
@@ -18,7 +18,7 @@ jobs:
   masterpiece:
     if: ${{ github.event_name == 'workflow_dispatch' || vars.WEEKLY_MASTERPIECE != 'off' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 240
     steps:
       - uses: actions/checkout@v4
         with:
@@ -34,7 +34,12 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-        run: python tools/landscape.py weekly
+        run: |
+          mkdir -p temp logs work state output
+          pip install -q pyaes==1.6.1 gdown==7.0.1
+          code=0; python tools/landscape.py weekly > logs/weekly.txt 2>&1 || code=$?      # its details are not for a public log
+          grep -E '^(Saturday|  graded|  edit list|  passed over|  a closer look|  [0-9]+ places|  a pack|no edit|sent to|NOT sent|no package|[0-9.]+s, )' logs/weekly.txt || true
+          [ "$code" = 0 ] || { python tools/outcome.py logs/weekly.txt || true; exit "$code"; }
       - name: Write it into the log when this job breaks
         if: ${{ always() && job.status != 'success' }}
         env:
@@ -43,4 +48,4 @@ jobs:
         run: python -c "import sys; sys.path.insert(0, 'tools'); import notify; notify.message('The weekly TikTok masterpiece broke before it could finish. Open the red job on GitHub to see the step.')" || true
       - name: Wipe logins and temporary files
         if: always()
-        run: rm -rf credentials temp work output state
+        run: rm -rf credentials temp work output state logs

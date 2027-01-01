@@ -30,7 +30,7 @@ def measured(video, total):
 def question(plan, q, total):
     import critic_loop, onscreen, routing
     meme = plan.get("style") in ("wasted_meme", "wasted_trilogy")
-    design = ("a meme: the clip with its own sound, one line above it or over its upper part from the first to the last second, upright clips on the whole screen, wide ones in full width on black; it starts and stops as its maker filmed it" if meme else "a wide sport edit with music, no words; it stops just before the last hit of the song, because it plays in a loop" if plan.get("style") == routing.WIDE
+    design = ("a meme: the clip with its own sound, one line above it or over its upper part from the first to the last second, upright clips on the whole screen, wide ones in full width on black; it starts and stops as its maker filmed it" if meme else ("a wide edit about one film character with music, no words, the whole cinema picture with its own narrow black bars;" if q.get("film") else "a wide sport edit with music, no words;") + " it stops just before the last hit of the song, because it plays in a loop" if plan.get("style") == routing.WIDE
               else critic_loop.KNOWS[critic_loop.kind_of(plan)])
     return (f"Watch this finished short video with its sound, {total:.1f} seconds, as the last editor before it is posted. It is {design}. {critic_loop.FLASHED.format(q['flash']) if q.get('flash') else ''}{critic_loop.story(q)}"
         "All of that is its wanted design and no fault; so are a small see-through account name, dark light, grain, a shaky phone, a soft flash in the last frames and a last quarter of a second in which the sound swells, because the video loops. "

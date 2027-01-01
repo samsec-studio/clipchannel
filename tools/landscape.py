@@ -12,7 +12,7 @@ to Telegram, to be uploaded by hand. Nothing is posted.
    python auto_director.py --style cinema_landscape_90                 what it would look at
    python auto_director.py --style cinema_landscape_90 --yes [--send]  finds, draws and checks one here
    python tools/landscape.py pack                                      prepares next Saturday's package (fetch_vault.py does it by itself)
-   python tools/landscape.py weekly                                    what GitHub runs"""
+   python tools/landscape.py weekly                                    what GitHub runs: first an edit from real 4K film packs (tools/cinema4k.py), else the stored package"""
 import concurrent.futures as cf, hashlib, io, json, os, re, subprocess, sys, tarfile, tempfile, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
@@ -28,6 +28,7 @@ SHORTEST, LONGEST, BESIDE = .45, .75, .15; BUILD, ACT, MOST_SECONDS, LEAST_SECON
 DEED = (.7, 1.25); CALM = (.8, 1.25)                                       # the goal needs time to be read: two or three cuts in beat 2; the slower pace where a match has fewer good shots
 SECTION = 24; WIDEST = 1.80; GOOD = 60                                       # seconds fetched of a source at a time; the widest picture (zero black bars since 2026-12-31: anything wider than 16:9 is passed over); the least a shot must score
 FIT = f"scale={W}:{H}:force_original_aspect_ratio=increase:flags={SWS},crop={W}:{H}"      # the canvas is filled to the last line
+WHOLE = f"scale={W}:{H}:force_original_aspect_ratio=decrease:flags={SWS},pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black"      # a film of 2.35:1 whole, with its own narrow bars (tools/cinema4k.py; user, 2027-01-01)
 PACE = {"weekly": (SHORTEST, LONGEST), "moment": (.5, .98)}                # seconds between two cuts: the weekly edit from several videos, football_aura from one
 CAPTION = "WEEKLY TIKTOK MASTERPIECE (Upload via tiktok.com Desktop with High-Quality Uploads ON)"
 def cfg(): return json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))[STYLE]
@@ -309,10 +310,10 @@ def plan(pool, who=(), subject=None, pace="weekly", again=True):
     return None, why
 
 # ---------------------------------------------------------------- drawing
-def frames(src, start, hold):
+def frames(src, start, hold, fit=FIT):
     """[(seconds after start, 2560x1440 picture)]: every frame that is really new. A drawing that is held for two or three frames comes once, so the flow glides between drawings."""
     fps = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=r_frame_rate", "-of", "csv=p=0", str(src)], capture_output=True, text=True, check=True).stdout.strip().strip(","); a, b = map(float, fps.split("/")); fps = min(60.0, a / b)
-    p = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{hold:.3f}", "-i", str(src), "-an", "-vf", f"fps={fps:.5f},{FIT}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE); out = []; i = 0; prev = None
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-t", f"{hold:.3f}", "-i", str(src), "-an", "-vf", f"fps={fps:.5f},{fit}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE); out = []; i = 0; prev = None
     while len(b := p.stdout.read(W * H * 3)) == W * H * 3:
         img = np.frombuffer(b, np.uint8).reshape(H, W, 3); small = cv2.resize(img, (240, 135), interpolation=cv2.INTER_AREA).astype(np.int16)
         if prev is None or np.abs(small - prev).mean() > .35: out.append((i / fps, img)); prev = small
@@ -335,9 +336,9 @@ def nearer(img, z):
     """The middle of the picture, a little larger."""
     h, w = img.shape[:2]; return cv2.warpAffine(img, np.float32([[z, 0, (1 - z) * w / 2], [0, z, (1 - z) * h / 2]]), (w, h), flags=cv2.INTER_LANCZOS4, borderMode=cv2.BORDER_REPLICATE)
 
-def smooth(src, start, n, hold, ramp=False):
+def smooth(src, start, n, hold, ramp=False, fit=FIT):
     """n pictures at 60 fps from one shot. ramp: it runs in at 1.25x and lands at 0.75x, in the same time."""
-    F = frames(src, start, min(hold, n / FPS + .15))
+    F = frames(src, start, min(hold, n / FPS + .15), fit)
     if not F: raise RuntimeError("a shot could not be read")
     times = [t for t, _ in F]; made = {}
     for i in range(n):
@@ -364,13 +365,13 @@ def upright(img, name, alpha):
 def render(p):
     t0 = time.time(); out = ROOT / p["out"]; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True); path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q; C = np.array(p["cuts"]); edges = np.round((C - C[0]) * FPS).astype(int); edges[-1] -= 3; total = edges[-1] / FPS; song = path(p["music"])
     n0 = sum(p.get("beats") or ()); first = p["shots"][n0] if p.get("flash_first") and total > 8 and 0 < n0 < len(p["shots"]) else None; ahead = min(round(FLASH * FPS), int((first["hold"] - .02) * FPS)) if first else 0; ahead = ahead if ahead >= FPS // 2 else 0; early = ahead / FPS      # football_aura (user, 2026-12-31): the picture of the drop for 0.75 s, two white frames, then the lead-up
-    silent = work / f"{out.stem}_v.mp4"; name, mark, mx, my = watermark(); mh, mw = mark.shape[:2]; daily = routing.letterbox(p); size = (H, W) if daily else (W, H); top = int(round(onscreen.BOX[0] * W)) // 2 * 2; deed = range(*(p.get("beats") or (0, 0)))      # the shots of the goal, the knockout, the overtake: a speed ramp into them and a slow push-in
+    silent = work / f"{out.stem}_v.mp4"; name, mark, mx, my = watermark(); my = min(my, (H + min(H, round(W * shape(path(p['shots'][0]['source']))[1] / shape(path(p['shots'][0]['source']))[0]))) // 2 - mark.shape[0] - 40) if p.get('film') else my; mh, mw = mark.shape[:2]; daily = routing.letterbox(p); size = (H, W) if daily else (W, H); top = int(round(onscreen.BOX[0] * W)) // 2 * 2; deed = range(*(p.get("beats") or (0, 0)))      # the shots of the goal, the knockout, the overtake: a speed ramp into them and a slow push-in
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{size[0]}x{size[1]}", "-r", str(FPS), "-i", "-", "-vf", f"{POP},{CAS}" + ("" if daily else ",transpose=1"), "-sws_flags", SWS, *master(), str(silent)], stdin=subprocess.PIPE); film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()), box=(top, top + H * 9 // 16) if daily else None)      # its last three pictures flow into the first one
     def finish(img):                                                       # one picture of the edit, ready for the encoder
         img = img.copy()
         if daily: return upright(img, name, mark)
         box = img[my:my + mh, mx:mx + mw]; box[:] = (box * (1 - mark) + name * mark).astype(np.uint8); return img
-    def shot(k): q = p["shots"][k]; return list(smooth(path(q["source"]), q["t"], int(edges[k + 1] - edges[k]), q["hold"], k in deed))
+    def shot(k): q = p["shots"][k]; return list(smooth(path(q["source"]), q["t"], int(edges[k + 1] - edges[k]), q["hold"], k in deed, WHOLE if p.get("film") else FIT))
     for j, img in enumerate(smooth(path(first["source"]), first["t"], ahead, first["hold"]) if ahead else ()):
         film.add(finish(img))
     beat = [k for k in range(1, len(C) - 1) if beat_map.off_beat(song, [C[k]]) <= .05]      # the shots that start on a kick or snare
@@ -394,7 +395,7 @@ def render(p):
     hard = {round(t - base, 3) for t, v in beat_map.snares(song) if C[0] < t < C[-1]}; strong = [float(c - base) for c in C[1:-1] if any(abs(c - base - h) < .03 for h in hard)]; fx = mixer.effects([*dsp.snap(drop, strong, (), zlib.crc32(out.stem.encode())), *([(early, "impact", -10)] if ahead else []), *signatures.cue(branding.channel_of(p), drop)], total)[:len(x)] * mixer.db(-3)      # a riser into the drop, one hit on it, a low push on three hard cuts
     under_ = mixer.lufs(crowd) if bed and np.abs(crowd).max() > 1e-4 else None; x = mixer.sidechain(x, fx, 4.0) + fx + crowd; wav = work / f"{out.stem}.wav"; loud = mixer.finish(x, wav, loop=True)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(silent), "-i", str(wav), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "256k", *tags(p.get("title") or "Aura", "@lumacue.edits", p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], check=True); silent.unlink(); wav.unlink()
-    lengths = np.diff(edges) / FPS; late = beside(song, C); (work / f"{out.stem}.qa.json").write_text(json.dumps({"music": p["music"], "off_beat": round(late, 3), "cuts": [*([round(early, 3)] if ahead else []), *(edges[1:-1] / FPS + early).round(3).tolist()], **({"flash": round(early, 3)} if ahead else {}), "one_match": p.get("one_match") is True, "preset": STYLE, "boxed": daily, "subject": p.get("subject"), "beats": p.get("beats"), "drop": round(drop, 3), "crowd_below_song": None if under_ is None else round(level - under_, 1), "title": p.get("title", "")}), encoding="utf-8")
+    lengths = np.diff(edges) / FPS; late = beside(song, C); (work / f"{out.stem}.qa.json").write_text(json.dumps({"music": p["music"], "off_beat": round(late, 3), "cuts": [*([round(early, 3)] if ahead else []), *(edges[1:-1] / FPS + early).round(3).tolist()], **({"flash": round(early, 3)} if ahead else {}), "one_match": p.get("one_match") is True, "preset": STYLE, "boxed": daily, "film": p.get("film") is True, "subject": p.get("subject"), "beats": p.get("beats"), "drop": round(drop, 3), "crowd_below_song": None if under_ is None else round(level - under_, 1), "title": p.get("title", "")}), encoding="utf-8")
     print(f"{total:.1f}s, {len(p['shots'])} shots of {lengths.min():.2f}-{lengths.max():.2f}s from {len({q.get('scene') for q in p['shots']})} videos, {100 - 100 * late:.0f}% of the cuts on a kick or snare (the rest on the beat), sound {loud:.1f} LUFS, drawn in {time.time() - t0:.0f}s", flush=True); return out
 
 # ---------------------------------------------------------------- the last look
@@ -426,10 +427,10 @@ def problems(video):
     if S and S[(len(S) - 1) // 2] < visual_director.MIN_SCORE: why.append(f"{S[(len(S) - 1) // 2]}/100 in the last look")
     if not lead["passed"]: why.append(lead["why"])
     if not why:
-        import watch; why += watch.problems(watch.look(video, {"style": "cinema_landscape_90", "channel": "channel_lumacue"}))
-    a, d = q.get("beats") or (0, 0); no = connected([cv2.resize(x, (320, 180), interpolation=cv2.INTER_AREA) for x in T[bool(q.get("flash")):]], (q.get("subject") or {}).get("look", "one athlete"), a, d)[0] if a and d and len(T) == len(q["cuts"]) + 1 else "not put together as one connected story"
+        import watch; why += watch.problems(watch.look(video, {"style": "cinema_landscape_90", "channel": "channel_lumacue", "film": q.get("film")}))
+    a, d = q.get("beats") or (0, 0); no = connected([cv2.resize(x, (320, 180), interpolation=cv2.INTER_AREA) for x in T[bool(q.get("flash")):]], (q.get("subject") or {}).get("look", "one athlete"), a, d)[0] if a and d and len(T) == len(q["cuts"]) + 1 else "" if q.get("film") and len(T) == len(q["cuts"]) + 1 else "not put together as one connected story"
     if no: why.append(no)
-    if edges(T): why.append("black bars")
+    if edges(T) and not q.get("film"): why.append("black bars")
     if q.get("crowd_below_song") is not None and q["crowd_below_song"] < 9: why.append("the crowd is too loud beside the song")
     if len(bad) > 2: why.append(f"{len(bad)} shots with a mark on them")
     if not why:                                                            # last, and only for a video that passed all the rest: against the owner's 10/10 benchmark (user, 2026-12-31)
@@ -534,6 +535,13 @@ def prepare():
 def weekly():
     """On GitHub: draws the waiting package, sends it and takes it out of the vault."""
     import notify, r2
+    import cinema4k
+    video, p, no = cinema4k.make()                                         # real 4K film packs first (user, 2027-01-01), then what waits in the vault
+    if video:
+        ok = send(video, p.get("credit", ""), p["subject"]); print("sent to Telegram" if ok else "NOT sent to Telegram")
+        if ok: cinema4k.sent(p)
+        return 0 if ok else 1
+    print(f"no edit from the 4K packs: {no}")
     K = waiting()
     if not K: print("no package is waiting"); notify.message("Weekly TikTok masterpiece: no footage was waiting in the vault.\nOn your PC: python tools/landscape.py pack"); return 0
     (ROOT / "temp").mkdir(exist_ok=True); tar = r2.get(K[0], ROOT / "temp/week.tar")
