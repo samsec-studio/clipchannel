@@ -250,6 +250,17 @@ def cut(m, after=45):
     h = yts.history(); h.setdefault("used", []).append({"video": m["video"], "start": m["start"], "end": m["end"], "made": f"vault_{vid}"}); yts.save(h); return p
 
 MINED = ROOT / "state/stream_peaks.json"                                     # the places of a stream that were refused for good, so that a second run goes on with the others
+def by_words(M):
+    """The places of a stream in the order they are worth fetching: what the captions promise first. Only the order; every check stays as it is. Without an answer they stay as they were."""
+    import auto_director as director, routing
+    if len(M) < 3: return M
+    got = director.llm("Moments of IRL livestreams, in the words of the automatic captions (they make mistakes). An account wants: " + routing.NICHE["channel_doomroast"] + ".\nFor each one say from 0 to 10 how likely its picture shows something that HAPPENS (a prank, a chase, a fall, a fight, a shock, a stunt, a joke with a punchline) and not only talk, walking, music or greetings.\n\n"
+                       + "\n".join(f"{i} {' '.join(str(m.get('text') or '').split())[:420]}" for i, m in enumerate(M)) + "\n\nReply as JSON: {\"rates\": {\"0\": 5}}"); R = got.get("rates") if isinstance(got, dict) else None
+    def rate(i):
+        try: return float(R[str(i)])
+        except (TypeError, KeyError, ValueError): return 0.0
+    return [M[i] for i in sorted(range(len(M)), key=lambda i: -rate(i))] if isinstance(R, dict) else M
+
 def streams(urls, yes, most=99):
     """Up to twelve places of each stream that was picked by hand (user, 2027-01-01), through the same story, graphics and quality checks as every other clip. Packages stored."""
     import fastslice, vod_miner, youtube_scheduler as yts
@@ -261,7 +272,7 @@ def streams(urls, yes, most=99):
         M = [m for m in M if f"{m['video']}_{int(m['start'])}" not in seen]; print(f"{vod_miner.video_id(url)}: {len(M)} places, chosen by: {how}", flush=True)
         for m in M: print(f"  {vod_miner.hms(m['start'])}-{vod_miner.hms(m['end'])}  {m['score']:.2f}", flush=True)
         if M: L.append(M)
-    for m in [M[i] for i in range(vod_miner.PEAKS) for M in L if i < len(M)] if yes else ():      # the strongest of every stream first
+    for m in by_words([M[i] for i in range(vod_miner.PEAKS) for M in L if i < len(M)]) if yes else ():      # the strongest of every stream first, those that promise the most before the others
         vid = f"{m['video']}_{int(m['start'])}"; print(f"{vid}:", flush=True); before = len(WHY); had = set(parts.glob("*")) if parts.exists() else set()
         if kept >= most or not online(): break
         if m["video"] not in STREAMS:                                      # picked by the user: no proof of popularity is asked, only a sharp picture
