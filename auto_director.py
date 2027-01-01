@@ -56,6 +56,14 @@ def patient(who, key, prompt, image=None, model=None):
 def llm(prompt, image=None):
     """A dict from the first provider that has a key and answers, or None. With a picture, OpenAI and then Gemini are asked."""
     import together; return together.memo(prompt, image, lambda: _llm(prompt, image))
+def screen(prompt, image):
+    """llm for the first look at the sheets of a raw pack: Gemma alone, which was measured for it (tools/model_check.py); the others only when it does not answer within a minute. SCREEN=off switches it off."""
+    key = setting("GEMINI_API_KEY")
+    if key and "GEMINI" not in DOWN and not setting("GEMINI_MODEL") and setting("SCREEN") != "off":
+        try: got = gemini.ask(key, prompt, image, (gemini.SCREENER,), patience=60)
+        except OSError: got = None
+        if got: return got
+    return llm(prompt, image)
 def _llm(prompt, image=None):
     for who in ("OPENAI", "GEMINI") if image is not None else ("OPENAI", "GEMINI", "GROQ"):
         key = setting(f"{who}_API_KEY")

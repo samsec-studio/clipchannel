@@ -6,7 +6,7 @@ A page that only collects links (Carrd, Webflow) can stand in the vault's state/
 The links are keys to somebody's files and the repository is public: they live in the private vault alone, and logs get numbers only. Every host is asked directly, never through the paid proxy.
 Scene packs only: whole films and whole episodes stay out (full). Files of 8 GB at most; of a long one only the busiest stretches are read, and every file is gone from the disk before the next one starts.
 Short clips of the same person or couple (one subfolder) make one pack. What was looked at once is remembered (state/mega_state.json), so the next run goes on with the rest; when a host's free limit is reached its links wait for the next run."""
-import collections, hashlib, os, re, sys, tempfile, time, types
+import collections, hashlib, os, re, sys, tempfile, time, types, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import tg_links
@@ -103,14 +103,14 @@ def bring(files, folder, key, entry):
         if len(files) > 1: time.sleep(1)
     return F, (S[0] if len(S) == 1 else hashlib.sha256("".join(S).encode()).hexdigest()) if S else ""
 
-def bad(F):
+def bad(F, least=8):
     """The files that hold what their list promised, measured here, and why the others do not."""
     import quality_gate, telethon_harvester as H
     good, why = [], ""
     for f in F:
         a = tg_links.about(f)
         if not a: why = "not a video file"; continue
-        if a.duration < 8: why = why or "too short"; continue
+        if a.duration < least: why = why or "too short"; continue
         q = types.SimpleNamespace(**{**vars(a), "duration": max(H.LEAST, min(a.duration, H.LONGEST))}); q.size = min(a.size * q.duration / a.duration, H.LARGEST)      # of a clip only the size and the bit rate count here
         if w := H.fits(q) or quality_gate.local(f): why = w               # one thin clip goes, the others of its pack stay
         else: good.append(f)
@@ -130,6 +130,27 @@ def hubs(L):
             if q and q[:2] not in seen and len(out) < 200: seen.add(q[:2]); out.append({"channel": h.get("channel"), "kind": h.get("kind"), "name": (" ".join(re.sub(r"<[^>]+>", " ", text).split()) or h.get("name") or "Scenes")[:60], "link": list(q)})
     return out
 
+def posted():
+    """Links that channels of the config with "links": true have in their posts, found with the search of their open page (t.me/s/name), without the login (user, 2027-01-01). New ones go onto the list in the vault, each once. Returns how many were new; prints none of them."""
+    import html, r2, telethon_harvester as H
+    L = r2.get_json(LIST) or []; known = {tuple(e["link"][:2]) for e in L}; n = 0
+    for q in H.listed():
+        a, kind = q.get("home") or (None, None)
+        if not q.get("links") or a not in ("channel_nearr", "channel_lumacue"): continue
+        for word in ("mega", "mediafire", "drive"):
+            try:
+                with urllib.request.urlopen(urllib.request.Request(f"https://t.me/s/{q['name'].lstrip('@')}?q={word}", headers={"User-Agent": tg_links.AGENT}), timeout=30) as r: page = r.read(4_000_000).decode("utf-8", "replace")
+            except (OSError, ValueError): continue
+            for post in page.split("tgme_widget_message_wrap")[1:]:
+                text = " ".join(html.unescape(re.sub(r"<[^>]+>", " ", " ".join(re.findall(r'(?s)message_text[^>]*>(.*?)</div>', post)))).split()); title = " ".join(re.sub(r"https?\S+|[@#]\w+", " ", text).split())[:60]
+                if H.wanted({"home": 1}, types.SimpleNamespace(message=text, file=None)) or re.search(r"(?i)\bleak", text): continue      # no whole films, nothing with a grade on it, and nothing that somebody says was leaked
+                for url in re.findall(r'href="(https?://[^"]+)"', post):
+                    k = tg_links.one(html.unescape(url)); to = H.home(text) or (a, kind)
+                    if k and k[:2] not in known and n < 60 and to[0] in ("channel_nearr", "channel_lumacue"): known.add(k[:2]); n += 1; L.append({"channel": to[0], "name": f"{q.get('title') or q['name']} {title}".strip(), "kind": to[1], "link": list(k), "ok": [], "page": q["name"]})
+            time.sleep(2)
+    if n: r2.put_json(LIST, L)
+    print(f"mega: {n} new links from the pages of Telegram channels", flush=True); return n
+
 def add(account, kind, name, url):
     import r2
     q, a = tg_links.one(url), f"channel_{account.lower()}"
@@ -146,7 +167,7 @@ def run(minutes=90):
     if not r2.ready(): print("mega: no vault"); return 0
     import auto_director as brain
     if not brain.awake(): print("mega: " + brain.ASLEEP); return 0
-    E = [e for e in [*(r2.get_json(LIST) or []), *hubs(r2.get_json(HUBS) or [])] if e.get("channel") in ("channel_lumacue", "channel_nearr") and not e.get("off")]; st = state(); tg = r2.get_json(H.STATE) or {}; gone = set(st["done"]) | {k for k, n in (tg.get("links") or {}).items() if n >= tg_links.TRIES}
+    posted(); E = [e for e in [*(r2.get_json(LIST) or []), *hubs(r2.get_json(HUBS) or [])] if e.get("channel") in ("channel_lumacue", "channel_nearr") and not e.get("off")]; st = state(); tg = r2.get_json(H.STATE) or {}; gone = set(st["done"]) | {k for k, n in (tg.get("links") or {}).items() if n >= tg_links.TRIES}
     sizes = {k.split("_")[0] for k in tg.get("files") or {}}; shas = set((tg.get("files") or {}).values()) | set(st.get("shas") or []); end = time.time() + 60 * minutes; C = ("channel_nearr", "channel_lumacue")
     have = {a: len(stock.arcs(a)) for a in C}; full = {a: stock.full(a) for a in C}; got, tries = {a: 0 for a in C}, {a: 0 for a in C}; why, lists, strikes, arcs, resting, fails = collections.Counter(), {}, collections.Counter(), 0, set(), 0
     def keep(): st["shas"] = list(shas)[-6000:] if len(shas) < 6000 else list(shas)[:6000]; st["done"] = dict(list(st["done"].items())[-20000:]); r2.put_json(STATE, st)

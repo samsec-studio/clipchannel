@@ -25,6 +25,7 @@ STRIKES = 3                                                                # pac
 ACCOUNTS = ("channel_lumacue", "channel_nearr", "channel_doomroast"); KINDS = {"channel_lumacue": ("sport", "anime", "kdrama", "movie"), "channel_nearr": ("kdrama", "movie"), "channel_doomroast": ("movie_action",)}
 WHOLE = ("channel_doomroast",)                                             # its scenes keep their own sound, so it gets whole stretches: raw/<channel>/packs/. The others get silent single shots: raw/<channel>/shots/
 
+BRIEF, FEW, CLIPS, SHORT = 1.8, 8, 16, 2                                       # seconds of a short clip at least (a shot of the library has 1.5); clips that make a pack at least and at most; such packs in a run. Each clip counts as one of the LOADS downloads
 HDR = re.compile(r"(?i)(?<!no )(?<!non )(?<!non-)(?<!without )\b(?:hdr(?:10\+?)?|dolby ?vision|dovi)\b")      # known from the title: not worth 400 MB, because grey() would refuse it
 
 def most():
@@ -50,14 +51,14 @@ def keep(st):
     if r2.ready(): r2.put_json(STATE, st)
     else: HERE.parent.mkdir(exist_ok=True); HERE.write_text(json.dumps(st), encoding="utf-8")
 
-def fits(f):
+def fits(f, least=LEAST):
     """Why a file in a message is not worth its download, or "". f: what Telegram says about it (telethon's message.file)."""
     r = quality_gate.rules(); low = quality_gate.lines_of({"width": f.width or 0, "height": f.height or 0})      # as everywhere else: a film without its bars (1920x800) counts by its width
     if (f.ext or "").lower() not in (".mp4", ".mov"): return "not a video file"
     if low < r["min_height"]: return "under 1080 lines"
     if low > most() * 1.07: return f"over {most()} lines"
     if (f.width or 0) < (f.height or 0): return "somebody's finished tall edit"
-    if not LEAST <= (f.duration or 0) <= LONGEST: return "too short or too long"
+    if not least <= (f.duration or 0) <= LONGEST: return "too short or too long"
     if (f.size or 0) > LARGEST: return "too large"
     kbps = (f.size or 0) * 8 / 1000 / f.duration; return "thin" if quality_gate.poor({"width": f.width, "height": f.height, "kbps": round(kbps)}) else ""
 
@@ -77,6 +78,25 @@ def sort(titles):
     TO = {"sport": ("channel_lumacue", "sport"), "anime": ("channel_lumacue", "anime"), "kdrama_power": ("channel_lumacue", "kdrama"), "film_aura": ("channel_lumacue", "movie"), "kdrama_love": ("channel_nearr", "kdrama"), "film_love": ("channel_nearr", "movie"), "film_action": ("channel_doomroast", "movie_action")}
     K = got.get("kinds") if isinstance(got, dict) and isinstance(got.get("kinds"), dict) else {}
     return {i: TO[K[str(i)]] for i in range(1, len(titles) + 1) if isinstance(K.get(str(i)), str) and K[str(i)] in TO and not routing.off_niche(titles[i - 1], TO[K[str(i)]][0])}
+
+def brief(q, L, done):
+    """Channels that post clips of a few seconds, in albums or one by one ("short": true in the config; user, 2027-01-01): clips of one player make one pack, in the order they were posted. [a message for look() with .clips].
+    An album has its words on one of its clips only. Who it is comes from telegram_niches; an album without a known name stays a pack of its own. Which match a shot belongs to is sorted later, by the kit (shot_slicer.leads)."""
+    name = q["name"].lstrip("@"); said, by = {}, collections.OrderedDict()
+    for m in L:
+        if (g := getattr(m, "grouped_id", None)) and (m.message or "").strip(): said[g] = m.message
+    for m in sorted((m for m in L if m.file), key=lambda m: m.id):
+        g = getattr(m, "grouped_id", None); text = unicodedata.normalize("NFKC", m.message or said.get(g) or "")
+        if f"tg_{name.lower()}_{m.id}"[-36:] in done or not (m.file.duration or 0) < LEAST or fits(m.file, BRIEF): continue
+        p = types.SimpleNamespace(id=m.id, message=text, file=None); who = next((x[0].lower() for n in niches() if q.get("home") and [n["channel"], n["kind"]] == list(q["home"]) and (x := re.search(n["match"], text, re.I))), None)
+        if text and wanted(q, p) or not (who or g): continue
+        by.setdefault(who or g, []).append((m, text))
+    out = []
+    for who, C in by.items():
+        for i in range(0, len(C), CLIPS):
+            P = C[i:i + CLIPS]
+            if len(P) >= FEW: f = P[0][0].file; out.append(types.SimpleNamespace(id=P[0][0].id, message=next((t for _, t in P if t), ""), clips=[m for m, _ in P], file=types.SimpleNamespace(size=sum(m.file.size or 0 for m, _ in P), duration=sum(m.file.duration for m, _ in P), width=f.width, height=f.height, ext=".mp4", name=None)))
+    return out
 
 def wanted(q, m):
     """Why a pack is not looked at any further, or "": the channel's own "match" in the config, if it has one, and the uploader's own colours."""
@@ -248,6 +268,7 @@ def look(c, st, yes=True):
             no = "seen before" if key in done else fits(m.file) or wanted(q, m) or ("the same file again" if print_ in st["files"] else "")
             if no: why[no] = why.get(no, 0) + 1; continue
             place = home(words(m)) or (tuple(q["home"]) if q.get("home") else None); new.add(m.id); (out if place else open_).append((name, m, key, *(place or ())))
+        for p in brief(q, L, done) if q.get("short") and q.get("home") else (): new |= {m.id for m in p.clips}; why["short clips in packs of one player"] = why.get("short clips in packs of one player", 0) + len(p.clips); out.append((name, p, f"tg_{name.lower()}_{p.id}c"[-36:], *q["home"]))
         if older and yes and not new & older[1]: st["deep"][name.lower()] = older[0]      # nothing left on that page: next time the one before it
     for k, name, p, q in sorted(folders, key=lambda x: st["folders"].get(x[0], 0))[:tg_links.FOLDERS]:      # those that were never listed first, then the one listed the longest time ago
         st["folders"][k] = round(time.time())
@@ -313,7 +334,7 @@ def run(yes=True, each=EACH):
     if yes and "folders" not in st: st.update(deep={}, folders={}, links=st.get("links", {}))             # links count from now on: the older pages are worth another look
     if yes: st.update(last=now, busy=now); keep(st)
     from telethon.errors import FloodError, RPCError
-    c = client(); c.connect(); got = {a: 0 for a in ACCOUNTS}; tries = dict(got); arcs = 0; no_, fit = collections.Counter(), collections.Counter(); strikes, slow, links = collections.Counter(), collections.Counter(), 0; own = {q["name"].lstrip("@").lower() for q in listed()}
+    c = client(); c.connect(); got = {a: 0 for a in ACCOUNTS}; tries = dict(got); arcs = 0; no_, fit = collections.Counter(), collections.Counter(); strikes, slow, links = collections.Counter(), collections.Counter(), 0; loads = short = 0; own = {q["name"].lstrip("@").lower() for q in listed()}
     try:
         if not c.is_user_authorized(): print("telegram: the login is no longer valid (python tools/telethon_harvester.py --login)", flush=True); import notify; notify.alert("telegram", "🔑 The Telegram login that collects footage is no longer valid. On your PC: python tools/telethon_harvester.py --login, then update the secret TG_SESSION_STRING."); return 0
         hubs, stop = tg_channels.discover(c, lambda m: fits(m.file) or wanted({"home": 1}, m), own) if yes else (tg_channels.load(), False)
@@ -325,8 +346,10 @@ def run(yes=True, each=EACH):
             for name, m, key, a, kind in L: print(f"  {a.removeprefix('channel_'):<10}{kind:<13}on {m.link[0]}  {words(m)[:70]!r}" if not m.file else f"  {a.removeprefix('channel_'):<10}{kind:<13}{m.file.width}x{m.file.height}, {m.file.duration:.0f} s, {m.file.size / 1e6:.0f} MB  {words(m)[:70]!r}")
             return 0
         fit.update(q[3] for q in L)
-        while time.time() < end and sum(tries.values()) < LOADS and (pick := turns(L, got, tries, each, have, full)):
-            name, m, key, a, kind = pick; link = getattr(m, "link", None); tries[a] += 1; (ROOT / "temp").mkdir(exist_ok=True); link or st["seen"].append(key); st["busy"] = time.time()
+        while time.time() < end and sum(tries.values()) + loads < LOADS and (pick := turns(L, got, tries, each, have, full)):
+            name, m, key, a, kind = pick; link = getattr(m, "link", None); clips = getattr(m, "clips", None)
+            if clips and (short >= SHORT or sum(tries.values()) + loads + len(clips) > LOADS): no_["packs of short clips left for the next run"] += 1; continue
+            tries[a] += 1; (ROOT / "temp").mkdir(exist_ok=True); link or st["seen"].extend([f"tg_{name.lower()}_{x.id}"[-36:] for x in clips] if clips else [key]); st["busy"] = time.time()
             with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
                 f = Path(d) / f"{key}{'.mp4' if link else m.file.ext.lower()}"      # our own file name: the sender's is not used
                 try:
@@ -334,6 +357,11 @@ def run(yes=True, each=EACH):
                         no, F, sha = linked(pick, st, f, 5 if a in WHOLE else 10); links += "linked file" not in no      # refused by its size or name: nothing was downloaded
                         if links >= tg_links.EACH: L[:] = [q for q in L if q[1].file]
                         if no: no_[no] += 1; continue
+                    elif clips:
+                        import mega_sources; short += 1; loads += len(clips) - 1; F = []
+                        for n, x in enumerate(clips): g = f.with_name(f"{f.stem}_{n:02d}.mp4"); c.download_media(x, str(g)); g.exists() and F.append(g); time.sleep(1.5)
+                        sha = hashlib.sha256("".join(map(digest, F)).encode()).hexdigest() if F else ""; F, no = mega_sources.bad(F, BRIEF); no = no if not F else "fewer than eight good short clips" if len(F) < FEW else ""
+                        if no: no_[re.sub(r"\s*\(.*", "", no)] += 1; continue
                     else: sha = grab(c, m, f, 5 if a in WHOLE else 10, **calm(a)); F = parts(f)
                 except tg_links.Later:
                     links += 1; slow[link[0]] += 1; no_["linked files that did not come this time"] += 1

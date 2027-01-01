@@ -10,6 +10,7 @@ SLOW = 150                                                                 # sec
 NEXT = {}                                                                  # model -> when its next question may go out
 AWAY, LOCK, USED, LIMITS = {}, threading.Lock(), {}, set()                                 # model -> when it may be asked again; answers of each model in this run
 NEVER = float("inf")
+SCREENER = "gemma-4-26b-a4b-it"                                            # looks over the sheets of raw packs (auto_director.screen), so that the light models keep their day for edit lists and lines (user, 2027-01-01)
 class Refused(OSError): "The key itself is not accepted."
 
 def call(key, model, prompt, image=None, timeout=45, mime="image/jpeg", fps=None):
@@ -35,9 +36,9 @@ def pause(code, text):
     if code == 429: L = re.findall(r'"quotaId":\s*"([^"]+)"', text); return NEVER if "limit: 0" in text or L and all("PerDay" in q for q in L) else REST
     return NEVER if code in (400, 404) else BUSY
 
-def ask(key, prompt, image=None, models=None, now=time.time, sleep=time.sleep, **film):
+def ask(key, prompt, image=None, models=None, now=time.time, sleep=time.sleep, patience=None, **film):
     """A dict, or None when no model answers in time. Refused when the key is not accepted."""
-    return turns(lambda m: read(call(key, m, prompt, image, **({"timeout": 150, **film} if film else {}))), models or MODELS, now, sleep, PATIENCE)
+    return turns(lambda m: read(call(key, m, prompt, image, **({"timeout": 150, **film} if film else {}))), models or MODELS, now, sleep, PATIENCE if patience is None else patience)
 
 def turns(run, models, now, sleep, patience):
     """run(model) with the first model that is not resting; waits for one when all of them rest."""
