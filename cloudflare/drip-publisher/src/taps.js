@@ -100,17 +100,19 @@ async function all(env, u, m, now) {
   const [clips, tapped, ...lanes] = await Promise.all(["clips/", "taps/", "queue/", "posted/"].map((p) => keys(env, p))), gone = new Set([...tapped, ...lanes.flat()].map((o) => o.key.match(/([0-9a-f]{16})\.json$/)?.[1]));
   const seen = (o) => !o.uploaded || Number(new Date(o.uploaded)) <= m.date * 1000 + 60e3;                      // only what was there when the card was sent
   const wait = clips.filter((o) => /^clips\/[0-9a-f]{16}\.json$/.test(o.key) && !gone.has(o.key.slice(6, -5)) && seen(o)).sort((a, b) => Number(new Date(b.uploaded || 0)) - Number(new Date(a.uploaded || 0)));
-  const count = {}; let bad = 0, n = 0;
+  const count = {}, titles = new Set(); let bad = 0, n = 0, twins = 0;
   for (const o of wait) {
     const vid = o.key.slice(6, -5);
     try {
-      if ((await (await env.VAULT.get(o.key)).json()).unseen) continue;                                      // its preview never reached you
+      const clip = await (await env.VAULT.get(o.key)).json(), name = `${clip.channel}|${String(clip.title || "").trim().toLowerCase()}`; if (clip.unseen) continue;      // its preview never reached you
+      if (clip.title && titles.has(name)) { twins++; continue; }                                              // a second version of the same video: the newest goes out, the other one keeps its own button
+      titles.add(name);
       const r = await approve(env, vid, now + n * 1000); if (r.said === "queued") { n++; count[r.channel] = (count[r.channel] || 0) + 1; await hand(env, { update_id: `${u.update_id}_${vid}` }, { note: "like", vid }); }
     } catch (x) { bad++; console.log(`${vid}: not scheduled (${x.name})`); }
   }
   await hand(env, u, { all: true, message: { chat: { id: m.chat.id }, message_id: m.message_id } });             // older clips in the GitHub release, if there are any
   const list = CHANNELS.filter((c) => count[c]).map((c) => `• ${c.replace("channel_", "")}: ${count[c]}`).join("\n");
-  const text = (n ? `✅ Scheduled ${n} clip${n > 1 ? "s" : ""}, one per slot:\n${list}\nTikTok in its slot, Instagram 2 hours later, YouTube 4 hours after TikTok.` : "Nothing was waiting: every clip is scheduled, rejected or posted already.") + (bad ? `\n${bad} could not be scheduled: tap Approve under ${bad > 1 ? "those clips" : "that clip"}.` : "");
+  const text = (n ? `✅ Scheduled ${n} clip${n > 1 ? "s" : ""}, one per slot:\n${list}\nTikTok in its slot, Instagram 2 hours later, YouTube 4 hours after TikTok.` : "Nothing was waiting: every clip is scheduled, rejected or posted already.") + (bad ? `\n${bad} could not be scheduled: tap Approve under ${bad > 1 ? "those clips" : "that clip"}.` : "") + (twins ? `\n${twins} left out: an older version of a video that is scheduled now. To post it too, tap Approve under it.` : "");
   await bot(env, "editMessageText", { chat_id: m.chat.id, message_id: m.message_id, text, ...(n ? { reply_markup: DONE("all") } : {}) }); console.log(`batch: ${n} scheduled, ${bad} not`);
 }
 

@@ -55,6 +55,10 @@ test("Approve & Schedule All: every clip once, not the rejected, unseen or newer
   assert.match(text, /^✅ Scheduled 2 clips/); assert.match(text, /doomroast: 2/); assert.equal(lane(e, "queue").length, 2); assert.equal(new Set(lane(e, "queue").map((k) => k.split("/")[2].slice(0, 15))).size, 2);
   assert.equal(lane(e, "inbox").length, 3); await send(e, tap("approve_all:20270110")); assert.match(calls.at(-1).body.text, /^Nothing was waiting/); assert.equal(lane(e, "queue").length, 2);
 });
+test("two versions of one video: the batch takes the newest, the other waits for its own tap", async () => {
+  const B = { ...A, id: "b".repeat(16), title: " He Thought he won " }, e = ENV({ ...clip(A), ...clip(B) }); e.VAULT.at = { [`clips/${ID}.json`]: new Date(NOW - 9e6), [`clips/${B.id}.json`]: new Date(NOW - 1e6) };
+  const calls = net(); await send(e, tap("approve_all:1")); assert.equal(lane(e, "queue").length, 1); assert.ok(lane(e, "queue")[0].includes(B.id)); assert.match(calls.at(-1).body.text, /1 left out/); await send(e, tap(`drip:${ID}`)); assert.equal(lane(e, "queue").length, 2);
+});
 test("Reject takes a scheduled clip out of every lane again, and the reason is handed on", async () => {
   const calls = net(), e = ENV(); await send(e, tap(`drip:${ID}`)); await send(e, tap(`reject:${ID}`)); assert.match(calls.at(-1).body.caption, /^❌ Rejected\. It is out of the queue\. Tap/); assert.equal(calls.at(-1).body.reply_markup.inline_keyboard.length, 3);
   assert.equal(["tiktok", "youtube", "queue"].flatMap((l) => lane(e, l)).length, 0); await send(e, tap(`why:${ID}:blurry`, {}, "❌ Rejected. Tap the reason below.\n\nhello")); assert.equal(calls.at(-1).body.caption, "❌ Rejected: Blurry / low quality.\n\nhello");
