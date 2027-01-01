@@ -93,10 +93,9 @@ def _fetch(url, a, b, out, height):
     au = max(A, key=lambda f: (f.get("language_preference") or 0, f.get("abr") or f.get("tbr") or 0)); d = Path(tempfile.mkdtemp())      # the original language first
     try:
         with cf.ThreadPoolExecutor(2) as ex: (tv, n1), (ta, n2) = ex.map(lambda q: part(q[0], a, b, d / q[1]), [(v, "v." + v["ext"]), (au, "a.m4a")])
-        pr = lambda p: float(json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=start_time", "-of", "json", str(p)], capture_output=True, check=True).stdout)["format"]["start_time"])
         import quality_gate; quality_gate.note_source(out, {**quality_gate.stream(d / ("v." + v["ext"])), "codec": v.get("vcodec", "")[:4], "listed_kbps": round(float(v.get("tbr") or 0))})      # YouTube's own picture, before we encode it again (user, 2026-12-31)
-        film = d / ("v." + v["ext"]); sv, sa = pr(film), pr(d / "a.m4a"); tv = 0 if sv > tv - 15 and sv > 30 else tv; ta = 0 if sa > ta - 15 and sa > 30 else ta     # some files keep the original clock
+        film = d / ("v." + v["ext"]); cut = lambda x, at: f"{x}setpts=PTS-STARTPTS,{x}trim=start={max(0, a - at):.3f}:duration={b - a:.3f},{x}setpts=PTS-STARTPTS"      # counted from the first picture that came, never by the clock of the file: a long stream says 0 in its header while its pictures begin at 630 s, and the part was empty (2027-01-01)
         from common import encoder
-        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, a - tv - (sv if tv == 0 else 0)):.3f}", "-i", str(film), "-ss", f"{max(0, a - ta - (sa if ta == 0 else 0)):.3f}", "-i", str(d / "a.m4a"), "-map", "0:v", "-map", "1:a", "-t", f"{b - a:.3f}", *encoder(1920, 1080, 16 if v["height"] <= 1440 else 19), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)], check=True, capture_output=True)
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(film), "-i", str(d / "a.m4a"), "-map", "0:v", "-map", "1:a", "-vf", cut("", tv), "-af", cut("a", ta), *encoder(1920, 1080, 16 if v["height"] <= 1440 else 19), "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", str(out)], check=True, capture_output=True)
         return n1 + n2
     finally: shutil.rmtree(d, ignore_errors=True)

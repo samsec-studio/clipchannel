@@ -236,11 +236,11 @@ def streamers(n):
         p = cut(m)
         if p: made += 1; yield p
 
-def cut(m):
+def cut(m, after=45):
     """The plan of one moment of a stream, its footage downloaded and looked at, or None."""
     import auto_director as director, promo, slices, vod_miner, youtube_scheduler as yts
     vid = f"{m['video']}_{int(m['start'])}"; cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8"))
-    try: files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + 45)], vod_miner.yt); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
+    try: files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + after)], vod_miner.yt); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
     except (*SLOW, director.Unresolved) as x: skipped(outcome.reason(x) or str(x)[:120]); return None
     if not r: skipped("no complete story in this moment"); return None
     dull = quality_gate.creator([f for f, _ in files], {f: (max(0.0, m["start"] - o), m["end"] - o + 4) for f, o in files})
@@ -269,7 +269,7 @@ def streams(urls, yes, most=99):
             except SLOW as x: skipped(outcome.reason(x) or "YouTube did not describe it"); continue
         if STREAMS[m["video"]]: skipped(STREAMS[m["video"]]); continue
         try:
-            p = cut(m); mark = quality_gate.corners({ROOT / q["source"] for q in json.loads(p.read_text(encoding="utf-8"))["segments"]}) if p else False      # no logo in any corner (user, 2027-01-01)
+            p = cut(m, 28); mark = quality_gate.corners({ROOT / q["source"] for q in json.loads(p.read_text(encoding="utf-8"))["segments"]}) if p else False      # no logo in any corner (user, 2027-01-01)
             if mark is None: skipped("nobody could look for a logo"); continue
             if mark: skipped("a logo or name in a corner of the picture"); p = None
             if p and send(p): kept += 1; print(f"  stored ({kept})", flush=True)
