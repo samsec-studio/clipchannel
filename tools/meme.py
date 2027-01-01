@@ -97,7 +97,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     if p.get("auto_trim", True): segs = trim(segs, [o for _, o in files], [W_[f] for f, _ in files], [f for f, _ in files], punch)
     total = sum(s["end"] - s["start"] for s in segs); loop = p.get("ends", (True, True)) == (True, True)
     if loop:                                                               # it stops in the middle of the movement and starts again (user, 2026-12-31), but never in a word or right on the punch
-        s, (f, o) = segs[-1], files[-1]; said = max([w["e"] + o for w in W_[f] if s["start"] <= w["s"] + o < s["end"]], default=s["start"]); off_ = min(LOOP, s["end"] - max(said + .8, (punch or 0) + 1.0 if punch is not None and s["start"] <= punch < s["end"] else 0, s["start"] + 1))
+        s, (f, o) = segs[-1], files[-1]; said = max([w["e"] + o for w in W_[f] if s["start"] <= w["s"] + o < s["end"]], default=s["start"]); off_ = min(LOOP, s["end"] - max(said + .8, (punch or 0) + 2.0 if punch is not None and s["start"] <= punch < s["end"] else 0, s["start"] + 1))
         if off_ > .05: segs = [*segs[:-1], {**s, "end": s["end"] - off_}]; total -= off_
     k = next((i for i, s in enumerate(segs) if punch is not None and s["start"] <= punch < s["end"]), None); ahead = None
     if loop and k is not None and branding.channel_of(p) == "channel_doomroast" and p.get("flash_first", True):      # the action of the punch for 0.75 s before everything else, silent (user, 2026-12-31)

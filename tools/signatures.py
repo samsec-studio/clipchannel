@@ -42,6 +42,7 @@ def drift():
         if "title_y" in q["letters"]: same(f"{c} title", q["letters"]["title_y"], kdrama.TITLE_Y)
         if "accent" in q["letters"]: same(f"{c} spoken word", q["letters"]["accent"], onscreen.ACCENT.get(c))
         if "handle_y" in q["letters"]: same(f"{c} name", q["letters"]["handle_y"], onscreen.HANDLE_Y)
+        for k, v in q.get("stream", {}).items(): same(f"{c} stream {k}", v, onscreen.STREAM.get(k))
         if q["sound"]["name"] not in MADE or q["sound"]["at"] not in ("intro", "drop"): out.append(f"{c}: its sound is unknown")
     return out
 

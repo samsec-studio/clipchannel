@@ -2,6 +2,7 @@
   Where    12% of the width stays free left and right (the buttons of TikTok and Instagram); no hook or subtitle above y 16% or below y 70%
   Hook     Doomroast at y 22%, Lumacue drama and anime and NEARR at y 64%; in with a small pop of 0.15 s, gone between 3.8 and 4.2 s, so that the climax plays on a clean picture. The wide sport edit has none
   Words    what is said, two or three words at y 64%, the spoken one in the colour of the account
+  Stream   clips cut from a stream or a creator's video on Doomroast (STREAM; user, 2027-01-01): words centred at y 68%, a thick outline, the spoken word in bright yellow, the handle right under them at y 78%, softer pushes
   Handle   the account name, 40%, centred at y 82%, or at y 74% right under a wide picture: nobody can cut it away without cutting the clip
   Letters  4 to 7 words written for that scene, a normal sentence or lowercase: never capitals, never an opening label such as NO MERCY:, never a stock line. No line is better than a stock line
   Loop     the last three pictures flow into the first one through a soft flash, the last 0.25 s of sound swell into the opening (mixer.bridge)
@@ -19,7 +20,18 @@ BRIDGE = ((.25, .10), (.50, .18), (.80, .10))                                # t
 WARM = (232, 246, 255)                                                       # BGR
 SHORT = {"I", "TV", "UK", "US", "USA", "EU", "UAE", "UFC", "MMA", "NBA", "NFL", "WWE", "F1", "VAR", "KO", "GOAT", "POV", "FC", "PSG", "FIFA", "UEFA", "OK", "OMG", "WTF", "LOL", "BMW", "AI", "PC", "PS5", "FBI", "CIA", "IRL", "NPC", "NYC", "LA", "DJ", "MVP", "HR", "PR", "ID", "ATM"}
 
+PLAIN = {"y": LOW_Y, "lowest": LOWEST, "bottom": BOTTOM, "handle": HANDLE_Y, "outline": 3, "step": .13}
+STREAM = {"y": .68, "lowest": .70, "bottom": .74, "handle": .78, "outline": 7, "step": .07, "accent": "#FFE600"}      # bottom: where a tilted line may end, still clear of the handle
+
 def accent(channel): return ACCENT.get(channel, ACCENT["channel_doomroast"])
+def streamer(plan):
+    """Is it a full-screen clip of a streamer or creator on Doomroast? Film scenes, memes and the two other accounts keep their own look."""
+    import branding
+    return plan.get("style") == "hype" and plan.get("preset") in (None, "streamer_hype") and plan.get("scene") in (None, "skit") and not plan.get("page") and branding.channel_of(plan) == "channel_doomroast"
+def places(plan):
+    """Where the words and the handle of this plan stand, and how the spoken word looks."""
+    import branding
+    return STREAM if streamer(plan) else {**PLAIN, "accent": accent(branding.channel_of(plan))}
 
 # ---------------------------------------------------------------- letters
 def _bare(w): return re.sub(r"[^A-Za-z0-9]", "", w)

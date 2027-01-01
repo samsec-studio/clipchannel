@@ -10,6 +10,7 @@
   "wordmark": "DOOMROAST",
   "colour": "POP",
   "letters": {"font": "Montserrat Black", "words": "2 or 3, white, a crisp 3 px outline, the spoken word vermilion", "accent": "#FF4500", "caption_y": 1229, "handle_y": 0.82, "line": "4 to 7 words, a normal sentence or lowercase, deadpan, one emoji at the end, y 22%, gone after 4.2 s", "badge": false},
+  "stream": {"accent": "#FFE600", "y": 0.68, "handle": 0.78, "outline": 7},
   "sound": {"name": "bwomp", "at": "intro", "db": -18}
  },
  "channel_lumacue": {

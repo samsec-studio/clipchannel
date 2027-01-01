@@ -60,8 +60,8 @@ def check(f, quiet=False):
     add("loudness", f"{lufs} LUFS", lufs is not None and abs(lufs + 14) <= 1, "-14 +/- 1"); add("true peak", f"{peak} dBTP", peak is not None and peak <= -1, "-1 or lower")
     add("longest still picture", f"{hold:.1f}s" + (f" at {at:.1f}s" if hold > 1 else ""), hold <= STILL_MAX, f"{STILL_MAX}s or less"); add("black picture", f"{black:.1f}s", black <= .5, "0.5s or less")
     if boxes is not None and boxes:
-        X0, Y0, X1, Y1 = min(o[1] for o in boxes), min(o[2] for o in boxes), max(o[3] for o in boxes), max(o[4] for o in boxes); out = [o for o in boxes if o[1] < SAFE[0] - .002 or o[3] > SAFE[1] + .002 or o[2] < SAFE[2] or o[4] > SAFE[3]]
-        add("captions in the safe area", f"x {100 * X0:.0f}-{100 * X1:.0f}%, y {100 * Y0:.0f}-{100 * Y1:.0f}%" + (f", {len(out)} moments outside, first {out[0][0]:.1f}s" if out else ""), not out, "x 12-88%, y 16-70%")
+        low = q.get("caption_bottom", SAFE[3]); X0, Y0, X1, Y1 = min(o[1] for o in boxes), min(o[2] for o in boxes), max(o[3] for o in boxes), max(o[4] for o in boxes); out = [o for o in boxes if o[1] < SAFE[0] - .002 or o[3] > SAFE[1] + .002 or o[2] < SAFE[2] or o[4] > low]
+        add("captions in the safe area", f"x {100 * X0:.0f}-{100 * X1:.0f}%, y {100 * Y0:.0f}-{100 * Y1:.0f}%" + (f", {len(out)} moments outside, first {out[0][0]:.1f}s" if out else ""), not out, f"x 12-88%, y 16-{100 * low:.0f}%")
         hit = [(o[0], u["name"]) for o in boxes for u in q.get("ui", []) if u["from"] <= o[0] < u["to"] and o[1] < u["box"][2] and o[3] > u["box"][0] and o[2] < u["box"][3] and o[4] > u["box"][1]]; add("captions over other graphics", f"{len(hit)} moments" + (f", first {hit[0][0]:.1f}s ({hit[0][1]})" if hit else ""), not hit, "0")
     if q:
         import sponsor

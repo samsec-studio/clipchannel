@@ -414,6 +414,11 @@ def plan(ms, files, niche, out, cta=None, want=5):
         if not parts: why = "it stops before the outcome"; print("  passed over: " + why); continue
         parts, seen, no = direct(parts, W, f, off, lo if kind == "single" else 5.0, STORY, m.get("stream", ""), branding.channel_of({"niche": niche}))
         if no: why = no; print("  passed over: " + (no if not os.environ.get("GITHUB_ACTIONS") else "no hook, build-up and payoff")); continue
+        if kind == "single":                                               # the setup and the whole reaction: seen, heard and then held by hard rules (user, 2027-01-01)
+            import cut_points
+            got, no = cut_points.lock(f, [{**w, "s": w["s"] - off, "e": w["e"] - off} for w in W], parts[0][0] - off, parts[-1][1] - off, s["climax"] - off, hi=end - off, least=lo, cap=STORY)
+            if no: why = no; print("  passed over: " + no); continue
+            parts = cut_points.refit(parts, round(got[0] + off, 2), round(got[1] + off, 2))
         if any(q[0] <= s["climax"] < q[1] for q in parts): top.append((s, m, f, off, parts, seen))
         else: why = "its peak fell out of the cut"; print("  passed over: " + why)
     if not top: raise Unresolved(why)

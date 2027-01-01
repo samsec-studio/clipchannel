@@ -48,12 +48,12 @@ def chunks(words, hype):
     return G
 
 CAPTION_Y = round(onscreen.LOW_Y * H)                   # y 64% (user, 2026-12-31): the lower third, above the buttons of the apps
-def write(fname, words, total, hype, labels=(), hook=None, hook_time=(0, onscreen.GONE), page=None, glow=True, y=CAPTION_Y, banner=None, active=onscreen.ACCENT["channel_doomroast"]):
-    y = int(min(max(y, CAPTION_Y), onscreen.LOWEST * H)); ev = []; flip = 0; safe = lambda s: onscreen.calm(s).replace("{", "").replace("}", "").replace("\\", "").strip().rstrip(".,")
+def write(fname, words, total, hype, labels=(), hook=None, hook_time=(0, onscreen.GONE), page=None, glow=True, y=CAPTION_Y, banner=None, active=onscreen.ACCENT["channel_doomroast"], place=onscreen.PLAIN):
+    y = int(min(max(y, round(place["y"] * H)), round(place["lowest"] * H))); ev = []; flip = 0; safe = lambda s: onscreen.calm(s).replace("{", "").replace("}", "").replace("\\", "").strip().rstrip(".,")
     def put(a, b, style, tags, text, plain, c="white", halo=True, soft="&HB0&", who="", ink=True):
         if halo and glow: ev.append(f"Dialogue: 0,{tm(a)},{tm(b)},{style},{who},0,0,0,,{{{tags}\\1a&HFF&\\4a&HFF&\\3c{col(c)}\\3a{soft}\\bord12\\blur12\\shad0}}{plain}"); ev.append(f"Dialogue: 1,{tm(a)},{tm(b)},{style},{who},0,0,0,,{{{tags}\\1a&HFF&\\bord7\\blur2\\shad3}}{plain}")
         if ink: ev.append(f"Dialogue: 2,{tm(a)},{tm(b)},{style},{who},0,0,0,,{{{tags}}}{text}")
-    G = chunks(words, hype)
+    G = chunks(words, hype); bord = "" if place["outline"] == 3 else f"\\bord{place['outline']}"
     for i, g in enumerate(G):
         a = g[0]["s"]; nxt = G[i + 1][0]["s"] if i + 1 < len(G) else total; end = min(nxt if nxt - g[-1]["e"] < .6 else g[-1]["e"] + .45, g[-1]["lim"]); T = [safe(x["w"]) for x in g]; hot = [hype.get(key(x["w"])) for x in g]
         if end - a < .05: continue
@@ -64,7 +64,7 @@ def write(fname, words, total, hype, labels=(), hook=None, hook_time=(0, onscree
         turn = [a, *(min(end, max(a, x["s"])) for x in g[1:]), end]         # each word is lit from its own start to the start of the next one
         for j, (u, v) in enumerate(zip(turn, turn[1:])):
             if v - u < .02: continue
-            move = tags if u - a < .02 else still + f"\\fscx{(q := round(100 + (pop - 100) * max(0, 1 - (u - a) / .09)))}\\fscy{q}" + (f"\\t(0,{round(90 - 1000 * (u - a))},\\fscx100\\fscy100)" if u - a < .09 else ""); put(u, v, "T", move, line(j), "", halo=False, who="caption")
+            move = tags if u - a < .02 else still + f"\\fscx{(q := round(100 + (pop - 100) * max(0, 1 - (u - a) / .09)))}\\fscy{q}" + (f"\\t(0,{round(90 - 1000 * (u - a))},\\fscx100\\fscy100)" if u - a < .09 else ""); put(u, v, "T", move + bord, line(j), "", halo=False, who="caption")
     vanish = lambda a, b: f"\\fad({round(1000 * onscreen.POP)},{round(1000 * (onscreen.GONE - onscreen.FADE))})"; middle = round(onscreen.HOOK_Y * H)
     if hook:
         hook = "\\N".join(onscreen.quiet(hook.replace("\\N", " ¦ ")).split(" ¦ "))

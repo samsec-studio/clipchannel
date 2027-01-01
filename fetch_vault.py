@@ -3,6 +3,7 @@
    python fetch_vault.py --yes                   fills every account for one day
    python fetch_vault.py --yes --days 3          for three days (the vault stays under 200 GB)
    python fetch_vault.py --yes --only lumacue    one account: doomroast, lumacue or nearr
+   python fetch_vault.py --yes --stream URL URL      up to 12 places of each of these streams for Doomroast, the most replayed first (only when the user asks: YouTube refuses GitHub)
    python fetch_vault.py --yes --force           again on the same day
    python fetch_vault.py --yes --force --library       GitHub, every day: asks YouTube nothing; Telegram's scene packs and the shots in the vault only
 Once a day is enough: after footage was stored, the date (WAT) is written to logs/last_fetch_date.txt and later runs stop at once.
@@ -24,7 +25,7 @@ def not_now():
     if UNSEEN and TRIED.exists() and 0 <= time.time() - TRIED.stat().st_mtime < WAIT: return "tried a short time ago"
     return ""
 
-if __name__ == "__main__" and "--yes" in sys.argv and "--force" not in sys.argv and not_now():
+if __name__ == "__main__" and "--yes" in sys.argv and "--force" not in sys.argv and "--stream" not in sys.argv and not_now():
     if not UNSEEN: print(not_now())
     sys.exit(0)
 
@@ -232,14 +233,53 @@ def streamers(n):
         if not online(): return
         weak = good_stream(m)
         if weak: skipped(weak); continue
-        try: files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + 45)], vod_miner.yt); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
-        except (*SLOW, director.Unresolved) as x: skipped(outcome.reason(x) or str(x)[:120]); continue
-        if not r: skipped("no complete story in this moment"); continue
-        dull = quality_gate.creator([f for f, _ in files], {f: (max(0.0, m["start"] - o), m["end"] - o + 4) for f, o in files})
-        if dull: skipped(dull); continue
-        plan, _, meta = r; plan["fps"] = cfg.get("fps", 60); plan.update(source_channel=m.get("who") or "", source_video=vid); plan.update(title=meta["title"], description=f"{meta['title']}\n\n{meta['description']}")
-        p = ROOT / f"plans/auto_vaultplan_{vid}.json"; p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
-        h = yts.history(); h.setdefault("used", []).append({"video": m["video"], "start": m["start"], "end": m["end"], "made": f"vault_{vid}"}); yts.save(h); made += 1; yield p
+        p = cut(m)
+        if p: made += 1; yield p
+
+def cut(m):
+    """The plan of one moment of a stream, its footage downloaded and looked at, or None."""
+    import auto_director as director, promo, slices, vod_miner, youtube_scheduler as yts
+    vid = f"{m['video']}_{int(m['start'])}"; cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8"))
+    try: files = slices.fetch_all([(m["url"], max(0, m["start"] - 15), m["end"] + 45)], vod_miner.yt); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
+    except (*SLOW, director.Unresolved) as x: skipped(outcome.reason(x) or str(x)[:120]); return None
+    if not r: skipped("no complete story in this moment"); return None
+    dull = quality_gate.creator([f for f, _ in files], {f: (max(0.0, m["start"] - o), m["end"] - o + 4) for f, o in files})
+    if dull: skipped(dull); return None
+    plan, _, meta = r; plan["fps"] = cfg.get("fps", 60); plan.update(source_channel=m.get("who") or "", source_video=vid); plan.update(title=meta["title"], description=f"{meta['title']}\n\n{meta['description']}")
+    p = ROOT / f"plans/auto_vaultplan_{vid}.json"; p.write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    h = yts.history(); h.setdefault("used", []).append({"video": m["video"], "start": m["start"], "end": m["end"], "made": f"vault_{vid}"}); yts.save(h); return p
+
+MINED = ROOT / "state/stream_peaks.json"                                     # the places of a stream that were refused for good, so that a second run goes on with the others
+def streams(urls, yes):
+    """Up to twelve places of each stream that was picked by hand (user, 2027-01-01), through the same story, graphics and quality checks as every other clip. Packages stored."""
+    import fastslice, vod_miner, youtube_scheduler as yts
+    kept = 0; L = []; seen = json.loads(MINED.read_text(encoding="utf-8")) if MINED.exists() else {}; parts = ROOT / "temp/slices"
+    for url in urls:
+        if not online(): break
+        try: M, how = vod_miner.stream(url, used=yts.history().get("used", []))
+        except SLOW as x: skipped(outcome.reason(x) or str(x)[:140]); continue
+        M = [m for m in M if f"{m['video']}_{int(m['start'])}" not in seen]; print(f"{vod_miner.video_id(url)}: {len(M)} places, chosen by: {how}", flush=True)
+        for m in M: print(f"  {vod_miner.hms(m['start'])}-{vod_miner.hms(m['end'])}  {m['score']:.2f}", flush=True)
+        if M: L.append(M)
+    for m in [M[i] for i in range(vod_miner.PEAKS) for M in L if i < len(M)] if yes else ():      # the strongest of every stream first
+        vid = f"{m['video']}_{int(m['start'])}"; print(f"{vid}:", flush=True); before = len(WHY); had = set(parts.glob("*")) if parts.exists() else set()
+        if not online(): break
+        if m["video"] not in STREAMS:                                      # picked by the user: no proof of popularity is asked, only a sharp picture
+            try: STREAMS[m["video"]] = quality_gate.source(fastslice.info(m["url"]))
+            except SLOW as x: skipped(outcome.reason(x) or "YouTube did not describe it"); continue
+        if STREAMS[m["video"]]: skipped(STREAMS[m["video"]]); continue
+        try:
+            p = cut(m); mark = quality_gate.corners({ROOT / q["source"] for q in json.loads(p.read_text(encoding="utf-8"))["segments"]}) if p else False      # no logo in any corner (user, 2027-01-01)
+            if mark is None: skipped("nobody could look for a logo"); continue
+            if mark: skipped("a logo or name in a corner of the picture"); p = None
+            if p and send(p): kept += 1; print(f"  stored ({kept})", flush=True)
+        except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
+        new = WHY[before:]
+        if new and connected() and for_good(new[-1]): seen[vid] = new[-1]; MINED.write_text(json.dumps(seen, indent=1), encoding="utf-8")
+        for f in (set(parts.glob("*")) if parts.exists() else set()) - had:
+            try: f.unlink(missing_ok=True)
+            except OSError: pass
+    print(f"{kept} packages added." if yes else "Run again with --yes to fetch them."); return 0
 
 def make(channel, p, n):
     """Up to n plans of one pillar."""
@@ -308,10 +348,14 @@ def telegram():
     except (*SLOW, r2.R2Error) as x: print(f"  telegram: {type(x).__name__}", flush=True)
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); ap.add_argument("--stream", nargs="+", metavar="URL", help="up to 12 places of each of these streams, for Doomroast"); a = ap.parse_args()
     global LIBRARY
     LIBRARY = a.library
     if not r2.ready(): sys.exit("The vault is not set up yet. Missing in .env: " + ", ".join(r2.missing()) + "\nThe steps are in CLOUDFLARE_SETUP.md.")
+    if a.stream:
+        lock = alone()
+        if not lock: print("Another fetch is running already."); return 0
+        return streams(a.stream, a.yes)
     if a.yes:
         lock = alone()                                                     # held until this program ends
         if not lock: print("Another fetch is running already."); return 0

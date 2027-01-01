@@ -5,7 +5,7 @@ and bounds() moves both to a camera cut or a breath, so no line is cut in half. 
 import concurrent.futures as cf, json, re, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-import routing, speech
+import cut_points, routing, speech
 from common import speaks, ytdlp
 
 FILM = ("movie_action", "romance", "cinema")       # real films and dramas: never zoomed, and never mostly tight faces (user, 2026-12-30)
@@ -32,11 +32,11 @@ def found(p, most=12):
 
 def bounds(start, climax, end, words, cuts, length, span=(LEAST, LONGEST)):
     """(start, end) of the clip in seconds of this file: what the vision model chose, held inside `span` and moved to a camera cut or a breath.
-    The climax and at least 1.5 s after it always stay in. words: [{"s", "e", "w"}], cuts: times of camera cuts."""
+    The climax, 2.5 s before it and at least 2 s after it always stay in (user, 2027-01-01). words: [{"s", "e", "w"}], cuts: times of camera cuts."""
     lo, hi = max(LEAST, span[0]), min(LONGEST, span[1]); length = max(0.0, length - .05); climax = min(max(0.0, climax), length)
-    s = min(max(0.0, start), climax); e = min(length, max(end, climax + 1.5))
+    s = min(max(0.0, start), climax); s = min(s, max(0.0, climax - cut_points.BEFORE)); e = min(length, max(end, climax + cut_points.KEEP))
     if e - s > hi:                                                         # too long: the end of the story is worth more than its first seconds
-        e = min(e, max(climax + 1.5, s + hi)) if climax + 1.5 <= s + hi else min(length, climax + 2.5); s = max(s, e - hi)
+        e = min(e, max(climax + cut_points.KEEP, s + hi)) if climax + cut_points.KEEP <= s + hi else min(length, climax + 2.5); s = max(s, e - hi)
     if e - s < lo:                                                         # too short: a little more lead-in, then the reaction
         s = max(0.0, s - .6 * (lo - (e - s))); e = min(length, max(e, s + lo)); s = max(0.0, min(s, e - lo))
     talk = speech.phrases(words); inside = lambda t: any(a + .03 < t < b - .03 for a, b in talk)
@@ -47,15 +47,17 @@ def bounds(start, climax, end, words, cuts, length, span=(LEAST, LONGEST)):
     elif inside(s):
         a = next(a for a, b in talk if a + .03 < s < b - .03); early = max(0.0, a - .1); s = early if s - early <= 3 and e - early <= hi else speech.clear(words, s)
     # the end: a camera cut after the last line, else the breath after it
-    top = min(length, s + hi); late = [c for c in cuts if quiet(c, max(climax + 1.2, s + lo, e - 1.5), min(top, e + 3))]
+    top = min(length, s + hi); late = [c for c in cuts if quiet(c, max(min(climax + cut_points.KEEP, length - .1), s + lo, e - 1.5), min(top, e + 3))]
     if late: e = min(late, key=lambda c: abs(c - e))
     elif inside(e):
         b = next(b for a, b in talk if a + .03 < e < b - .03); after = next((a for a, _ in talk if a > b + .01), length)
         if b + .1 <= top: e = min(top, b + .8, max(b + .1, after - .05))
-        else: before = [b for _, b in talk if max(climax + .5, s + lo) <= b <= top]; e = before[-1] + .1 if before else speech.clear(words, top)
+        else: before = [b for _, b in talk if max(climax + cut_points.AFTER, s + lo) <= b <= top]; e = before[-1] + .1 if before else speech.clear(words, top)
     s = max(0.0, s); e = min(e, s + hi, length)
     if speech.clear(words, s) >= max(0.0, e - hi): s = max(0.0, speech.clear(words, s))
-    if speech.clear(words, e) >= climax: e = speech.clear(words, e)         # whatever was chosen: never through the middle of a word
+    if speech.clear(words, e) != e:                                        # back to the breath before the word, or on to its end when that would cut the two seconds after the peak
+        x = speech.clear(words, e); e = x if x >= min(climax + cut_points.AFTER, length) else min(length, next(w["e"] for w in words if w["s"] + .03 < e < w["e"] - .03) + .05)
+    # whatever was chosen: never through the middle of a word
     return round(s, 2), round(e, 2)
 
 def impact(f, c, hits, reach=1.2):
@@ -166,6 +168,10 @@ def build(f, off, info, p, channel, url, folder):
     if not seen["passed"]: return None, visual_director.verdict(seen)
     shots = kdrama.camera_shots(g); cuts = sorted({round(x, 2) for a0, b0 in shots for x in (a0 - .06, b0 + .08) if x > .1}); c = impact(g, seen["climax_sec"], H) if p["kind"] in ("movie_action", "anime", "sport") else seen["climax_sec"]
     s, e = bounds(seen["setup_start"], c, seen["end_sec"], W, cuts, L, span)
+    if p["kind"] == "skit":                                                # people talk and react: the same close look at the peak as for streams
+        got, no = cut_points.lock(g, W, s, e, c, hi=L, least=LEAST, cap=span[1])
+        if no: return None, no
+        s, e = got
     if e - s < LEAST - 1: return None, f"only {e - s:.0f} s of it can be used"
     acts = None
     if p["kind"] in FILM and e - s >= visual_director.LONG_SCENE[0] - 1 and len(speech.phrases(W)) >= 6:      # a long dialogue scene: four acts (user, 2026-12-31)

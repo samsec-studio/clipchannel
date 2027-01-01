@@ -8,6 +8,7 @@ import json, re, subprocess, sys, tempfile, time
 from pathlib import Path
 import cv2, numpy as np
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
+import cut_points
 SHORT, LONG, EDGE = 1.5, 5.0, .1                                           # seconds of a shot, and how far inside the cuts it stays
 MOST, GOOD = 24, 55                                                        # shots of one arc, and the rating a shot needs. How much room they may take: tools/stock.py
 LEAST, KEPT, ARCS, SEEN = 12, 9, 8, 160                                    # shots of one lead that make an arc, how many must still be there after the last checks, arcs of one pack, shots of one pack that are looked at
@@ -26,11 +27,24 @@ def cuts(src):
 def shots(src):
     """[(start, end)] of 1.5 to 5 s, a touch inside the cuts. A longer shot gives several."""
     import kdrama
-    L = cuts(src) or [(a - EDGE, b + EDGE) for a, b in kdrama.own_cuts(src)]; out = []
+    L = cuts(src) or [(a - EDGE, b + EDGE) for a, b in kdrama.own_cuts(src)]; out = []; loud = None
     for a, b in L:
         a, b = a + EDGE, b - EDGE; n = max(1, int(np.ceil((b - a) / LONG - 1e-6)))
+        if n > 1:                                                          # a long shot is never divided at its peak: 2.5 s before and 2.3 s after the loudest moment stay in one piece (user, 2027-01-01)
+            if loud is None: loud = energy(src)
+            t = cut_points.loudest(loud, a, b) if len(loud) else None
+            if t is not None:
+                x = min(max(a, t - cut_points.BEFORE), b - 4.8); y = x + 4.8; out.append((round(x, 3), round(y, 3)))
+                for u, v in ((a, x), (y, b)): k = max(1, int(np.ceil((v - u) / LONG - 1e-6))); out += [(round(u + i * (v - u) / k, 3), round(u + (i + 1) * (v - u) / k, 3)) for i in range(k)]
+                continue
         if b - a >= SHORT: out += [(round(a + i * (b - a) / n, 3), round(a + (i + 1) * (b - a) / n, 3)) for i in range(n)]
-    return [(a, b) for a, b in out if b - a >= SHORT - .01]
+    return sorted((a, b) for a, b in out if b - a >= SHORT - .01)
+
+def energy(src):
+    """The loudness of a pack, ten values a second; empty when it has no sound."""
+    import story_gate
+    try: return story_gate.energy(src)
+    except ValueError: return np.zeros(0)
 
 def spread(L, most=SEEN, run=20):
     """At most `most` shots of a long pack: runs of neighbours from all over it, because an arc needs shots that belong together."""

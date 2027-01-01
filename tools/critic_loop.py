@@ -131,8 +131,8 @@ def trimmed(plan, eye):
     if len(plan.get("segments", [])) != 1 or plan.get("ranks"): return plan
     new = json.loads(json.dumps(plan)); s = new["segments"][0]; off = s.get("offset", 0); f = ROOT / f"work/{Path(s.get('source') or plan.get('source', '')).stem}.json"; W = json.loads(f.read_text(encoding="utf-8")).get("segments", []) if f.exists() else []
     said = [(w["s"] + off, w["e"] + off) for g in W for w in g["words"]]; climax = plan.get("climax_time", (s["start"] + s["end"]) / 2); a, b = s["start"] + eye["trim_start"], s["end"] - eye["trim_end"]
-    if any(x < a < y for x, y in said) or any(s["start"] <= x < a for x, _ in said) or a > climax - 2: a = s["start"]
-    if any(x < s["end"] and y > b - 1.5 for x, y in said) or b < climax + 2: b = s["end"]
+    if any(x < a < y for x, y in said) or any(s["start"] <= x < a for x, _ in said) or a > climax - 2.5: a = s["start"]
+    if any(x < s["end"] and y > b - 1.5 for x, y in said) or b < climax + 2.35: b = s["end"]
     if b - a >= scenes.LEAST: s["start"], s["end"] = round(a, 2), round(b, 2)
     return new
 
@@ -140,7 +140,7 @@ def adjust(plan, eye, q):
     """A changed plan for what the critic saw, or the same one when there is nothing to change."""
     if not eye: return plan
     if kind_of(plan) == "kdrama_velocity": return drama(plan, eye, q)
-    new = dict(trimmed(plan, eye) if kind_of(plan) == "scene" else plan); low = int(onscreen.LOWEST * 1920)
+    new = dict(trimmed(plan, eye) if kind_of(plan) == "scene" else plan); low = int(onscreen.places(plan)["lowest"] * 1920)
     if eye["text_on_face"] and new.get("layout") == "no_mercy": new["title_y"] = moved(new.get("title_y"))
     elif eye["text_on_face"] and new.get("hook_banner"): new["hook_at"] = onscreen.TOP if new.get("hook_at", onscreen.HOOK_Y) > onscreen.TOP else onscreen.HOOK_Y
     elif eye["text_on_face"] and new.get("caption_y", 0) < low: new["caption_y"] = low
