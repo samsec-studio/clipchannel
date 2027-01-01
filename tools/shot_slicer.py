@@ -86,16 +86,21 @@ def split(L, kind="kdrama"):
     n = max(1, len(L) // PER.get(kind, 14)); out = [L[round(i * len(L) / n):round((i + 1) * len(L) / n)] for i in range(n)]
     return [sorted(sorted(g, key=lambda q: -q["rate"])[:MOST], key=lambda q: (str(q["src"]), q["from"])) for g in out if len(g) >= LEAST]
 
-def stories(L, folder, kind="kdrama", channel=""):
-    """The arcs of a pack, the strongest first, or None when nobody could look. L: its good shots in the order of the film."""
+def stories(L, folder, kind="kdrama", channel="", groups=None):
+    """The arcs of a pack, the strongest first, or None when nobody could look. L: its good shots in the order of the film. groups: a list that gets the shots of every lead, also of those with too few for an arc."""
     import scene_indexer
     out, seen = [], False
     for i in range(0, len(L), scene_indexer.SHEET):
         g = L[i:i + scene_indexer.SHEET]
         if len(g) < LEAST: continue
         G = leads(scene_indexer.picture([q["tile"] for q in g], Path(folder) / f"who{i}.jpg"), len(g), kind, channel); seen |= G is not None
-        for S in G or []: out += split([g[n - 1] for n in S], kind)
+        for S in G or []: out += split([g[n - 1] for n in S], kind); groups is None or groups.append([g[n - 1] for n in S])
     return sorted(out, key=lambda a: -sum(q["rate"] for q in a) / len(a))[:ARCS] if seen else None
+
+def loose(L, groups=()):
+    """One arc out of a pack that has sharp, clean shots but no story that is ready (user, 2027-01-01: such a pack is no longer thrown away): the lead with the most shots, filled up with the best of the rest. The edit that is made of it still finds its one lead and its story, or is passed over there."""
+    first = max(groups, key=len, default=[]); here = {id(q) for q in first}; best = lambda A: sorted(A, key=lambda q: -q.get("rate", 0))
+    return sorted((best(first) + best([q for q in L if id(q) not in here]))[:MOST], key=lambda q: (str(q["src"]), q["from"]))
 
 def store(files, channel, vid, title="", credit="", url="", kind="kdrama", source="", query=""):
     """The arcs of these files into the vault. Returns how many."""
@@ -109,12 +114,14 @@ def store(files, channel, vid, title="", credit="", url="", kind="kdrama", sourc
     if stock.full(channel): print("  enough footage lies in the vault", flush=True); return 0
     (ROOT / "temp").mkdir(exist_ok=True); made = 0
     with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
-        L = [q for f in files for q in tiles(f)]; good = []; sheets = [L[i:i + scene_indexer.SHEET] for i in range(0, len(L), scene_indexer.SHEET)]
+        L = [q for f in files for q in tiles(f)]; fine = []; sheets = [L[i:i + scene_indexer.SHEET] for i in range(0, len(L), scene_indexer.SHEET)]
         with ThreadPoolExecutor(3) as ex: said = list(ex.map(lambda a: scene_indexer.tag(scene_indexer.picture([q["tile"] for q in a[1]], Path(d) / f"s{a[0]}.jpg"), len(a[1])), enumerate(sheets)))
-        for g, s in zip(sheets, said): good += [{**q, **s[n]} for n, q in enumerate(g, 1) if n in s and s[n].get("clean") and s[n].get("rate", 0) >= GOOD]      # not seen by the model: not kept
-        if len(good) < LEAST: print(f"  only {len(good)} clean, strong shots, so none were stored", flush=True); return 0
-        A = stories(good, d, kind, channel)
+        for g, s in zip(sheets, said): fine += [{**q, **s[n]} for n, q in enumerate(g, 1) if n in s and s[n].get("clean")]      # not seen by the model: not kept
+        good = [q for q in fine if q.get("rate", 0) >= GOOD]; groups = []
+        if len(fine) < LEAST: print(f"  only {len(fine)} clean shots, so none were stored", flush=True); return 0
+        A = stories(good, d, kind, channel, groups) if len(good) >= LEAST else []
         if A is None: print("  no shots stored: nobody could say which of them belong together", flush=True); return 0
+        whole = bool(A); A = A or [loose(fine, groups)]
         import auto_director as brain, landscape; facts = quality_gate.facts(files)
         for arc in A:
             with ThreadPoolExecutor(2) as ex: F = list(ex.map(lambda q: piece(q, d), arc)); soft = list(ex.map(lambda f: quality_gate.clean([f], marks=False), F))
@@ -125,7 +132,7 @@ def store(files, channel, vid, title="", credit="", url="", kind="kdrama", sourc
             if len(kept) >= KEPT:
                 made += 1; base = f"raw/{channel}/shots/{vid}_a{made}/"
                 for n, q in enumerate(kept): r2.put(f"{base}{n:02d}.mp4", q["file"])
-                r2.put_json(base + "index.json", {"id": f"{vid}_a{made}", "pack": vid, "channel": channel, "kind": kind, "title": title[:150], "credit": credit, "url": url, "from": source, "query": query, "source": facts, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                r2.put_json(base + "index.json", {"id": f"{vid}_a{made}", "pack": vid, "channel": channel, "kind": kind, "title": title[:150], "loose": not whole, "credit": credit, "url": url, "from": source, "query": query, "source": facts, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "shots": [{"file": f"{n:02d}.mp4", "seconds": round(q["to"] - q["from"], 2), **{k: q[k] for k in ("rate", "feeling", "action", "frame") if k in q}} for n, q in enumerate(kept)]})      # last, so that a broken upload is never used
             for f in F: f.unlink(missing_ok=True)
             if stock.full(channel): break

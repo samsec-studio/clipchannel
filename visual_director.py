@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import cv2
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
-import auto_director as brain, caption_linter, characters, hook_lab, reference_learner, routing, vibe_matcher
+import auto_director as brain, caption_linter, characters, hook_lab, quality_gate, reference_learner, routing, vibe_matcher
 
 MIN_SCORE, LOOKS, STEP, MOST, COLUMNS, TILE = 82, 3, 1.5, 16, 4, 320
 WIDE = (26.0, 30, 6)                                                       # over 26 s: 30 frames in 6 columns, so that a whole scene is still seen every 2 to 3 s
@@ -253,12 +253,12 @@ def lead_of(tiles, title, account):
     look = next((str(g.get("look")).strip()[:260] for g in G if g.get("stands_out") is True and str(g.get("look") or "").strip()), "")
     return {"look": look} if most("stands_out") and look else {"why": "nobody stands out as the one athlete of it"}
 
-ALONE = 4.0                                                                # seconds a filmed scene may go on without its lead
+ALONE = {k: float(quality_gate.rules()[n]) for k, n in ((False, "lead_away"), (True, "lead_away_stream"))}      # seconds a filmed scene may go on without its lead; longer on streamer and IRL clips, whose camera turns to the crowd (user, 2027-01-01)
 def protagonist(video, look=None, sure_turned=False):
     """The compulsory check of a FINISHED video of any channel: the opening shots say who it is about (one person, one character or one couple), then every shot must show them. {"passed", "why", "look", "bad_shots"}; written down for this very file (cleared()).
-    An edit put together from many shots: the lead is in every one. A stretch of one stream, film or post: no unrelated person, and never longer than ALONE seconds without the lead. No key, no answer or VISION_CHECK=off: not passed."""
+    An edit put together from many shots: the lead is in every one. A stretch of one stream, film or post: no unrelated person, and never longer than ALONE seconds without the lead (4 in a film scene, 45 in a clip of a stream: "stream" in the notes of make_clip.py). No key, no answer or VISION_CHECK=off: not passed."""
     import critic_loop
-    video = Path(video); q = critic_loop.side(video); total = length(video); S = critic_loop.shots(q, total); built = q.get("preset") in ("kdrama_velocity", "cinema_landscape_90"); wide = q.get("preset") == "cinema_landscape_90"; look = look or (q.get("subject") or {}).get("look") or q.get("lead")
+    video = Path(video); q = critic_loop.side(video); total = length(video); S = critic_loop.shots(q, total); built = q.get("preset") in ("kdrama_velocity", "cinema_landscape_90"); away = ALONE[q.get("stream") is True and not built]; wide = q.get("preset") == "cinema_landscape_90"; look = look or (q.get("subject") or {}).get("look") or q.get("lead")
     at = [((a + min(b, total - .35)) / 2, n) for n, (a, b) in enumerate(S, 1)] if wide else [t for t in critic_loop.moments(S, total)]
     if built and not wide: at = sorted({*at, *(((a + min(b, total - .35)) / 2, n) for n, (a, b) in enumerate(S, 1))})[:48]
     boxed = bool(q.get("boxed")); w, h = (320, 180) if wide or boxed else (216, 384); vf = (critic_loop.upright(q) if wide or boxed else "") + f"scale={w}:{h}:force_original_aspect_ratio=decrease,pad={w}:{h}:(ow-iw)/2:(oh-ih)/2:black"
@@ -280,7 +280,7 @@ def protagonist(video, look=None, sure_turned=False):
             bad = [n for n, k in S_.items() if n not in goals and "lead" not in k and (built or "scene" not in k and "other" in k)]; gap = start = 0.0
             for (t, n), k in zip(at, W):
                 if k == "lead": start = t
-                elif not built and t - start > ALONE: gap = max(gap, t - start)
+                elif not built and t - start > away: gap = max(gap, t - start)
             opening = any(k == "lead" for (t, _), k in zip(at, W) if t <= 4.0)
             r.update(look=look, bad_shots=sorted(bad), why="the protagonist is not in the opening shots" if not opening else f"the protagonist is missing or somebody else in {len(bad)} of {len(S_)} shots" if bad else f"{gap:.0f} seconds without the protagonist" if gap else ""); r["passed"] = not r["why"]
     if "no answer" not in r["why"]: f = _stamp(video); f.parent.mkdir(parents=True, exist_ok=True); f.write_text(json.dumps(r, ensure_ascii=False, indent=1), encoding="utf-8")      # no answer is not a verdict: the file is asked about again next time

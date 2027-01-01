@@ -6,7 +6,7 @@ The picture of every kind of video (user, 2027-01-01; letterbox() is the one pla
   the Saturday special                  -> cinema_landscape_90 turned by 90 degrees, full screen
   anime                                 -> full 9:16; wide on black only where two fighters stand too far apart for a tall crop ("wide_scene")
 Lumacue and NEARR have one line for the first four seconds (above a wide picture, at y 64% of a full one) and the name, nothing else. The meme layout is banned on both, and word-by-word captions too, except in a NEARR scene in which people really speak English ("spoken", set by tools/scenes.py; user, 2026-12-31). There is no switch."""
-import re
+import json, re
 from pathlib import Path
 import branding, hook_lab, onscreen
 
@@ -26,10 +26,10 @@ OFF = {      # what a title gives away before anything is downloaded
     "channel_lumacue": r"streamer|livestream|twitch|vlog|podcast|prank|gameplay|trailer|speech|stand.?up",
     "channel_doomroast": r"speech|concert|award show|choir|podcast|lo-?fi|romantic|wedding|proposal"}
 
-LEAST = 8                                                                  # of 10: how well a clip must fit its account (user, 2026-12-31)
+LEAST = float(json.loads((Path(__file__).resolve().parent.parent / "config/vault_sources.json").read_text(encoding="utf-8"))["quality"]["niche_least"])      # of 10: how well a clip must fit its account (user: 8 on 2026-12-31, 6.5 since 2027-01-01, because the taps on Approve and Reject decide the rest)
 SCORE = "niche_score, 0 to 10 (how clearly what you SEE belongs to this account: {}; 8 and more only when nobody could doubt it, 0 when it does not)"
 def on_niche(got):
-    """Did the vision model give at least 8 of 10? No number is a no."""
+    """Did the vision model give at least LEAST of 10? No number is a no."""
     try: return float(got.get("niche_score")) >= LEAST
     except (TypeError, ValueError): return False
 

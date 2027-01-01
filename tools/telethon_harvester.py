@@ -187,20 +187,26 @@ def strength(f):
     return sum(sorted((q["rate"] for q in said.values()), reverse=True)[:8]) / 8 if len(said) >= 8 else None
 
 def scenes_of(F, channel, key, title, credit, url, source, query):
-    """Up to eight stretches of a pack that do not overlap, each with its sound, for fetch_vault.packs(): the loudest ones, clean on their own and strong enough to look at. Returns how many were stored."""
+    """Up to eight stretches of a pack that do not overlap, each with its sound, for fetch_vault.packs(): the loudest ones, clean on their own and strong enough to look at. When none is strong, the best of the clean ones (user, 2027-01-01). Returns how many were stored."""
     import r2, scenes, shot_slicer, stock
     F = F if isinstance(F, list) else [F]; f = F[0]
     if not subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout.strip(): print("  telegram: a pack without sound", flush=True); return 0
-    from common import STORED, encoder; facts, n = quality_gate.facts(F) or quality_gate.stream(f), 0; how = ["-vf", STORED, *encoder(1920, 1080, 17), "-c:a", "aac", "-b:a", "192k"] if facts["height"] > 1080 * 1.05 else ["-c", "copy"]      # a 1440p or 4K pack becomes 1080p here, once
+    from common import STORED, encoder; facts, n = quality_gate.facts(F) or quality_gate.stream(f), 0; spare = None; how = ["-vf", STORED, *encoder(1920, 1080, 17), "-c:a", "aac", "-b:a", "192k"] if facts["height"] > 1080 * 1.05 else ["-c", "copy"]      # a 1440p or 4K pack becomes 1080p here, once
+    def put(g, rate):
+        base = f"raw/{channel}/packs/{key}_a{n}"; r2.put(base + ".mp4", g)
+        r2.put_json(base + ".json", {"id": f"{key}_a{n}", "pack": key, "title": title, "uploader": credit, "url": url, "from": source, "query": query, "rate": round(rate), "facts": facts, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
     for i, (f, a, b) in enumerate([(f, a, b) for f in F for a, b in sorted(scenes.hot(f, most=shot_slicer.ARCS, window=SCENE))], 1):
         if n >= shot_slicer.ARCS or stock.full(channel): break
         g = f.with_name(f"{f.stem}_part{i}.mp4"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{a:.2f}", "-i", str(f), "-t", f"{b - a:.2f}", "-map", "0:v:0", "-map", "0:a:0", *how, str(g)], capture_output=True)
         if not g.exists() or quality_gate.length(g) < LEAST - 1 or quality_gate.clean([g]): g.unlink(missing_ok=True); continue      # every stretch is looked at for marks on its own
         rate = strength(g)
-        if rate is not None and rate >= shot_slicer.GOOD:
-            n += 1; base = f"raw/{channel}/packs/{key}_a{n}"; r2.put(base + ".mp4", g)
-            r2.put_json(base + ".json", {"id": f"{key}_a{n}", "pack": key, "title": title, "uploader": credit, "url": url, "from": source, "query": query, "rate": round(rate), "facts": facts, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+        if rate is not None and rate >= shot_slicer.GOOD: n += 1; put(g, rate)
+        elif rate and not n and (spare is None or rate > spare[1]):       # clean and sharp, only not strong: kept until something better comes
+            if spare: spare[0].unlink(missing_ok=True)
+            spare = (g, rate); continue
         g.unlink(missing_ok=True)
+    if spare and not n: n = 1; put(*spare)
+    if spare: spare[0].unlink(missing_ok=True)
     return n
 
 def files_in(c, name, st):
@@ -268,10 +274,12 @@ def linked(q, st, to, most):
     big = to.with_name("whole_" + to.name); to.rename(big); F = stretches(tg_links.Disk(big), types.SimpleNamespace(file=m.file, media=None), to, most) or [big]; return "", F, digest(big)
 
 def turns(L, got, tries, each, have, full):
-    """The next pack: from the account that has the least footage, as long as it may still get one. None when nobody may."""
-    A = [a for a in ACCOUNTS if not full.get(a) and got[a] < each and tries[a] < 2 * each and any(q[3] == a for q in L)]
+    """The next pack: from the account that has the least footage, and of two that have the same from the one that was tried less often (user, 2027-01-01: until then NEARR waited until Lumacue had used up its tries). None when nobody may.
+    An action pack goes to Lumacue, as an aura edit, when Lumacue has less than Doomroast and no pack of its own left."""
+    mine = lambda a: next((q for q in L if q[3] == a), None) or (next((q for q in L if q[4] == "movie_action" and not routing.off_niche(words(q[1]), a)), None) if a == "channel_lumacue" else None)
+    A = [a for a in ACCOUNTS if not full.get(a) and got[a] < each and tries[a] < 2 * each and mine(a)]
     if not A: return None
-    a = min(A, key=lambda a: have[a]); q = next(q for q in L if q[3] == a); L.remove(q); return q
+    a = min(A, key=lambda a: (have[a], tries[a])); q = mine(a); L.remove(q); return q if q[3] == a else (*q[:3], a, "movie")
 
 def named(q, m):
     """The title that is stored with a pack: its own words without links, and before them what the config says its whole channel is about."""
@@ -290,7 +298,7 @@ def run(yes=True, each=EACH):
     if yes and "folders" not in st: st.update(deep={}, folders={}, links=st.get("links", {}))             # links count from now on: the older pages are worth another look
     if yes: st.update(last=now, busy=now); keep(st)
     from telethon.errors import FloodError, RPCError
-    c = client(); c.connect(); got = {a: 0 for a in ACCOUNTS}; tries = dict(got); arcs = 0; no_ = collections.Counter(); strikes, slow, links = collections.Counter(), collections.Counter(), 0; own = {q["name"].lstrip("@").lower() for q in listed()}
+    c = client(); c.connect(); got = {a: 0 for a in ACCOUNTS}; tries = dict(got); arcs = 0; no_, fit = collections.Counter(), collections.Counter(); strikes, slow, links = collections.Counter(), collections.Counter(), 0; own = {q["name"].lstrip("@").lower() for q in listed()}
     try:
         if not c.is_user_authorized(): print("telegram: the login is no longer valid (python tools/telethon_harvester.py --login)", flush=True); import notify; notify.alert("telegram", "🔑 The Telegram login that collects footage is no longer valid. On your PC: python tools/telethon_harvester.py --login, then update the secret TG_SESSION_STRING."); return 0
         hubs, stop = tg_channels.discover(c, lambda m: fits(m.file) or wanted({"home": 1}, m), own) if yes else (tg_channels.load(), False)
@@ -301,6 +309,7 @@ def run(yes=True, each=EACH):
         if not yes:
             for name, m, key, a, kind in L: print(f"  {a.removeprefix('channel_'):<10}{kind:<13}on {m.link[0]}  {words(m)[:70]!r}" if not m.file else f"  {a.removeprefix('channel_'):<10}{kind:<13}{m.file.width}x{m.file.height}, {m.file.duration:.0f} s, {m.file.size / 1e6:.0f} MB  {words(m)[:70]!r}")
             return 0
+        fit.update(q[3] for q in L)
         while time.time() < end and sum(tries.values()) < LOADS and (pick := turns(L, got, tries, each, have, full)):
             name, m, key, a, kind = pick; link = getattr(m, "link", None); tries[a] += 1; (ROOT / "temp").mkdir(exist_ok=True); link or st["seen"].append(key); st["busy"] = time.time()
             with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:
@@ -328,9 +337,10 @@ def run(yes=True, each=EACH):
                     about = (named(of.get(name, {}), m), f"@{name} on Telegram", f"https://t.me/{name}/{m.id}")
                     n = scenes_of(F, a, key, *about, f"@{name}/{kind}", kind) if a in WHOLE else shot_slicer.store(F, a, key, *about, kind, source=f"@{name}/{kind}", query=kind)
                 except (subprocess.CalledProcessError, OSError, ValueError, KeyError, RuntimeError) as x: no_[f"could not be cut ({type(x).__name__})"] += 1; continue      # one broken pack does not end the run
-                got[a] += bool(n); have[a] += n; arcs += n; full[a] = ready and stock.full(a); no_["no clean, strong arc in it"] += not n; print(f"  telegram: {n} arcs for {a.removeprefix('channel_')} ({kind})", flush=True)
+                got[a] += bool(n); have[a] += n; arcs += n; full[a] = ready and stock.full(a); no_["too few clean shots in it"] += not n; print(f"  telegram: {n} arcs for {a.removeprefix('channel_')} ({kind})", flush=True)
             time.sleep(8)
     finally: c.disconnect(); st["busy"] = 0; yes and keep(st)
+    for a in ACCOUNTS: print(f"telegram: {a.removeprefix('channel_')}: {fit[a]} packs fit, {tries[a]} tried, {got[a]} stored", flush=True)
     if +no_: print("telegram: passed over" + ",".join(f" {n} {w}" for w, n in (+no_).most_common()), flush=True)
     print(f"telegram: {sum(got.values())} packs stored, {arcs} arcs", flush=True); return sum(got.values())
 

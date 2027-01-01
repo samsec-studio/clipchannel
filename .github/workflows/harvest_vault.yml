@@ -46,7 +46,7 @@ jobs:
           mkdir -p temp logs work state
           python tools/stock.py --tidy --quiet > /dev/null 2>&1 || echo "::warning::used footage could not be cleared"
           python tools/telethon_harvester.py --yes > logs/telegram.txt 2>&1 || echo "::warning::the harvest stopped early"
-          grep -E "^telegram: ([0-9]+ packs (fit|stored)|[0-9]+ new channels found|passed over|was asked|asks for|another machine|every account|the login|off|a channel)" logs/telegram.txt | tee counts.txt || true      # numbers only: this log is public
+          grep -E "^telegram: ([0-9]+ packs (fit|stored)|[0-9]+ new channels found|passed over|was asked|asks for|another machine|every account|(lumacue|nearr|doomroast): |the login|off|a channel)" logs/telegram.txt | tee counts.txt || true      # numbers only: this log is public
           { echo "## Telegram"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
       - name: Wipe temporary files
         if: always()

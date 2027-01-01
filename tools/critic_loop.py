@@ -162,7 +162,7 @@ def look(video, plan):
     if eye:
         if eye["score"] < visual_director.MIN_SCORE: r["problems"].append(f"the finished video scored {eye['score']}/100, needs {visual_director.MIN_SCORE}")
         elif eye["text_on_face"]: r["problems"].append("words lie over a face")
-        if eye.get("off_niche"): r["problems"].append(f"not what this account is about ({eye.get('niche') or '?'} of 10, needs 8)")
+        if eye.get("off_niche"): r["problems"].append(f"not what this account is about ({eye.get('niche') or '?'} of 10, needs {__import__('routing').LEAST:g})")
         if eye["text_cut_off"]: r["problems"].append("a line of text runs out of the picture")
     who = visual_director.protagonist(video, plan.get("lead"))             # compulsory for every channel and every kind (user, 2026-12-31)
     if not who["passed"]:
