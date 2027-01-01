@@ -69,13 +69,14 @@ def envelope(active, up, down):
     for i, a in enumerate(active): v += (a - v) * (1 - np.exp(-.01 / (up if a > v else down))); y[i] = v
     return y
 
-def song_layer(music, total, talk, music_db, cutout=None, music_drop=None, loop=False):
+def song_layer(music, total, talk, music_db, cutout=None, music_drop=None, loop=False, pause=None):
     """The song of a clip as its own layer: (path, beats, seconds of the song at 0). talk: 0 to 1 for every sample, how much is being said; the song stands at music_db[0] under words and music_db[1] between them."""
     N = len(talk); path, b, m0 = music; m = read(path); bar = 240 / b["bpm"]; L = int(max(1, len(m) / SR // bar) * bar * SR) if len(m) / SR > bar else len(m)
     idx = np.arange(N) + int(round(m0 * SR)); inside = (idx >= 0) & (idx < len(m)); m = m[np.where(inside, np.clip(idx, 0, len(m) - 1), idx % L)]
     m *= db(music_db[1] - lufs(m)) * db((music_db[0] - music_db[1]) * talk)[:, None]
     import dsp; m = m if loop else dsp.outro(m, min(1.6, total / 5))           # a loop is cut off on the beat, anything else rings out
-    if cutout: a, c = int(cutout[0] * SR), int(cutout[1] * SR); q = int(.02 * SR); m[a:c] = 0; m[max(0, a - q):a] *= np.linspace(1, 0, len(m[max(0, a - q):a]))[:, None]
+    for cutout in (cutout, pause):
+      if cutout: a, c = int(cutout[0] * SR), int(cutout[1] * SR); q = int(.02 * SR); m[a:c] = 0; m[max(0, a - q):a] *= np.linspace(1, 0, len(m[max(0, a - q):a]))[:, None]
     if music_drop is not None: j = int(music_drop * SR); q = min(SR // 8, N - j); m[j:j + q] *= np.linspace(1, .12, q)[:, None]; m[j + q:] *= .12
     return m
 
@@ -100,7 +101,7 @@ def hush(x, drop, before=.12, after=1.0):
     if drop is None: return x
     t = np.arange(len(x)) / SR - drop; return x * np.clip(np.maximum((-before - t) / .08, (t - after) / .35), 0, 1).astype(np.float32)[:, None]
 
-def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, music_db=(-26, -16), led=False, hit=None, loop=False, bed=None):
+def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, music_db=(-26, -16), led=False, hit=None, loop=False, bed=None, pause=None):
     """bed: a quiet layer of our own under the opening (tools/acts.py), lower still while somebody talks. led: the song leads (Lumacue and NEARR): words stay clear over it, everything else of the footage (crowd, wind, applause) steps back to -24 LUFS and is silent on the drop (hit)."""
     if not music: raise ClipRejectedError("Not rendered: no verified song, and no video goes out with its raw sound alone.")
     N = int(total * SR); voice = np.zeros((N, 2), np.float32); f = int(.006 * SR); r = np.linspace(0, 1, f)[:, None]; groups = {}
@@ -121,7 +122,7 @@ def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, mu
         if b - a < 35: act[a:b] = 1
     talk = np.interp(np.arange(N) / SR * 100, np.arange(n), envelope(act, .04, .22)) if not led else talking(words, N) if words else np.zeros(N); out = voice * db(-3 - 7 * (1 - talk))[:, None] if led else voice.copy()
     if led and hit is not None and not talk[int(max(0, hit - .1) * SR):int((hit + 1) * SR)].any(): out = hush(out, hit)
-    out += song_layer(music, total, talk, music_db, cutout, music_drop, loop)
+    out += song_layer(music, total, talk, music_db, cutout, music_drop, loop, pause)
     if bed is not None: k = min(N, len(bed)); out[:k] += bed[:k] * (db(np.clip(-20 - lufs(bed), -30, 20)) * db(-6 * talk[:k]))[:, None]
     lib = json.loads((AUDIO / "library.json").read_text(encoding="utf-8")); used = {}; log = []
     for at, name, level in sorted(cues, key=lambda q: q[0]):

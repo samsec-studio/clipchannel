@@ -99,11 +99,12 @@ def next_slot(h, now=None):
             if t >= now + timedelta(minutes=30) and z not in taken: return z
     raise RuntimeError("No free posting time in the next 30 days.")
 
-def localized(body, channel):
+def localized(body, channel, own=None):
     """The request with a Spanish and a Portuguese title and description for Lumacue and NEARR (tools/localize.py), or as it was."""
     import localize
     try: L = localize.words(body["snippet"]["title"], body["snippet"]["description"], channel)
     except Exception as x: print(f"no translations this time ({type(x).__name__})"); L = {}      # no upload is lost because of them
+    L = localize.titled(L, body["snippet"]["title"], body["snippet"]["description"], channel, own)
     return {**body, "snippet": {**body["snippet"], "defaultLanguage": "en"}, "localizations": L} if L else body
 def plain_body(body): return {"snippet": {k: v for k, v in body["snippet"].items() if k != "defaultLanguage"}, "status": body["status"]}
 
@@ -117,7 +118,7 @@ def upload(file, title, description="", tags=(), at=None, niche="mixed", comment
     import occasion; live = datetime.fromisoformat(when.replace("Z", "+00:00")) if when else None; description = occasion.settle(description, live); comment = occasion.settle(comment, live) if isinstance(comment, str) else comment      # New Year lines only while they are true
     clean = lambda s: s.replace("<", "").replace(">", ""); own = comment if isinstance(comment, str) else None; text = promo.comment(niche, len(h["videos"]), own) if own or comment and notify.setting("PROMO_CTA_ENABLED").lower() == "true" else None      # no app offer while training
     body = {"snippet": {"title": shorts_title(title), "description": clean(description)[:4900], "tags": list(tags)[:30], "categoryId": "17" if niche.startswith("football") else "24"}, "status": {"privacyStatus": "private" if when else privacy, "selfDeclaredMadeForKids": False, **({"publishAt": when} if when else {})}}
-    body = localized(body, (extra or {}).get("channel"))
+    body = localized(body, (extra or {}).get("channel"), features)
     def start(b): return call(API + f"/upload/youtube/v3/videos?uploadType=resumable&part={','.join(b)}", json.dumps(b).encode(), {**auth(), "Content-Type": "application/json; charset=UTF-8", "X-Upload-Content-Length": str(size), "X-Upload-Content-Type": "video/mp4"})[1]
     try: hd = start(body)
     except RuntimeError as x:

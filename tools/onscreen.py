@@ -42,7 +42,7 @@ def places(plan):
     """Where the words and the handle of this plan stand, and how the spoken word looks."""
     import branding, routing
     if routing.letterbox(plan): return {**BOXED, "accent": accent(branding.channel_of(plan))}
-    return ACTS if three_acts(plan) else STREAM if streamer(plan) else {**PLAIN, "accent": accent(branding.channel_of(plan))}
+    return ({**ACTS, "y": .67, "lowest": .67, "bottom": .74} if plan.get("words_low") else ACTS) if three_acts(plan) else STREAM if streamer(plan) else {**PLAIN, "accent": accent(branding.channel_of(plan))}
 
 # ---------------------------------------------------------------- letters
 def _bare(w): return re.sub(r"[^A-Za-z0-9]", "", w)

@@ -41,9 +41,9 @@ def main(kind):
         p = {**base, "style": "kdrama_velocity", "channel": "channel_lumacue", "world": "lumacue", "title": "He warned them twice already.", "vibe": "dark_high_tension", "moods": [], "music": "auto", "setup": [at(t) for t in (2, 7, 12, 17)], "shots": [at(t) for t in range(22, 58, 4)]}
     else:
         f = footage(name, 16, kind != "meme"); cut = {"source": str(f), "start": .2, "end": 14.0}
-        p = {"stream": {**base, "preset": "streamer_hype", "style": "hype", "gate": "edges", "music": "auto", "hook_banner": "bro really thought nobody was recording", "climax_time": 9.0, "segments": [cut],
+        p = {"stream": {**base, "preset": "streamer_hype", "style": "hype", "gate": "edges", "music": "auto", "hook_banner": "bro really thought nobody was recording", "climax_time": 9.0, "segments": [cut], "extras": {"zooms": [11.5], "mood": "comedic_pause", "duck": 20, "covered": {"top": False, "center": False, "bottom": False}},
                         "acts": {"fixed": True, "turn": 5.0, "cues": [{"t": .4, "text": "WALKS IN", "key": "WALKS", "color": "red"}, {"t": 2.8, "text": "NOBODY SAYS A WORD", "key": "NOBODY", "color": "yellow"}], "hot": [{"word": "nobody", "color": "red"}]}},
-             "meme": {**base, "style": "wasted_meme", "caption": "bro really thought nobody was watching", "music": "auto", "punch": 10.0, "source": str(f), "segments": [{"start": .2, "end": 14.0}]},
+             "meme": {**base, "style": "wasted_meme", "caption": "bro really thought nobody was watching", "music": "auto", "punch": 10.0, "source": str(f), "segments": [{"start": .2, "end": 14.0}], "extras": {"zooms": [10.2], "duck": 14, "covered": {"top": False, "center": False, "bottom": False}}},
              "spoken": {**base, "channel": "channel_nearr", "title": "he said it far too late", "scene": "romance", "spoken": True, "vibe": "heartbreak_emotional", "music": "auto", "climax_time": 10.0, "segments": [cut]}}[kind]; short = ["--seconds", "8"] if kind not in ("meme", "stream") else []      # a clip in three acts is drawn to its end
     plan.write_text(json.dumps(p), encoding="utf-8")
     r = subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa", *short], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace"); ok("it was drawn", not r.returncode and out.exists(), r.stderr.strip()[-700:] if r.returncode else "")
@@ -60,6 +60,8 @@ def main(kind):
     if kind == "meme":                                                       # raw and simple (user, 2027-01-01)
         src = frame(f, 2.2); x = frame(out, 2.0); mid = x[int(.34 * 640):int(.65 * 640)].reshape(-1, 3).mean(0); raw = src.reshape(-1, 3).mean(0); ok("the colours are those of the source", np.abs(mid - raw).max() < 7, f"{np.round(mid)} {np.round(raw)}")
         ok("no flash, no song, no words", not q.get("flash") and not q.get("music") and not q.get("subtitles")); y = q["ui"][0]["box"][3]; ok("the line stands 40 px above the wide picture", abs(y - (656.5 - 40) / 1920) < .004, f"{y:.3f}"); ok("it starts with a capital", json.loads(plan.read_text(encoding="utf-8"))["caption"][0].islower() and onscreen.sentence("bro i saw it") == "Bro I saw it")
+    if kind == "meme":                                                       # the slow push-in on the punchline (user, 2027-01-01): the upper edge of the wide picture stays, what is in it comes nearer
+        a_, b_ = frame(out, 10.0), frame(out, 6.0); ok("the push-in stays inside the frame", a_[:210].max() < 30 or abs(int((a_[:215].max(2) > 60).sum()) - int((b_[:215].max(2) > 60).sum())) < 400)
     elif kind == "stream":                                                   # three acts (user, 2027-01-01)
         d = q.get("acts") or {}; ok("it has three acts", d.get("turn") and d.get("still") and len(d.get("cues", [])) == 2, str(d)); turn, still = d.get("turn") or 5, d.get("still") or length - 1.2
         ok("no flash of the climax and no line at the top", not q.get("flash") and not any(u["name"] in ("hook", "header") for u in q["ui"])); ok("the last 1.2 seconds", abs(length - still - acts.HOLD) < .06, f"{length - still:.2f}")

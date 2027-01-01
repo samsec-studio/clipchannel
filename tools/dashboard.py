@@ -88,7 +88,7 @@ def records(M, now):
     for lane, prefix in LANES.items():
         for key, _, at in r2.listing(prefix):
             if key in K or at < now - timedelta(days=KEEP): continue
-            q = r2.get_json(key) or {}; f = q.get("features") or {}; K[key] = iso(at); keep = {k: str(f[k])[:120] for k in ("hook", "hook_pattern", "audio_track", "remaster_of") if f.get(k)} | {"clip": q.get("clip") or ("" if lane == "youtube" else Path(key).stem)} | {"posted": q.get("posted")}
+            q = r2.get_json(key) or {}; f = q.get("features") or {}; K[key] = iso(at); keep = {k: str(f[k])[:120] for k in ("hook", "hook_pattern", "audio_track", "remaster_of", "bridge") if f.get(k)} | {"clip": q.get("clip") or ("" if lane == "youtube" else Path(key).stem)} | {"posted": q.get("posted")}
             for i in {q.get("media")} if lane == "instagram" else {q.get("id")} if lane == "youtube" else {q.get("post"), q.get("video")}:
                 if i: R[f"{lane}:{i}"] = {**keep, "channel": key.split("/")[-2]}
 

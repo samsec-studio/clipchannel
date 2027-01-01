@@ -207,6 +207,7 @@ def build(f, off, info, p, channel, url, folder):
          "segments": [{"source": str(g), "offset": at, "start": round(s + off, 2), "end": round(e + off, 2),
                        "focus": track,
                        **({"punch": sorted(round(off + t, 2) for t, _ in hits), "shake": sorted(round(off + t, 2) for t, _ in hits[:3])} if p.get("hits") else {})}]}
+    if seen.get("extras"): import extras; d["extras"] = extras.moved(seen["extras"], off)
     if acts:
         one = d["segments"][0]; d["four_acts"] = True; d["segments"] = []; d["climax_seg"] = next(i for i, q in enumerate(acts) if q["act"] != "hook" and q["start"] <= c < q["end"])
         for i, q in enumerate(acts):                                       # only the end of the flash-forward and a jump over silence are cuts of ours; a listener's picture changes without a sound

@@ -201,7 +201,8 @@ def get(url, permission, category="wasted_meme"):
 
 def bring(pid, url, post):
     """The video of one post as source/reddit_<id>.mp4: from the shelf in the vault, else from Reddit. SystemExit when it does not work."""
-    src = ROOT / f"source/reddit_{pid}.mp4"; src.parent.mkdir(exist_ok=True); import r2
+    src = ROOT / f"source/reddit_{pid}.mp4"; src.parent.mkdir(exist_ok=True); import r2, together
+    if pid in together.KEPT and src.exists(): return src                    # from the first pass of a batch
     if r2.ready() and r2.exists(f"{SHELF}{pid}.mp4"): return r2.get(f"{SHELF}{pid}.mp4", src)
     how = ("--user-agent", AGENT, "-f", f"bestvideo[height>={(low := quality_gate.rules()['meme_lines'])}][width>={low}]+bestaudio/best[height>={low}][width>={low}]", "--merge-output-format", "mp4", "--write-info-json", "-o", str(src))
     video = video_of(post)[1] if post else None; e = ""
@@ -268,14 +269,14 @@ def plan_of(url, category, permission, strict=False, judge=None, again=None, lin
     try: post = SEEN.get(m[1]) or next(iter(pullpush(ids=m[1])), None)
     except (OSError, ValueError, KeyError) as x: post = None; print(f"Pullpush gave no details for this post ({why(x)}).")
     if post and post.get("over_18"): sys.exit("That post is marked adults only, so nothing was downloaded.")
-    src = bring(m[1], url, post)
+    src = bring(m[1], url, post); import together; again_ = m[1] in together.KEPT; together.HOLD is not None and together.KEPT.append(m[1])
     info = src.with_suffix(".info.json"); i = json.loads(info.read_text(encoding="utf-8")) if info.exists() else {}
     if (i.get("age_limit") or 0) >= 18: src.unlink(); info.unlink(missing_ok=True); sys.exit("That post is marked adults only, so I deleted the download.")
     poor = MUTE if not common.has_sound(src) else quality_gate.clean([src], check_file=True, **quality_gate.ease("reddit"))               # size, bit rate, writing on the picture, before anything else is asked; not how sharp it is (user, 2027-01-01)
     if poor and strict: src.unlink(); info.unlink(missing_ok=True); print(f"passed over: {poor}"); REFUSED[m[1]] = poor; return None
     if poor: print(f"Note: {poor}.")
     title, who = (post["title"], "u/" + post.get("author", "?")) if post else (i.get("title", ""), i.get("uploader"))
-    subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(src)], cwd=ROOT, capture_output=True)
+    if not (again_ and (ROOT / f"work/{src.stem}.json").exists()): subprocess.run([sys.executable, str(ROOT / "tools/transcribe.py"), str(src)], cwd=ROOT, capture_output=True)
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(src)], capture_output=True, text=True).stdout or 0)
     comments = top_comments(m[1], login()); import auto_director, hook_lab, visual_director
     seen = visual_director.judge(src, title, judge or category, title=title, channel="channel_doomroast", looks=1)
@@ -285,7 +286,7 @@ def plan_of(url, category, permission, strict=False, judge=None, again=None, lin
     pick = line or hook_lab.roast(visual_director.sheet(src), (seen or {}).get("what"), spoken, title, comments, again or ()) or (seen or {}).get("line"); drafts = [{"text": pick}] if pick else []
     if not pick: pick, drafts = auto_director.best_caption(title, comments, None)
     plan = ROOT / f"plans/meme_reddit_{m[1]}.json"
-    plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "judge": judge, "vibe": (seen or {}).get("vibe"), "keep_whole": True, "own_headline": quality_gate.HEADLINE.get(src, False), "caption": onscreen.sentence(pick), "caption_drafts": [q["text"] for q in drafts], "source_title": title, "top_comments": comments, "source_url": url, "credit": who, "permission": permission, "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "judge": judge, "vibe": (seen or {}).get("vibe"), "extras": (seen or {}).get("extras") or {}, "runner_up": hook_lab.SECOND.get(pick), "keep_whole": True, "own_headline": quality_gate.HEADLINE.get(src, False), "caption": onscreen.sentence(pick), "caption_drafts": [q["text"] for q in drafts], "source_title": title, "top_comments": comments, "source_url": url, "credit": who, "permission": permission, "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
     return plan
 
 if __name__ == "__main__":

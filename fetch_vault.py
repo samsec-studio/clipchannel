@@ -37,7 +37,7 @@ if UNSEEN and __name__ == "__main__":
     class Hidden(subprocess.Popen):                                        # FFmpeg and yt-dlp would each open a black window
         def __init__(s, *a, creationflags=0, **k): super().__init__(*a, creationflags=creationflags | getattr(subprocess, "CREATE_NO_WINDOW", 0), **k)
     subprocess.Popen = Hidden
-import outcome, quality_gate, r2, tube_proxy, vault, weights
+import outcome, quality_gate, r2, together, tube_proxy, vault, weights
 SLOW = (RuntimeError, OSError, subprocess.SubprocessError, http.client.HTTPException, ValueError, KeyError, SystemExit)
 TAGS = {"channel_lumacue": "#kdrama #kdramaedit #edit #fyp", "channel_nearr": "#kdrama #couple #kdramaedit #fyp", "football": "#football #footballedits #aura #fyp", "sport": "#sports #aura #edit #fyp",
         "movie_action": "#movie #moviescenes #action #fyp", "skit": "#funny #comedy #skit #fyp", "romance": "#romance #love #lovestory #fyp", "cinema": "#cinema #moviescenes #aura #fyp", "anime": "#anime #animeedit #fyp"}
@@ -294,29 +294,38 @@ def streams(urls, yes, most=99, share=1.0):
         M = [m for m in M if f"{m['video']}_{int(m['start'])}" not in seen]; print(f"{vod_miner.video_id(url)}: {len(M)} places, chosen by: {how}", flush=True)
         for m in M: print(f"  {vod_miner.hms(m['start'])}-{vod_miner.hms(m['end'])}  {m['score']:.2f}", flush=True)
         if M: L.append(M)
-    for m in by_words([M[i] for i in range(vod_miner.PEAKS) for M in L if i < len(M)]) if yes else ():      # the strongest of every stream first, those that promise the most before the others
-        vid = f"{m['video']}_{int(m['start'])}"; print(f"{vid}:", flush=True); before = len(WHY); had = set(parts.glob("*")) if parts.exists() else set()
-        if kept >= most or tube_proxy.full(share, 10e6) or not online(): break
+    def one(m):
+        """(the plan or None, what was said against it, is this the end)."""
+        vid = f"{m['video']}_{int(m['start'])}"; print(f"{vid}:", flush=True); before = len(WHY)
+        if tube_proxy.full(share, 10e6) or not online(): return None, [], True
         if m["video"] not in STREAMS:                                      # picked by the user: no proof of popularity is asked, only a sharp picture
             try: STREAMS[m["video"]] = quality_gate.source(fastslice.info(m["url"]), easy=True)
-            except SLOW as x:
-                skipped(outcome.reason(x) or "YouTube did not describe it")
-                if tired(WHY[-1]): break
-                continue
-        if STREAMS[m["video"]]: skipped(STREAMS[m["video"]]); continue
+            except SLOW as x: skipped(outcome.reason(x) or "YouTube did not describe it"); return None, [], tired(WHY[-1])
+        if STREAMS[m["video"]]: skipped(STREAMS[m["video"]]); return None, [], False
+        p = None
         try:
             p = cut(m, 28); mark = quality_gate.corners({ROOT / q["source"] for q in json.loads(p.read_text(encoding="utf-8"))["segments"]}) if p else False      # no logo in any corner (user, 2027-01-01)
-            if mark is None: skipped("nobody could look for a logo"); continue
+            if mark is None: skipped("nobody could look for a logo"); return None, [], False
             if mark: skipped("a logo or name in a corner of the picture"); p = None
-            if p and send(p): kept += 1; print(f"  stored ({kept})", flush=True)
-        except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
-        except Exception as x: skipped(outcome.where(x))                    # one clip that breaks something never ends the harvest
-        new = WHY[before:]
-        if new and tired(new[-1]): break
-        if new and connected() and for_good(new[-1]): seen[vid] = new[-1]; MINED.write_text(json.dumps(seen, indent=1), encoding="utf-8")
+        except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160]); p = None
+        except Exception as x: skipped(outcome.where(x)); p = None          # one clip that breaks something never ends the harvest
+        new = WHY[before:]; return p, new, bool(new and tired(new[-1]))
+    wait = by_words([M[i] for i in range(vod_miner.PEAKS) for M in L if i < len(M)]) if yes else []      # the strongest of every stream first, those that promise the most before the others
+    while wait and kept < most:
+        now_, wait = wait[:together.SIZE], wait[together.SIZE:]; had = set(parts.glob("*")) if parts.exists() else set(); enough = False
+        for m, r in zip(now_, together.first([lambda m=m: one(m) for m in now_])):      # the vision model is asked about all of them in one request
+            if kept >= most: break
+            p, new, enough = together.value(r, lambda: one(m)); vid = f"{m['video']}_{int(m['start'])}"
+            try:
+                if p and send(p): kept += 1; print(f"  stored ({kept})", flush=True)
+            except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
+            except Exception as x: skipped(outcome.where(x))
+            if enough: break
+            if new and connected() and for_good(new[-1]): seen[vid] = new[-1]; MINED.write_text(json.dumps(seen, indent=1), encoding="utf-8")
         for f in (set(parts.glob("*")) if parts.exists() else set()) - had:
             try: f.unlink(missing_ok=True)
             except OSError: pass
+        if enough: break
     global TAKEN, PLACES
     TAKEN, PLACES = kept, sum(map(len, L)); print(f"{kept} packages added." if yes else "Run again with --yes to fetch them."); return 0
 
@@ -389,6 +398,7 @@ def clips():
         for d in ask("-j", u): add(d)
     L = [sorted(v, key=lambda m: -m["score"]) for v in by.values()]; L.sort(key=lambda v: -v[0]["score"]); return [v[i] for i in range(20) for v in L if i < len(v)]
 
+LEFT = []
 def twitch():
     """Whole Twitch clips for Doomroast through the same story, graphics, logo and quality checks as every stream moment, at their own 1080 lines. Lines that start with "twitch:" hold numbers only."""
     import common, slices, time
@@ -397,21 +407,36 @@ def twitch():
     cfg = sources()["twitch_clips"]; c = "channel_doomroast"; have = len(vault.waiting(c)); room = min(cfg["a_run"], cfg["most"] - have); parts = ROOT / "temp/slices"; parts.mkdir(parents=True, exist_ok=True)
     if room <= 0: print(f"twitch: {have} packages wait already, enough"); return 0
     M = clips(); kept = looked = 0; each = {}; seen = r2.get_json(CLIPPED) or []; end = time.time() + 60 * float(os.environ.get("TWITCH_MINUTES") or 60); WHY.clear(); print(f"twitch: {len(M)} clips of {len({m['who'] for m in M})} streamers fit")
-    for m in M:
-        if kept >= room or looked >= cfg["looks"] or time.time() > end: break
-        if each.get(m["who"], 0) >= cfg["each"] or refused({"channel": m["who"], "id": m["video"]}): continue
-        looked += 1; before = len(WHY); f = parts / f"{m['video']}_0_{int(m['end'])}.mp4"
+    file = lambda m: parts / f"{m['video']}_0_{int(m['end'])}.mp4"
+    def one(m):
+        """(the plan or None, what was said against it)."""
+        before = len(WHY); f = file(m); p = None
         try:
-            common.ytdlp("--no-warnings", "-f", "1080/720", "-o", str(f), m["url"], timeout=180, cookies=False)      # by name: the upright copies Twitch makes itself are cropped
-            if not f.exists(): skipped("the video could not be downloaded"); continue
+            f.exists() or common.ytdlp("--no-warnings", "-f", "1080/720", "-o", str(f), m["url"], timeout=180, cookies=False)      # by name: the upright copies Twitch makes itself are cropped
+            if not f.exists(): skipped("the video could not be downloaded"); return None, []
             slices.words(f); p = cut(m, files=[(f, 0.0)]); mark = quality_gate.corners([f]) if p else False
-            if mark is None: skipped("nobody could look for a logo"); continue
+            if mark is None: skipped("nobody could look for a logo"); return None, []
             if mark: skipped("a logo or name in a corner of the picture"); p = None
-            if p and send(p): kept += 1; each[m["who"]] = each.get(m["who"], 0) + 1; seen.append(m["video"])
-        except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
-        except Exception as x: skipped(outcome.where(x))                    # one clip that breaks something never ends the harvest
-        finally: f.unlink(missing_ok=True)
-        if len(WHY) > before and for_good(WHY[-1]) and m["video"] not in seen: seen.append(m["video"])
+        except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160]); p = None
+        except Exception as x: skipped(outcome.where(x)); p = None          # one clip that breaks something never ends the harvest
+        return p, WHY[before:]
+    while M and kept < room and looked < cfg["looks"] and time.time() < end:
+        now_ = []
+        while M and len(now_) < min(together.SIZE, cfg["looks"] - looked):
+            m = M.pop(0)
+            if each.get(m["who"], 0) + sum(q["who"] == m["who"] for q in now_) < cfg["each"] and not refused({"channel": m["who"], "id": m["video"]}): now_.append(m)
+            elif each.get(m["who"], 0) < cfg["each"] and not refused({"channel": m["who"], "id": m["video"]}): LEFT.append(m)      # its turn comes with the next group
+        M, LEFT[:] = [*LEFT, *M], []
+        if not now_: break
+        for m, r in zip(now_, together.first([lambda m=m: one(m) for m in now_])):      # the vision model is asked about all of them in one request
+            try:
+                if kept >= room or time.time() > end: continue
+                looked += 1; p, new = together.value(r, lambda: one(m))
+                if p and send(p): kept += 1; each[m["who"]] = each.get(m["who"], 0) + 1; seen.append(m["video"])
+                if new and for_good(new[-1]) and m["video"] not in seen: seen.append(m["video"])
+            except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
+            except Exception as x: skipped(outcome.where(x))
+            finally: file(m).unlink(missing_ok=True)
         r2.put_json(CLIPPED, seen[-3000:])
     print(f"twitch: {looked} looked at, {kept} stored" + told()); return 0
 def told():

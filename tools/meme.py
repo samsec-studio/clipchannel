@@ -21,7 +21,7 @@ from look import U, W, H
 
 PAD_X = onscreen.SIDE * W
 SILENT = -45                                           # LUFS: below this nobody hears anything, and a meme has nothing but its own sound
-LINE_Y, NAME_Y, HIGHEST = .12, .86, int(.06 * H)                 # of upright clips; no line of ours stands above HIGHEST
+LINE_Y, NAME_Y, LOW_LINE, HIGHEST = .12, .86, .77, int(.06 * H)                 # of upright clips; no line of ours stands above HIGHEST
 GAP, NEAR = int(40 * U), int(24 * U)                             # from a wide clip's edge to our words; the least distance from a 4:5 clip's edge
 DARK, TRIFLE = 40, .04                                           # a bar holds nothing brighter; a shape this close to 9:16 fills the screen
 
@@ -56,7 +56,7 @@ def font_file():
         if f.exists(): return f
     return FONT
 
-def header(text, out, video_top, tall=False):
+def header(text, out, video_top, tall=False, low=False):
     """White bold caption: GAP above a wide clip, or with its middle at LINE_Y of an upright one (tall), a little higher when that keeps it off the picture. Over the picture it gets an outline and a shadow. Saved as a see-through full screen. Returns (lines, box of the caption)."""
     from PIL import Image, ImageDraw, ImageFont
     if not str(text or "").strip(): Image.new("RGBA", (W, H), (0, 0, 0, 0)).save(out); return 0, None
@@ -86,12 +86,21 @@ def header(text, out, video_top, tall=False):
             else: d.text((x, y), t, font=f, fill=(255, 255, 255, 255), anchor="lm"); x += f.getlength(t)
         y += lh
     words = im.crop(im.getbbox()); x = (W - words.width) // 2; top = video_top - words.height - (NEAR if tall else GAP); y = int(LINE_Y * H) - words.height // 2      # placed by the ink
-    if not tall: y = max(HIGHEST, top)
+    if low: y = int(LOW_LINE * H) - words.height // 2                      # eyes are where the line would be: it goes down, above the handle
+    elif not tall: y = max(HIGHEST, top)
     elif top >= HIGHEST: y = min(y, top)
     box = [x / W, y / H, (x + words.width) / W, (y + words.height) / H]; im = Image.new("RGBA", (W, H), (0, 0, 0, 0)); im.paste(words, (x, y))
     if y + words.height > video_top:                                       # it lies over the picture: a dark rim and a soft shadow, readable on sky and snow
         k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * int(3 * U) + 1,) * 2); ink = np.array(im)[:, :, 3]; rim = cv2.dilate(ink, k); soft = cv2.GaussianBlur(rim, (0, 0), 7 * U); under = np.zeros((H, W, 4), np.uint8); under[:, :, 3] = np.maximum(rim, (soft * .75).astype(np.uint8)); im = Image.alpha_composite(Image.fromarray(under), im)
     im.save(out); return len(lines), box
+
+def nearer(times, start, n, fps, tw, th):
+    """The ffmpeg filters of a slow push-in from 1.00x to 1.08x and back at these seconds of a piece, "" without any (user, 2027-01-01). The size is worked out for every picture, the middle stays the middle."""
+    import extras
+    T = [t - start for t in times if start <= t < start + n / fps]
+    if not T: return ""
+    bump = lambda t: f"clip(min((t-{t - .45:.3f})/0.9,({t + 1.55:.3f}-t)/0.6),0,1)"; k = "+".join(f"({b}*{b}*(3-2*{b}))" for b in map(bump, T))
+    return f"scale=w='2*round({tw}*(1+{extras.ZOOM}*({k}))/2)':h='2*round({th}*(1+{extras.ZOOM}*({k}))/2)':eval=frame:flags=bicubic,crop={min(tw, W)}:{min(th, H)}:(iw-ow)/2:(ih-oh)/2,"
 
 def name_at(ink, end, tall):
     """The upper edge of the handle's ink (ink: its height): GAP under a wide clip; with its middle at NAME_Y on an upright one, lower when the edge of the picture would run through it."""
@@ -121,6 +130,13 @@ def punch_at(segs, punch, total):
         if punch is not None and not s.get("ahead") and s["start"] <= punch < s["end"]: return before + punch - s["start"]
         before += s["end"] - s["start"]
     return .6 * total
+
+def dodge(p, segs, files, seen):
+    """Does the line have to go down because faces are at the top of an upright clip and not at the bottom? Measured here (extras.faces); what the vision model saw counts where no face is found, also writing of the clip's own."""
+    import extras
+    F = extras.faces([(f, s["start"] - o, s["end"] - o, q) for s, (f, o), (q, _) in zip(segs, files, seen)]); c = (p.get("extras") or {}).get("covered") or {}
+    top, low = extras.over_face(F, .08, .16), extras.over_face(F, .73, .81); known = any(F)
+    return bool((top or not known and c.get("top")) and not low and not c.get("bottom"))
 
 def render(p, plan_name, transcript, t0=None, preview=False):
     t0 = t0 or time.time()
@@ -152,7 +168,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     part = series.of(branding.channel_of(p), p.get("caption", ""), p.get("source_title"), vibe=p.get("vibe") or ""); png = work / f"{out.stem}_header.png"; 
     seen = [clean(f, s["start"] - o, s["end"] - s["start"]) for s, (f, o) in zip(segs, files)]; drawn = [fit(*q[2:]) for q, _ in seen]; tall = any(q[3] >= q[2] for q, _ in seen)
     low_edge = min(H, max((H + h) // 2 for _, h in drawn)); top_edge = H - low_edge                                                                # of the tallest one
-    lines, box = header("" if p.get("own_headline") else p.get("caption", ""), png, top_edge, tall); hook_end = total      # the line stays from the first picture to the last (user, 2027-01-01)
+    low_line = tall and not p.get("own_headline") and top_edge < .15 * H and dodge(p, segs, files, seen); lines, box = header("" if p.get("own_headline") else p.get("caption", ""), png, top_edge, tall, low_line); hook_end = total      # the line stays from the first picture to the last (user, 2027-01-01)
     name = np.zeros((H, W, 4), np.uint8); mark = branding.mark({**p, "series": part}); under = work / f"{out.stem}_handle.png"      # the handle, always in the same place
     if mark is not None: ink = np.flatnonzero(mark[:, :, 3].max(1) > 60); hy = min(H - mark.shape[0], name_at(int(ink[-1] - ink[0]) + 1, low_edge, tall) - int(ink[0])); hx = (W - mark.shape[1]) // 2; name[hy:hy + mark.shape[0], hx:hx + mark.shape[1]] = mark
     cv2.imwrite(str(under), name)
@@ -163,7 +179,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
         a = s["start"] - off; n = int(round((s["end"] - s["start"]) * fps)); d = n / fps
         words += [] if s.get("ahead") else [{"w": p.get("fix", {}).get(w["w"], w["w"]), "piece": i, "p": w.get("p"), "lim": at + d, "s": at + max(0, w["s"] - a), "e": min(at + d, at + w["e"] - a)} for w in W_[f] if a <= (w["s"] + w["e"]) / 2 < a + d]
         j = len(chains); inputs += ["-ss", f"{a:.3f}", "-t", f"{d + .2:.3f}", "-i", str(f)]
-        chains.append(f"[{j}:v]fps={fps},trim=end_frame={n},setpts=PTS-STARTPTS,crop={cw}:{ch}:{cx}:{cy},scale={tw}:{th}:flags={SWS},crop={min(tw, W)}:{min(th, H)},{"fade=t=in:s=0:n=2:color=white," if i and segs[i - 1].get("ahead") else ""}pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[v{j}]")
+        chains.append(f"[{j}:v]fps={fps},trim=end_frame={n},setpts=PTS-STARTPTS,crop={cw}:{ch}:{cx}:{cy},scale={tw}:{th}:flags={SWS},crop={min(tw, W)}:{min(th, H)},{"" if s.get("ahead") or p.get("own_headline") else nearer((p.get("extras") or {}).get("zooms") or [], s["start"], n, fps, min(tw, W), min(th, H))}{"fade=t=in:s=0:n=2:color=white," if i and segs[i - 1].get("ahead") else ""}pad={W}:{H}:(ow-iw)/2:(oh-ih)/2:black,setsar=1[v{j}]")
         x = mixer.read(f, a, d) * (0 if s.get("ahead") else 1); k = int(.006 * mixer.SR); r = np.linspace(0, 1, k)[:, None]
         if len(x) > 2 * k: x[:k] *= r; x[-k:] *= r[::-1]
         audio.append(x[:int(d * mixer.SR)]); audio[-1] = np.pad(audio[-1], ((0, int(d * mixer.SR) - len(audio[-1])), (0, 0))); at += d

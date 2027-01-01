@@ -8,7 +8,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import caps, look, mixer, onscreen, speech as talk, story_gate, style
 import hud as overlays
 import acts, branding, cover_maker, hook_lab, promo, routing, series, signatures
-import beat_physics, hook_optimizer, notify, split_hook, sponsor
+import beat_physics, extras, hook_optimizer, notify, split_hook, sponsor
 from common import CAS, FLASH, FONTS, LOOP, POP, SWS, hear, master, payoff_first, rate, tags
 from caps import key
 from global_twin import phrases, split
@@ -166,6 +166,7 @@ def main():
     def to_out(t, seg=None):
         for q in P:
             if q["kind"] == "main" and (seg is None or q["seg"] == seg) and q["a"] - .02 <= t < q["b"]: return q["at"] + max(0, t - q["a"]) / q["speed"]
+    more = p.get("extras") or {}                                            # what the one answer about the footage brought along (tools/extras.py)
     total = layout(); D = None; pin, pin_seg, pins = climax, cs, []           # pin: the moment of the footage on which the song's drop lands
     def heard():
         W = []
@@ -288,6 +289,7 @@ def main():
     if natural:
         for q in P: q["trans"] = "whip" if q["trans"] == "zoom" else q["trans"]
     near = sorted({x for x, _ in events("punch")} | ({co} if co is not None and co < total else set())) if p.get("scene") in ("movie_action", "anime") else []      # the blows of a fight or a chase: the picture comes 7% nearer there and goes back. Talk and love scenes stay at 1.00x
+    soft = [] if natural or tight or p.get("ranks") or routing.letterbox(p) else [x for x in (to_out(t) for t in more.get("zooms") or []) if x is not None and x < total]      # a slow push-in on the punchline or the feeling, 8% at most (user, 2027-01-01); films and dramas stay at 1.00x
     box = onscreen.BOX if routing.letterbox(p) else None; y0, y1 = (int(round(v * H)) // 2 * 2 for v in box) if box else (0, H)      # the whole wide picture on black
     if box:                                                                # a cinema picture (2.39:1) stays whole too: it is as wide as the screen and a little lower
         w_, h_ = min((info[q["src"]][0][:2] for q in P), key=lambda d: d[0] / d[1]); tall = min(y1 - y0, int(W * h_ / w_ / 2) * 2); y0 = (H - tall) // 4 * 2; y1 = y0 + tall
@@ -323,14 +325,17 @@ def main():
         if freeze: cues += [(freeze["at"], "riser_1s", -13), (freeze["at"], "boom", -8)]
         cues += [(x, "boom" if r == 1 else "ding", -12 if r == 1 else -16) for x, r, _ in ranks]
     bed = None; strong = []
-    if D:
-        strong = acts.write(work_ / f"{name}.ass", D, [w for w in words if not D["cues"] or w["s"] >= D["turn"] - .05], still_at or total, {**{k: c for k, c in hype.items() if c in acts.TONES}, **D["hot"]}); bed = acts.underscore(D["turn"], SR); cutout = (0, max(0, D["turn"] - .02))
+    if D:                                                                  # the words leave the middle when faces are there and none lower down (user, 2027-01-01): measured, and where no face is found the vision model's word counts
+        F = extras.faces([(q["src"], q["a"] - q["offset"], q["b"] - q["offset"], (0, 0, *info[q["src"]][0][:2])) for q in P if q["kind"] == "main"][:6]); c_ = more.get("covered") or {}
+        if (extras.over_face(F, .46, .54) or not any(F) and c_.get("center")) and not extras.over_face(F, .63, .71) and not c_.get("bottom"): p["words_low"] = True
+        strong = acts.write(work_ / f"{name}.ass", D, [w for w in words if not D["cues"] or w["s"] >= D["turn"] - .05], still_at or total, {**{k: c for k, c in hype.items() if c in acts.TONES}, **D["hot"]}, onscreen.places(p)["y"]); bed = None if more.get("mood") in ("raw_original_only", "comedic_pause") else acts.underscore(D["turn"], SR, more.get("mood")); cutout = (0, max(0, D["turn"] - .02))
         cues = [(q["at"], CUT_SOUND[q["trans"]], -15) for q in P if q["trans"] in CUT_SOUND] + [(x, q["sound"], q.get("db", -11)) for x, q in events("sfx")] + [(D["turn"], "riser_1s", -15), (D["turn"], "sub_drop", -7), (D["turn"], "impact", -11)] + [(x, "impact", -18) for x, _ in strong] + ([(still_at, "boom", -6), (still_at, "sub_drop", -6)] if still_at is not None else [])
     if clean: import dsp, zlib; cues = [(x, n, d - 4) for x, n, d in dsp.snap(co if co is not None else .6 * total, (), (), zlib.crc32(name.encode()))]      # one quiet riser into the drop and one hit on it, nothing else
     cues += signatures.cue(branding.channel_of(p), co)                        # the short sound of the account (config/brand_signatures.json)
     cues = [q for q in cues if q[0] < total]; P = [q for q in P if q["at"] < total]
     for q in P: q["n"] = min(q["n"], int(round((total - q["at"]) * fps)))
-    drop = still_at if D else to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16))), clean, co, loop, bed); loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75), loop=loop)
+    pause = (max(0, co - .7), co + .03) if more.get("mood") == "comedic_pause" and not natural and onscreen.streamer(p) and co is not None and co < total - .5 and (not D or co > D["turn"] + 1.5) else None      # the song holds its breath before the punchline
+    drop = still_at if D else to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, extras.ducked(more, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16)))), clean, co, loop, bed, pause); loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75), loop=loop)
     (work / f"{path(p.get('out', f'output/{name}.mp4')).stem}.words.json").write_text(json.dumps(phrases(words), ensure_ascii=False), encoding="utf-8")      # for global_twin.py
     if p.get("subtitle_twin"): words = split(p["subtitle_twin"])          # translated subtitles; cuts and effects stay as they were
     behind = [look.BehindText(p["hook"], freeze["at"] + freeze["n"] / fps if freeze else 0, 2.6)] if p.get("text_behind_subject") and p.get("hook") else []; h0 = freeze["at"] + freeze["n"] / fps if freeze else 0
@@ -391,6 +396,7 @@ def main():
                 beat = (t - co) * 30 + 1e-3 if music and co is not None else -1; z = 1 + .03 * (1 - int(beat) / 3) if 0 <= beat < 3 else 1.0; room = z - 1
                 mx, my = float(np.clip(qx, -room * view[0] / 2, room * view[0] / 2)), float(np.clip(qy, -.58 * room * view[1], .42 * room * view[1])); qx = qy = 0
             if near: z = max(z, 1 + .07 * max(beat_physics.push(t - x) for x in near))
+            if soft: z = max(z, 1.035 * (1 + extras.ZOOM * max(beat_physics.push(t - x) for x in soft)))
             img = fr if q["kind"] == "stamp" else look.warp(fr, 1.0 if natural else 1.04 + .05 * i / q["n"], mx, my) if cx is None and not box else look.reframe(fr, .5 if cx is None else cx[min(i, len(cx) - 1)], z, mx + qx, my + qy, 1, view)
             if cx is not None: shot = img
             if D and t < D["turn"] - .004: img = acts.moody(img)

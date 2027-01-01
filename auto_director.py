@@ -55,6 +55,8 @@ def patient(who, key, prompt, image=None, model=None):
 
 def llm(prompt, image=None):
     """A dict from the first provider that has a key and answers, or None. With a picture, OpenAI and then Gemini are asked."""
+    import together; return together.memo(prompt, image, lambda: _llm(prompt, image))
+def _llm(prompt, image=None):
     for who in ("OPENAI", "GEMINI") if image is not None else ("OPENAI", "GEMINI", "GROQ"):
         key = setting(f"{who}_API_KEY")
         if not key or who in DOWN: continue
@@ -304,10 +306,10 @@ def place(ms):
     p = {(re.search(r"\bin ([A-Z][a-z]+(?: [A-Z][a-z]+)?)", m["stream"]) or [None, None])[1] for m in ms}; return p.pop() if len(p) == 1 else None
 
 def names(ms): w = list(dict.fromkeys(m["who"] for m in ms)); return w[0] if len(w) == 1 else "Streamer"
-def meta(ms, niche, labels, kind="ranking"):
+def meta(ms, niche, labels, kind="ranking", line=None):
     """Title, description and tags. Only says what is true: whose stream it is, that this is a fan edit, and where the original is."""
     import hook_lab; where = place(ms)
-    said = " ".join(m.get("text", "") for m in ms[-1:]); hook = (kind != "ranking" and hook_lab.contest("channel_doomroast", "", said, ms[-1].get("stream", "")) or None) or brain_title(said, "ranked top clips video" if kind == "ranking" else "short clip") or hook_lab.fresh("", "channel_doomroast", said) or names(ms)      # short, curious, and only about what happens
+    said = " ".join(m.get("text", "") for m in ms[-1:]); hook = line or (kind != "ranking" and hook_lab.contest("channel_doomroast", "", said, ms[-1].get("stream", "")) or None) or brain_title(said, "ranked top clips video" if kind == "ranking" else "short clip") or hook_lab.fresh("", "channel_doomroast", said) or names(ms)      # short, curious, and only about what happens
     full = list(dict.fromkeys(m["full"] for m in ms)); tags = [x.lower() for x in dict.fromkeys([*full, *[m["who"] for m in ms], *([where] if where else []), *({"football": ["football", "football funny moments"], "streamers": ["streamer clips", "funny moments"], "mixed": ["funny moments", "viral moments"]}[niche]), "shorts"])]
     hashes = " ".join("#" + re.sub(r"\W", "", t) for t in ["Shorts", *full[:2], "football" if niche == "football" else "funny"]); d = f"Fan-made edit. Not run by {' or '.join(full)}.\nOriginal stream{'s' if len({m['video'] for m in ms}) > 1 else ''}:\n" + "\n".join(dict.fromkeys(f"{m['full']}: " + (m["url"] if "twitch.tv/" in m["url"] else f"https://youtu.be/{m['video']}?t={int(m['start'])}") for m in ms)) + "\n\n" + hashes
     return {"title": hook[:cover_maker.MAX], "description": d, "tags": tags}
@@ -429,7 +431,7 @@ def plan(ms, files, niche, out, cta=None, want=5):
         if len(top) == n: break
         _, s, m, f, off, W = q; end = off + story_gate.words_end(f); parts = widen(s["parts"], W, off, end, (lo + 1) / n, hi / n); full = whole(parts, W, off, end, STORY) if kind == "single" else parts; parts = resolve(full, W, end, max(hi / n + 14, min(STORY, story_gate.length(full) + 14)) if kind == "single" else hi / n + 14, 3.5 if kind == "single" else 2.0)
         if not parts: why = "it stops before the outcome"; print("  passed over: " + why); continue
-        import cut_points, quality_gate, visual_director
+        import cut_points, extras, quality_gate, visual_director
         once = visual_director.LOOKS == 1; eye = {} if once else None; x, y = parts[0][0] - off, parts[-1][1] - off      # one look for the story, the end and the graphics together (user, 2027-01-01)
         parts, seen, no = direct(parts, W, f, off, lo if kind == "single" else 5.0, STORY, m.get("stream", ""), branding.channel_of({"niche": niche}), [t for t, _ in cut_points.peaks(story_gate.energy(f), x, y)] if once else (), eye)
         if no: why = no; print("  passed over: " + (no if not os.environ.get("GITHUB_ACTIONS") else "no hook, build-up and payoff")); continue
@@ -438,6 +440,7 @@ def plan(ms, files, niche, out, cta=None, want=5):
             if no: why = no; print("  passed over: " + no); continue
             parts = cut_points.refit(parts, round(got[0] + off, 2), round(got[1] + off, 2))
         if eye and "clutter" in eye: quality_gate.BUSY[Path(f).name] = quality_gate.busy(eye["clutter"] / 100, eye["talk"] / 100, eye["action"] / 100)
+        s["extras"] = extras.moved((eye or {}).get("extras") or {}, off)
         if any(q[0] <= s["climax"] < q[1] for q in parts): top.append((s, m, f, off, parts, seen))
         else: why = "its peak fell out of the cut"; print("  passed over: " + why)
     if not top: raise Unresolved(why)
@@ -453,9 +456,9 @@ def plan(ms, files, niche, out, cta=None, want=5):
             if i: g["transition"] = "none" if abs(q[0] - parts[i - 1][1]) < .06 else "cut"
             if q[0] <= c < q[1]: g.update(climax_time=c, punch=[c], shake=[c])
             seg.append(g)
-        info = meta(used, niche, [], "clip"); doom = branding.channel_of({"niche": niche}) == "channel_doomroast"
+        more = s.get("extras") or {}; info = meta(used, niche, [], "clip", more.get("hook")); doom = branding.channel_of({"niche": niche}) == "channel_doomroast"
         if doom: seg[-1]["linger"] = 3.5                                   # 3.5 s past the punchline's pause, so the talk finishes (user, 2026-12-30)
-        return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": not doom, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c}, used, info
+        return {"title": info["title"], "channel": branding.channel_of({"niche": niche}), "style": "hype", "music": "auto", "gate": "edges", "reaction_pip": not doom, "out": out, "cta_text": cta, "page": page, "segments": seg, "climax_time": c, **({"extras": more} if more else {})}, used, info
     seg, labels = [], []
     for k, (s, m, f, off, parts, _) in enumerate(reversed(top)):                # the best one last, as #1
         r = n - k; l = label(s["words"], s["climax"] - off, labels); labels.append(l); c = s["climax"]

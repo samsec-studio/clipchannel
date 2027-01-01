@@ -13,6 +13,9 @@ def call(key, model, prompt, image=None, timeout=45, mime="image/jpeg", fps=None
     """mime, fps: a video instead of a picture, and how many of its pictures a second are looked at."""
     parts = [{"text": prompt}] + ([] if image is None else [{"inline_data": {"mime_type": mime, "data": base64.b64encode(image).decode()}, **({"video_metadata": {"fps": fps}} if fps else {})}])
     body = {"contents": [{"parts": parts}], **({} if model.startswith("gemma") else {"generationConfig": {"responseMimeType": "application/json"}})}
+    return post(key, model, body, timeout)
+
+def post(key, model, body, timeout):
     q = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent", json.dumps(body).encode(), {"x-goog-api-key": key, "Content-Type": "application/json", "User-Agent": "clip-engine/1.0"})
     with urllib.request.urlopen(q, timeout=timeout) as r: d = json.loads(r.read())
     return "".join(p.get("text", "") for p in d["candidates"][0]["content"]["parts"] if not p.get("thought"))
@@ -30,12 +33,16 @@ def pause(code, text):
 
 def ask(key, prompt, image=None, models=None, now=time.time, sleep=time.sleep, **film):
     """A dict, or None when no model answers in time. Refused when the key is not accepted."""
-    end, models = now() + PATIENCE, models or MODELS
+    return turns(lambda m: read(call(key, m, prompt, image, **({"timeout": 150, **film} if film else {}))), models or MODELS, now, sleep, PATIENCE)
+
+def turns(run, models, now, sleep, patience):
+    """run(model) with the first model that is not resting; waits for one when all of them rest."""
+    end = now() + patience
     while True:
         for m in models:
             with LOCK: free = AWAY.get(m, 0) <= now()
             if not free: continue
-            try: got = read(call(key, m, prompt, image, **({"timeout": 150, **film} if film else {})))
+            try: got = run(m)
             except urllib.error.HTTPError as x:
                 try: text = x.read(20000).decode("utf-8", "replace")
                 except (OSError, http.client.HTTPException): text = ""     # the refusal itself got lost on the way
@@ -51,6 +58,36 @@ def ask(key, prompt, image=None, models=None, now=time.time, sleep=time.sleep, *
         back = min((AWAY.get(m, 0) for m in models), default=NEVER); wait = max(1.0, back - now())
         if now() + wait > end: return None
         sleep(wait)
+
+def shape(x):
+    """The schema of an example answer: true is a yes or no, 0 a number, "" a text, [x] a list, {} a group."""
+    if isinstance(x, bool): return {"type": "BOOLEAN"}
+    if isinstance(x, (int, float)): return {"type": "NUMBER"}
+    if isinstance(x, list): return {"type": "ARRAY", "items": shape(x[0]) if x else {"type": "STRING"}}
+    if isinstance(x, dict): return {"type": "OBJECT", "properties": {k: shape(v) for k, v in x.items()}, "required": list(x), "propertyOrdering": list(x)}
+    return {"type": "STRING"}
+
+def titled(picture, n):
+    """A clip's picture with CLIP n in large letters above it, 960 wide."""
+    import cv2, numpy as np
+    x = cv2.imdecode(np.frombuffer(picture, np.uint8), cv2.IMREAD_COLOR); x = cv2.resize(x, (960, round(x.shape[0] * 960 / x.shape[1])), interpolation=cv2.INTER_AREA); bar = np.zeros((60, 960, 3), np.uint8); cv2.putText(bar, f"CLIP {n}", (380, 46), cv2.FONT_HERSHEY_SIMPLEX, 1.5, (0, 255, 0), 4, cv2.LINE_AA)
+    return cv2.imencode(".jpg", np.vstack([bar, x]), [cv2.IMWRITE_JPEG_QUALITY, 86])[1].tobytes()
+
+def many(key, head, clips, example, models, now=time.time, sleep=time.sleep):
+    """One request about several clips (tools/together.py): [an answer or None for each]. clips: [(its own words, its picture as JPEG)]. example: the answer wanted for one clip, as JSON text. The answer is bound to a schema: what is seen comes first, the marks last, so that each mark follows from its own picture."""
+    n = len(clips); one = json.loads(example); order = ["what", *(k for k in one if k not in ("what", "niche_score", "visual_score")), *(k for k in ("niche_score", "visual_score") if k in one)]; item = shape({"clip": 0, **{k: one.get(k, "") for k in order}})
+    parts = [{"text": f"There are {n} clips, each with its own picture and its own words; the picture of clip 1 carries the title CLIP 1, and so on. Judge every clip alone by the question below, as if it were the only one; never compare clips and never carry anything from one to another. First write in what, in one sentence, what the picture of that very clip shows, then its marks.\nThe question for each clip:\n{head}"}]
+    for i, (own, picture) in enumerate(clips, 1): parts += [{"text": f"\nCLIP {i}. {own}\nPicture of clip {i}:"}, {"inline_data": {"mime_type": "image/jpeg", "data": base64.b64encode(titled(picture, i)).decode()}}]
+    body = {"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json", "responseSchema": {"type": "ARRAY", "items": item, "minItems": n, "maxItems": n}}}
+    def run(m):
+        got = json.loads(post(key, m, body, 150)); by = {}
+        for q in got if isinstance(got, list) else []:
+            i = q.get("clip") if isinstance(q, dict) else None
+            if isinstance(i, (int, float)) and i == int(i) and 1 <= i <= n: by[int(i)] = None if int(i) in by else q      # a number given twice belongs to nobody
+        if not any(by.values()): raise ValueError("no clip was answered")
+        return {"clips": [by.get(i) for i in range(1, n + 1)]}
+    got = turns(run, models, now, sleep, 75)
+    return [q and {**q, "_by": got["_by"]} for q in got["clips"]] if got else None
 
 def told(): return ", ".join(f"{n} {m}" for m, n in USED.items()) + "".join(f"; {m} reached {q}" for m, q in sorted(LIMITS))
 if os.environ.get("GITHUB_ACTIONS"): atexit.register(lambda: (USED or LIMITS) and print("free AI answers: " + told(), flush=True))      # numbers only: how far the free day reaches

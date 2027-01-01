@@ -174,7 +174,7 @@ def deliver(video, meta, about=None):
     """The clip in Instagram's shape goes to clips/ and to Telegram with its button. It is not in the queue yet."""
     import cover_maker, hook_lab, instagram_publisher as insta, mixer
     import weights
-    meta = hook_lab.add(video, meta); about = dict(about or {}); words = meta
+    meta = hook_lab.add(video, meta); about = {**(meta.get("more") or {}), **dict(about or {})}; words = meta; meta = {**meta, "caption": hook_lab.tagged(meta["caption"], meta.get("hashtags"))}
     if not about.get("hook") and meta.get("instagram"): about.update(hook=meta["instagram"].split("\n")[0][:120], hook_pattern=weights.hook(meta["instagram"]))      # a wide edit has no words on it: its line stands under the video
     rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *(meta[k] for k in ("debate", "wave", "cta") if meta.get(k)), *rest]), video)}   # the song's credit goes with it
     with tempfile.TemporaryDirectory() as d:

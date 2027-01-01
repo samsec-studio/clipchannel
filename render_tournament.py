@@ -162,13 +162,18 @@ def reddit(keep, lane="chaos"):
     print(f"{len(posts)} posts to look at"); made = 0; tried = [] if posts else [heard and outcome.reason(heard.text()) or f"no {name} post that was not used before"]
     import refused
     def no(why): tried.append(why); refused.note("channel_doomroast", post["id"], post.get("title"), why, "meme", source=post.get("subreddit"))
-    for post in posts[:10 + 5 * keep]:
+    import together; ready = {}; line_up = posts[:10 + 5 * keep]
+    def planned(post):
+        with outcome.listen(): return reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True, judge=post.get("judge"), again=post.get("redo"), line=post.get("line"))
+    for at, post in enumerate(line_up):
         if made >= keep: break
+        if post["id"] not in ready:                                        # the next few are looked at in one request
+            group = line_up[at:at + min(together.SIZE, 3 * (keep - made) + 1)]; ready = dict(zip((q["id"] for q in group), together.first([lambda q=q: planned(q) for q in group])))
         if post["id"] in waited:                                           # used once, whatever comes of it
             try: reddit_scout.note([post["id"]])
             except r2.R2Error: pass
         try:
-            with outcome.listen(): plan = reddit_scout.plan_of(post["url"], kind, "not asked: creator credited in the caption", strict=True, judge=post.get("judge"), again=post.get("redo"), line=post.get("line"))
+            plan = together.value(ready[post["id"]], lambda: planned(post))
             used.append(post["id"])
             if not plan:
                 eye = ROOT / f"state/vision/reddit_{post['id']}.json"; no(visual_director.verdict(json.loads(eye.read_text(encoding="utf-8"))) if eye.exists() else reddit_scout.REFUSED[post["id"]] if post["id"] in reddit_scout.REFUSED else "nobody could look at it"); print("passed over: " + tried[-1]); continue

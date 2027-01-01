@@ -18,6 +18,15 @@ def good(text, most):
     t = re.sub(r"[ \t]+", " ", re.sub(r"[*_`<>]", "", text)).strip() if isinstance(text, str) else ""
     return t if t and len(t) <= most and not re.search(r"https?://|www\.|[@#]\w", t) and not brain.blocked(t) else None
 
+def titled(L, title, description, channel, own):
+    """The translations with the titles that were written together with the clip's captions (hook_lab.write: "es", "pt" in its features). Without a translated description the English one stands under the translated title."""
+    if channel not in CHANNELS or not isinstance(own, dict): return L
+    head, end, _, _ = pieces(title, description); out = dict(L)
+    for k in LANGUAGES:
+        t = good(own.get(k), MOST_TITLE - len(end))
+        if t and t.lower() != head.lower(): out[k] = {"description": description, **out.get(k, {}), "title": t + end}
+    return out
+
 def words(title, description, channel):
     """{"es": {"title", "description"}, "pt": {...}}, or {} for an account without translations or without a usable answer. title and description: as they are uploaded in English."""
     if channel not in CHANNELS: return {}

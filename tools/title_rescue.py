@@ -34,17 +34,19 @@ def due(posts, made, done, now, R):
 
 def change(number, channel, R, head):
     """"changed", or why not. Asks YouTube for the video as it is now, then sends it back with the new words."""
-    import hook_lab, localize, series
+    import hook_lab, localize, series, weights
     v = (yts.call(f"{yts.API}/youtube/v3/videos?part=snippet,statistics,localizations&id={number}", None, head)[2].get("items") or [None])[0]
     if not v: return "gone"
     if int((v.get("statistics") or {}).get("viewCount") or 0) >= R["under"]: return "moving again"
     own = r2.get_json(f"published/youtube/{channel}/{number}.json") or {}; s = {k: v["snippet"][k] for k in FIELDS if k in v["snippet"]}; old, end = split(s["title"]); before = ", ".join(own.get("search") or []); text = str(s.get("description") or "")
     if before and text.endswith(before): text = text[:-len(before)].rstrip()
-    new, search = words(old, str((own.get("features") or {}).get("hook") or ""), text, channel)
+    F = own.get("features") or {}; spare = hook_lab.fit(F.get("runner_up"), 80) if F.get("runner_up") else None
+    if spare and weights.flat(spare) not in (weights.flat(old), weights.flat(F.get("hook"))): new, search = spare, own.get("search") or []      # the second line of the contest, kept since the clip was made: no question to any model (user, 2027-01-01)
+    else: new, search = words(old, str(F.get("hook") or ""), text, channel); spare = None
     if not new: return "no better title"
     tag = end.strip().lstrip("|").strip(); s["title"] = series.title(new, tag) if "#" in tag and "|" in end else yts.shorts_title(new); s["description"] = hook_lab.with_search(text, search, 4900); s["tags"] = list(dict.fromkeys([*(t for t in s.get("tags") or [] if t not in (own.get("search") or [])), *search]))[:20]
     body = {"id": number, "snippet": s}; parts = "snippet"
-    if v.get("localizations"):                                              # the Spanish and Portuguese titles follow, or stay as they were
+    if v.get("localizations") and not spare:                                              # the Spanish and Portuguese titles follow, or stay as they were
         L = localize.words(s["title"], s["description"], channel)
         if L: body["localizations"] = {**v["localizations"], **L}; parts += ",localizations"
     notify.stop_in_preview(); yts.call(f"{yts.API}/youtube/v3/videos?part={parts}", json.dumps(body).encode(), {**head, "Content-Type": "application/json"}, method="PUT", tries=1); return "changed"

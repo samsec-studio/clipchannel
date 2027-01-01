@@ -128,10 +128,10 @@ def rows(parts, font, em, grow=1.06):
     return k, min(em, em * ROOM / max(1, long))
 
 def col(c): c = c.lstrip("#"); return f"&H{c[4:6]}{c[2:4]}{c[0:2]}&"
-def write(fname, D, words, end, hot):
+def write(fname, D, words, end, hot, at=None):
     """The ASS file: the directions of act 1 and the spoken words of act 2, all centred at y 50%. end: where the picture stops. Returns [(second, colour)] of the words that colour the whole picture."""
     import caps
-    y = round(onscreen.ACTS["y"] * 1920); ev = []; wash = []
+    y = round((at or onscreen.ACTS["y"]) * 1920); ev = []; wash = []
     style = lambda n, slant: f"Style: {n},{FACE},80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,{-1 if slant else 0},0,0,100,100,1,0,1,3,2,5,{caps.SIDE},{caps.SIDE},0,1\n"
     def put(a, b, kind, move, parts):                                      # parts: [(text, colour, [(from, to) in ms for each letter or one for all], separator after it)]
         for glow in (True, False):
@@ -203,7 +203,7 @@ def stamp(img, pic, d):
     x = min(1.0, max(0.0, d / .12)); k = 1 + .45 * (1 - x) ** 2; look.paste(img, pic if k < 1.004 else look.scaled(pic, k), W / 2, STAMP_Y * H, .35 + .65 * x)
 
 # ---------------------------------------------------------------- sound
-def underscore(seconds, sr=48000):
+def underscore(seconds, sr=48000, mood=None):
     """The soft, sad synth of act 1, made here: two minor chords of warm, slightly detuned tones and a lonely high note. It breathes in, and is gone 0.3 s before the turn, so that the drop comes out of silence."""
     n = max(1, int(seconds * sr)); t = np.arange(n) / sr; out = np.zeros((n, 2)); half = max(3.0, seconds / 2)
     for k, chord in enumerate(((110.0, 130.81, 164.81, 220.0), (87.31, 130.81, 174.61, 207.65))):
@@ -212,4 +212,10 @@ def underscore(seconds, sr=48000):
             for side, off in ((0, .9985), (1, 1.0015)):
                 x = sum(np.sin(2 * np.pi * f * off * h * t + i + h) / h ** 2.1 for h in range(1, 6)); out[:, side] += on * x * (1 + .12 * np.sin(2 * np.pi * (.21 + .04 * i) * t + side))
     for at, f in ((1.2, 659.26), (half + .8, 622.25)): d = np.clip(t - at, 0, None); out += (.35 * np.sin(2 * np.pi * f * d) * np.exp(-1.3 * d) * np.clip(d / .05, 0, 1))[:, None]
+    if mood == "tense_synth": out *= (.62 + .38 * np.clip(np.sin(2 * np.pi * 2.1 * t), -1, 1))[:, None]; out += (.5 * np.sin(2 * np.pi * 55 * t) * np.clip(t / seconds, 0, 1))[:, None]      # a slow pulse over a low tone that grows
+    if mood == "sad_piano":                                                # the same chords, struck one note after the other and ringing out
+        out[:] = 0
+        for j in range(int(seconds / .62)):
+            d = np.clip(t - j * .62, 0, None); chord = ((220.0, 261.63, 329.63, 440.0), (174.61, 261.63, 349.23, 415.3))[int(j * .62 >= half)]; f = chord[(0, 2, 1, 3)[j % 4]]
+            x = sum(np.sin(2 * np.pi * f * h * d) * np.exp(-(1.1 + .7 * h) * d) / h ** 1.7 for h in range(1, 6)) * np.clip(d / .006, 0, 1); out[:, 0] += x * (1.1 - .2 * (j % 2)); out[:, 1] += x * (.9 + .2 * (j % 2))
     return (out / max(1e-6, np.abs(out).max()) * .5 * (np.clip(t / .5, 0, 1) * np.clip((seconds - .3 - t) / .35, 0, 1))[:, None]).astype(np.float32)
