@@ -148,6 +148,10 @@ REFUSALS = []
 def saved_pages():
     for f in sorted(SAVED.glob("*.json")) if SAVED.exists() else []: yield f.name, json.loads(f.read_text(encoding="utf-8-sig"))
 
+def too_small(v):
+    """Reddit itself says that the video has less than the lines the gate asks for: the download would be refused, so it takes no place among the posts that are looked at. Unknown sizes pass; the gate measures them."""
+    side = min(v.get("width") or 0, v.get("height") or 0); return 0 < side < quality_gate.rules()["chaos_lines"]
+
 def posts(category="wasted_meme"):
     """Native Reddit videos that are short and popular, best first."""
     c = config(); r = c["reddit"]; out = {}
@@ -162,7 +166,7 @@ def posts(category="wasted_meme"):
             n = 0
             for d in (q["data"] for q in data.get("data", {}).get("children", [])):
                 v = ((d.get("secure_media") or d.get("media") or {}) or {}).get("reddit_video") or {}
-                if d.get("subreddit", "").lower() not in wanted or not d.get("is_video") or d.get("over_18") or d.get("removed_by_category") or not r["min_seconds"] <= v.get("duration", 0) <= r["max_seconds"] or d.get("score", 0) < least(c, category) or not quality_gate.popular(d) or routing.off_niche(d.get("title"), "channel_doomroast"): continue
+                if d.get("subreddit", "").lower() not in wanted or not d.get("is_video") or d.get("over_18") or d.get("removed_by_category") or not r["min_seconds"] <= v.get("duration", 0) <= r["max_seconds"] or d.get("score", 0) < least(c, category) or not quality_gate.popular(d) or too_small(v) or routing.off_niche(d.get("title"), "channel_doomroast"): continue
                 h = max((time.time() - float(d["created_utc"])) / 3600, 1); s, k = d["score"], d.get("num_comments", 0); n += 1; SEEN[d["id"]] = d
                 out[d["id"]] = {"platform": "Reddit", "id": d["id"], "title": d["title"][:140], "url": "https://www.reddit.com" + d["permalink"], "creator": "u/" + d.get("author", "?"), "subreddit": d["subreddit"], "views": s, "likes": s, "comments": k, "shares": d.get("num_crossposts", 0), "duration": v["duration"], "height": v.get("height"), "posted": float(d["created_utc"]), "video": video_of(d)[1], "hours_old": round(h, 1), "views_per_hour": round(s / h, 1), "score": round(s / h * d.get("upvote_ratio", 1) * (1 + 30 * d.get("num_crossposts", 0) / max(s, 1)), 1), "exact": True, "description": "", "cover": d.get("thumbnail"), "niche": category}
             print(f"reddit  {name}: {n} fit", flush=True)
