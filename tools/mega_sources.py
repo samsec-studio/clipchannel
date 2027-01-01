@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(RO
 import tg_links
 LINKS, REPORT, LIST, STATE = "state/mega_links.json", "state/mega_report.json", "state/mega_sources.json", "state/mega_state.json"      # LINKS: [{"channel", "name", "link": [service, id, key]}]; LIST: the same with "kind" and "ok" (ids of long files without a label that were looked at by hand)
 EACH, TRIES, STRIKES = 10, 3, 3                                            # good packs for each account in a run, attempts for a file that fails for the moment, packs of one link with marks on them before it rests for this run
+SOUND = 150                                                                # kbit/s of a file that are its sound: the list knows only both together
 SMALL, LONG, CLIPS, TOGETHER, ROOM = 180, 20 * 60, 16, 600, 4.5e8          # seconds: shorter clips are put together, a longer file must call itself a pack; clips, seconds and bytes of one pack made of clips
 WHOLE = re.compile(r"(?i)\bfull (?:episodes?|movies?|films?|seasons?)\b|\ball episodes\b|\bcomplete (?:movie|film|season|series)\b|\bthe movie\b")
 LABEL = re.compile(r"(?i)scene ?packs?|\bscenes?\b|\bscps?\b|\bcuts?\b|\bclips?\b|twixtor|\braws?\b")
@@ -40,7 +41,7 @@ def no(f, entry):
     if not t: return "" if f["size"] > 3e6 else "too short"
     if t < 8: return "too short"
     if w < h: return "somebody's finished tall edit"
-    d = {"width": w, "height": h}; return f"under {quality_gate.rules()['min_height']} lines" if quality_gate.lines_of(d) < quality_gate.rules()["min_height"] else "thin" if quality_gate.poor({**d, "kbps": round(f["size"] * 8 / 1000 / t)}) else ""
+    d = {"width": w, "height": h}; return f"under {quality_gate.rules()['min_height']} lines" if quality_gate.lines_of(d) < quality_gate.rules()["min_height"] else "thin" if quality_gate.poor({**d, "kbps": round(f["size"] * 8 / 1000 / t) - SOUND}) else ""
 
 def order(text): return [int(q) if q.isdigit() else q.lower() for q in re.split(r"(\d+)", text)]
 def couple(way): return bool(re.search(r"\s[&+x×]\s|\band\b|wilmon|haydove", way.lower()))
@@ -88,14 +89,14 @@ def bring(files, folder, key):
 
 def bad(F):
     """The files that hold what their list promised, measured here, and why the others do not."""
-    import telethon_harvester as H
+    import quality_gate, telethon_harvester as H
     good, why = [], ""
     for f in F:
         a = tg_links.about(f)
         if not a: why = "not a video file"; continue
         if a.duration < 8: why = why or "too short"; continue
         q = types.SimpleNamespace(**{**vars(a), "duration": max(H.LEAST, min(a.duration, H.LONGEST))}); q.size = min(a.size * q.duration / a.duration, H.LARGEST)      # of a clip only the size and the bit rate count here
-        if w := H.fits(q): why = w
+        if w := H.fits(q) or quality_gate.local(f): why = w               # one thin clip goes, the others of its pack stay
         else: good.append(f)
     return good, why
 

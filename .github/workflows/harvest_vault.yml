@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "What to harvest. youtube test: one short part through the proxy; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links"
+        description: "What to harvest. youtube test: one short part through the proxy; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
         type: choice
-        options: [all, mega, youtube, youtube test, link test, mega check]
+        options: [all, mega, twitch, youtube, youtube test, link test, mega check]
         default: all
 permissions:
   contents: read
@@ -61,6 +61,29 @@ jobs:
           python tools/mega_sources.py --yes > logs/mega.txt 2>&1 || python tools/outcome.py logs/mega.txt
           grep -E "^mega: " logs/mega.txt | tee counts.txt || true      # numbers only: this log is public
           { echo "## Mega"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Wipe temporary files
+        if: always()
+        run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
+  twitch:                           # the week's most watched clips of the streamers in config/vault_sources.json, for Doomroast: from Twitch directly, without the proxy
+    name: Twitch clips
+    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' || inputs.only == 'twitch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    concurrency:
+      group: harvest-twitch
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Find, check and store clips
+        run: |
+          mkdir -p temp logs plans work state
+          python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
+          python fetch_vault.py --yes --twitch > logs/twitch.txt 2>&1 || python tools/outcome.py logs/twitch.txt
+          grep -E "^twitch: " logs/twitch.txt | tee counts.txt || true      # numbers and general reasons only: this log is public
+          { echo "## Twitch"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
       - name: Wipe temporary files
         if: always()
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
@@ -132,7 +155,7 @@ jobs:
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   youtube:                          # slices of 20 seconds from the user's streams for Doomroast, through the user's proxy (2027-01-01), 250 MB a day at most (tools/tube_proxy.py). Without a proxy secret it does nothing
     name: YouTube
-    if: ${{ inputs.only != 'link test' && inputs.only != 'mega check' && inputs.only != 'mega' }}
+    if: ${{ inputs.only != 'link test' && inputs.only != 'mega check' && inputs.only != 'mega' && inputs.only != 'twitch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     concurrency:
@@ -186,7 +209,7 @@ jobs:
         run: docker rm -f bgutil-provider > /dev/null 2>&1; rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   count:
     name: What lies in the vault
-    needs: [telegram, mega, reddit, youtube]
+    needs: [telegram, mega, twitch, reddit, youtube]
     if: ${{ !cancelled() && inputs.only != 'youtube test' && inputs.only != 'link test' && inputs.only != 'mega check' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

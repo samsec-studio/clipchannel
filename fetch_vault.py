@@ -239,13 +239,13 @@ def streamers(n):
         if p: made += 1; yield p
 
 SLICE = 20                                                                 # seconds of a stream that come through the proxy for one moment (user, 2027-01-01: 15 to 20)
-def cut(m, after=45):
-    """The plan of one moment of a stream, its footage downloaded and looked at, or None."""
+def cut(m, after=45, files=None):
+    """The plan of one moment of a stream, its footage downloaded and looked at, or None. files: [(file, offset)] that lie here already (Twitch clips)."""
     import auto_director as director, promo, slices, vod_miner, youtube_scheduler as yts
     vid = f"{m['video']}_{int(m['start'])}"; cfg = json.loads((ROOT / "config/auto.json").read_text(encoding="utf-8"))
     a, b = max(0, m["start"] - 15), m["end"] + after
     if tube_proxy.on(): m = {**m, "end": min(m["end"], m["start"] + SLICE - 3)}; a, b = m["start"] + 1, m["start"] + SLICE - 3      # paid data: the replayed place and nothing round it (slices.PAD adds two seconds on each side)
-    try: files = slices.fetch_all([(m["url"], a, b)], vod_miner.yt, easy=True); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
+    try: files = files or slices.fetch_all([(m["url"], a, b)], vod_miner.yt, easy=True); r = director.plan([m], files, "streamers", f"output/vault/{vid}.mp4", promo.badge("streamers"), 1)
     except (*SLOW, director.Unresolved) as x: skipped(outcome.reason(x) or str(x)[:120]); return None
     if not r: skipped("no complete story in this moment"); return None
     dull = quality_gate.creator([f for f, _ in files], {f: (max(0.0, m["start"] - o), m["end"] - o + 4) for f, o in files})
@@ -353,6 +353,54 @@ def youtube():
             diary(save=True)
         total += kept; print(f"youtube: {c.removeprefix('channel_')}: {need} needed, {kept} stored" + told())
     print(f"youtube: {total} stored, proxy: {tube_proxy.report()}"); return 0
+CLIPPED = "state/twitch_seen.json"                                           # in the vault: clips that were stored or refused for good
+def clips():
+    """This week's most watched clips of the streamers in "twitch_clips" (config), and the Twitch clips that the public Telegram channels named there posted last (LivestreamFail is a copy of r/LivestreamFail): [moment], the most watched of every streamer first. Details only. Twitch answers GitHub directly, without a login and without the paid proxy (user, 2027-01-01)."""
+    import common, html, urllib.request
+    cfg = sources()["twitch_clips"]; by = {}; seen = set(r2.get_json(CLIPPED) or [])
+    def add(d, who="", full=""):
+        vid = "t" + str(d.get("id") or "").zfill(10); who = who or d.get("channel") or ""; url = str(d.get("webpage_url") or d.get("url") or "")
+        if not re.fullmatch(r"t\d{10}", vid) or not who or vid in seen or not re.match(r"https://(?:www\.twitch\.tv/\w+/clip|clips\.twitch\.tv)/[\w-]+$", url) or not 14 <= (d.get("duration") or 0) <= 62 or (d.get("age_limit") or 0) >= 18 or quality_gate.proof(d): return
+        if any(m["video"] == vid for L in by.values() for m in L): return
+        by.setdefault(who.lower(), []).append({"video": vid, "who": who, "full": full or who, "stream": str(d.get("title") or "")[:140], "posted": d.get("timestamp") or 0, "url": url, "start": 0, "end": float(d["duration"]), "score": quality_gate.views_a_day(d), "text": str(d.get("title") or "")[:140], "why": "clip"})
+    def ask(*a):
+        out = common.ytdlp("--no-warnings", *a, timeout=90, cookies=False)[1]
+        return [json.loads(x) for x in out.splitlines() if x.startswith("{")]
+    for s in cfg["streamers"]:
+        if s.get("off") or not re.fullmatch(r"\w{2,25}", s["login"]): continue
+        for d in ask("--flat-playlist", "--playlist-end", "20", "-j", f"https://www.twitch.tv/{s['login']}/clips?filter=clips&range=7d"): add(d, s["name"], s.get("full") or s["name"])
+    links = []
+    for n in cfg.get("telegram", []):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"https://t.me/s/{n}", headers={"User-Agent": "clip-engine"}), timeout=30) as r: links += re.findall(r"https://(?:www\.twitch\.tv/\w+/clip|clips\.twitch\.tv)/[\w-]+", html.unescape(r.read(4_000_000).decode("utf-8", "replace")))
+        except OSError: continue
+    for u in list(dict.fromkeys(links))[-12:]:
+        for d in ask("-j", u): add(d)
+    L = [sorted(v, key=lambda m: -m["score"]) for v in by.values()]; L.sort(key=lambda v: -v[0]["score"]); return [v[i] for i in range(20) for v in L if i < len(v)]
+
+def twitch():
+    """Whole Twitch clips for Doomroast through the same story, graphics, logo and quality checks as every stream moment, at their own 1080 lines. Lines that start with "twitch:" hold numbers only."""
+    import common, slices, time
+    cfg = sources()["twitch_clips"]; c = "channel_doomroast"; have = len(vault.waiting(c)); room = min(cfg["a_run"], cfg["most"] - have); parts = ROOT / "temp/slices"; parts.mkdir(parents=True, exist_ok=True)
+    if room <= 0: print(f"twitch: {have} packages wait already, enough"); return 0
+    M = clips(); kept = looked = 0; each = {}; seen = r2.get_json(CLIPPED) or []; end = time.time() + 60 * float(os.environ.get("TWITCH_MINUTES") or 60); WHY.clear(); print(f"twitch: {len(M)} clips of {len({m['who'] for m in M})} streamers fit")
+    for m in M:
+        if kept >= room or looked >= cfg["looks"] or time.time() > end: break
+        if each.get(m["who"], 0) >= cfg["each"] or refused({"channel": m["who"], "id": m["video"]}): continue
+        looked += 1; before = len(WHY); f = parts / f"{m['video']}_0_{int(m['end'])}.mp4"
+        try:
+            common.ytdlp("--no-warnings", "-f", "1080/720", "-o", str(f), m["url"], timeout=180, cookies=False)      # by name: the upright copies Twitch makes itself are cropped
+            if not f.exists(): skipped("the video could not be downloaded"); continue
+            slices.words(f); p = cut(m, files=[(f, 0.0)]); mark = quality_gate.corners([f]) if p else False
+            if mark is None: skipped("nobody could look for a logo"); continue
+            if mark: skipped("a logo or name in a corner of the picture"); p = None
+            if p and send(p): kept += 1; each[m["who"]] = each.get(m["who"], 0) + 1; seen.append(m["video"])
+        except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
+        except Exception as x: skipped(outcome.where(x))                    # one clip that breaks something never ends the harvest
+        finally: f.unlink(missing_ok=True)
+        if len(WHY) > before and for_good(WHY[-1]) and m["video"] not in seen: seen.append(m["video"])
+        r2.put_json(CLIPPED, seen[-3000:])
+    print(f"twitch: {looked} looked at, {kept} stored" + told()); return 0
 def told():
     """Why things were passed over, as general words that may stand in a public log."""
     n = {}
@@ -426,13 +474,16 @@ def telegram():
     except (*SLOW, r2.R2Error) as x: print(f"  telegram: {type(x).__name__}", flush=True)
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); ap.add_argument("--youtube", action="store_true", help="GitHub only: the harvest through the proxy"); ap.add_argument("--stream", nargs="+", metavar="URL", help="up to 12 places of each of these streams, for Doomroast"); ap.add_argument("--most", type=int, default=99, help="with --stream: stop after so many packages"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); ap.add_argument("--youtube", action="store_true", help="GitHub only: the harvest through the proxy"); ap.add_argument("--twitch", action="store_true", help="GitHub only: the week's most watched Twitch clips for Doomroast, without the proxy"); ap.add_argument("--stream", nargs="+", metavar="URL", help="up to 12 places of each of these streams, for Doomroast"); ap.add_argument("--most", type=int, default=99, help="with --stream: stop after so many packages"); a = ap.parse_args()
     global LIBRARY
     LIBRARY = a.library
     if not r2.ready(): sys.exit("The vault is not set up yet. Missing in .env: " + ", ".join(r2.missing()) + "\nThe steps are in CLOUDFLARE_SETUP.md.")
     if a.youtube:
         if not a.yes: sys.exit("Add --yes: this one downloads.")
         return youtube()
+    if a.twitch:
+        if not a.yes: sys.exit("Add --yes: this one downloads.")
+        return twitch()
     if a.stream:
         lock = alone()
         if not lock: print("Another fetch is running already."); return 0
