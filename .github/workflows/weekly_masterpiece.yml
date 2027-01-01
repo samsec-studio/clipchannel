@@ -37,6 +37,7 @@ jobs:
         run: |
           mkdir -p temp logs work state output
           pip install -q pyaes==1.6.1 gdown==7.0.1
+          python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
           code=0; python tools/landscape.py weekly > logs/weekly.txt 2>&1 || code=$?      # its details are not for a public log
           grep -E '^(Saturday|  graded|  edit list|  passed over|  a closer look|  [0-9]+ places|  a pack|no edit|sent to|NOT sent|no package|[0-9.]+s, )' logs/weekly.txt || true
           [ "$code" = 0 ] || { python tools/outcome.py logs/weekly.txt || true; exit "$code"; }

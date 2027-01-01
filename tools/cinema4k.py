@@ -115,6 +115,7 @@ def make(name=None, tries=PACKS):
     """A finished, checked edit: (video, plan, None) or (None, None, why not). name: only this character."""
     import auto_director as brain, landscape as ls, r2, tg_links
     if not brain.awake(): return None, None, brain.ASLEEP
+    if not ls.tune()[0]: return None, None, "no saved song has the right feeling and a hit for every cut"      # asked before half an hour of packs is read
     B = book(); F = sorted((s for s in films() if not name or name.lower() in s["name"].lower()), key=lambda s: B["made"].get(s["name"], "")); lists = []; why = "no open 4K pack of any character"
     for e in r2.get_json("state/mega_sources.json") or []:
         if e.get("off") or e.get("channel") != "channel_lumacue" or not any(re.search(s["match"], e["name"] + " " + str(s.get("from", "")), re.I) or re.search(s.get("from") or r"(?!)", e["name"], re.I) for s in F): continue
