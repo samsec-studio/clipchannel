@@ -5,6 +5,7 @@
    python fetch_vault.py --yes --only lumacue    one account: doomroast, lumacue or nearr
    python fetch_vault.py --yes --stream URL URL      up to 12 places of each of these streams for Doomroast, the most replayed first, --most 10 stops after ten packages (only when the user asks: YouTube refuses GitHub)
    python fetch_vault.py --yes --force           again on the same day
+   python fetch_vault.py --yes --youtube         GitHub, through the proxy (tools/tube_proxy.py): the streams and search lanes of "youtube_cloud" in the config
    python fetch_vault.py --yes --force --library       GitHub, every day: asks YouTube nothing; Telegram's scene packs and the shots in the vault only
 Once a day is enough: after footage was stored, the date (WAT) is written to logs/last_fetch_date.txt and later runs stop at once.
 tools/fetch_task.ps1 lets Windows start it by itself, unseen, when you log in or unlock the PC; it then writes to logs/fetch_vault.log.
@@ -36,7 +37,7 @@ if UNSEEN and __name__ == "__main__":
     class Hidden(subprocess.Popen):                                        # FFmpeg and yt-dlp would each open a black window
         def __init__(s, *a, creationflags=0, **k): super().__init__(*a, creationflags=creationflags | getattr(subprocess, "CREATE_NO_WINDOW", 0), **k)
     subprocess.Popen = Hidden
-import outcome, quality_gate, r2, vault, weights
+import outcome, quality_gate, r2, tube_proxy, vault, weights
 SLOW = (RuntimeError, OSError, subprocess.CalledProcessError, ValueError, KeyError, SystemExit)
 TAGS = {"channel_lumacue": "#kdrama #kdramaedit #edit #fyp", "channel_nearr": "#kdrama #couple #kdramaedit #fyp", "football": "#football #footballedits #aura #fyp", "sport": "#sports #aura #edit #fyp",
         "movie_action": "#movie #moviescenes #action #fyp", "skit": "#funny #comedy #skit #fyp", "romance": "#romance #love #lovestory #fyp", "cinema": "#cinema #moviescenes #aura #fyp", "anime": "#anime #animeedit #fyp"}
@@ -91,6 +92,7 @@ def connected():
 
 def online(wait=1800):
     """Waits for the internet to come back, half an hour at most."""
+    if tube_proxy.full(): print("  " + tube_proxy.ENOUGH, flush=True); return False
     end = time.time() + wait; told = False
     while not connected():
         if time.time() > end: return False
@@ -125,7 +127,7 @@ def refused(v):
 
 def for_good(why):
     """Whether a video will be refused for the same reason next time (a logo, a low score), so that it is not downloaded again."""
-    return not re.search(r"did not describe|not a bot|too many requests|could not be|no vision model|nobody|got no answer", why, re.I)
+    return not re.search(r"did not describe|not a bot|too many requests|data limit|proxy|could not be|no vision model|nobody|got no answer", why, re.I)
 
 def pillars(channel): return [p for p in sources().get("pillars", {}).get(channel, []) if not p.get("off")]
 
@@ -252,6 +254,7 @@ def cut(m, after=45):
 MINED = ROOT / "state/stream_peaks.json"                                     # the places of a stream that were refused for good, so that a second run goes on with the others
 def tired(why):
     """Has YouTube had enough of this machine? Then every further question makes it last longer: stop, and start again by hand after an hour or more."""
+    if tube_proxy.ENOUGH in str(why): return True
     if not re.search(r"not a bot|too many requests", str(why), re.I): return False
     print("YouTube wants a pause: stopped here. The same command goes on later.", flush=True); return True
 
@@ -266,7 +269,7 @@ def by_words(M):
         except (TypeError, KeyError, ValueError): return 0.0
     return [M[i] for i in sorted(range(len(M)), key=lambda i: -rate(i))] if isinstance(R, dict) else M
 
-def streams(urls, yes, most=99):
+def streams(urls, yes, most=99, share=1.0):
     """Up to twelve places of each stream that was picked by hand (user, 2027-01-01), through the same story, graphics and quality checks as every other clip. Packages stored."""
     import fastslice, vod_miner, youtube_scheduler as yts
     kept = 0; L = []; seen = json.loads(MINED.read_text(encoding="utf-8")) if MINED.exists() else {}; parts = ROOT / "temp/slices"
@@ -282,7 +285,7 @@ def streams(urls, yes, most=99):
         if M: L.append(M)
     for m in by_words([M[i] for i in range(vod_miner.PEAKS) for M in L if i < len(M)]) if yes else ():      # the strongest of every stream first, those that promise the most before the others
         vid = f"{m['video']}_{int(m['start'])}"; print(f"{vid}:", flush=True); before = len(WHY); had = set(parts.glob("*")) if parts.exists() else set()
-        if kept >= most or not online(): break
+        if kept >= most or tube_proxy.full(share) or not online(): break
         if m["video"] not in STREAMS:                                      # picked by the user: no proof of popularity is asked, only a sharp picture
             try: STREAMS[m["video"]] = quality_gate.source(fastslice.info(m["url"]), easy=True)
             except SLOW as x:
@@ -302,7 +305,51 @@ def streams(urls, yes, most=99):
         for f in (set(parts.glob("*")) if parts.exists() else set()) - had:
             try: f.unlink(missing_ok=True)
             except OSError: pass
-    print(f"{kept} packages added." if yes else "Run again with --yes to fetch them."); return 0
+    global TAKEN, PLACES
+    TAKEN, PLACES = kept, sum(map(len, L)); print(f"{kept} packages added." if yes else "Run again with --yes to fetch them."); return 0
+
+TAKEN = PLACES = 0                                                         # of the last call of streams(): packages stored, places that were still to be looked at
+DIARY = re.compile(r"^(?:history|stream_peaks|stream_taken|pillar_turns|music_used|characters|landscape_used|football_aura_used|kdrama_used_\w+|scene_used_\w+)\.json$")
+def diary(save=False):
+    """What GitHub's YouTube job remembers from one run to the next (which places, videos and songs were used) lies in the private vault, because the machine is thrown away."""
+    D = ROOT / "state"; D.mkdir(exist_ok=True)
+    if save: r2.put_json("state/youtube_diary.json", {f.name: json.loads(f.read_text(encoding="utf-8")) for f in D.glob("*.json") if DIARY.match(f.name)}); return
+    for n, v in (r2.get_json("state/youtube_diary.json") or {}).items():
+        if DIARY.match(n): (D / n).write_text(json.dumps(v, ensure_ascii=False), encoding="utf-8")
+
+def youtube():
+    """The cloud's own YouTube harvest (user, 2027-01-01): first the long streams the user picked, for Doomroast, then the search lanes of the other accounts. Lines that start with "youtube:" hold numbers only."""
+    if not tube_proxy.on(): print("youtube: no proxy is set"); return 0
+    cfg = sources()["youtube_cloud"]; diary(); book = ROOT / "state/stream_taken.json"; taken = json.loads(book.read_text(encoding="utf-8")) if book.exists() else {}; total = 0
+    for g in cfg["streams"]:
+        mine = taken.setdefault(g["name"], {"stored": 0, "done": False}); left = min(cfg["a_run"], g["most"] - mine["stored"])
+        if mine["done"] or left <= 0: print(f"youtube: {g['name']}: finished, {mine['stored']} stored"); continue
+        if tube_proxy.full(cfg["share"]): print(f"youtube: {g['name']}: waits for the next run"); continue
+        global TAKEN, PLACES
+        TAKEN = PLACES = 0; WHY.clear(); bad = 1
+        try: bad = streams(g["urls"], True, left, cfg["share"])
+        except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
+        mine["stored"] += TAKEN; total += TAKEN; mine["done"] = not bad and PLACES == 0 and not WHY; book.write_text(json.dumps(taken), encoding="utf-8"); diary(save=True)
+        print(f"youtube: {g['name']}: {PLACES} places, {TAKEN} stored now, {mine['stored']} of {g['most']} in all" + told())
+    for c in cfg["lanes"]:
+        need = max(0, vault.keep(c) * 2 - len(vault.waiting(c))); kept = 0; WHY.clear()
+        if need and not tube_proxy.full():
+            try:
+                for p in jobs(c, need):
+                    try:
+                        if send(p): kept += 1; stored(p)
+                    except (*SLOW, r2.R2Error) as x: skipped(str(x)[:160])
+                    if tube_proxy.full(): break
+                shelve(c)
+            except (*SLOW, r2.R2Error) as x: skipped(f"stopped early: {type(x).__name__}")
+            diary(save=True)
+        total += kept; print(f"youtube: {c.removeprefix('channel_')}: {need} needed, {kept} stored" + told())
+    print(f"youtube: {total} stored, {tube_proxy.spent() / 1e6:.0f} MB of {tube_proxy.limit() / 1e6:.0f} used"); return 0
+def told():
+    """Why things were passed over, as general words that may stand in a public log."""
+    n = {}
+    for w in WHY: k = outcome.public(w); n[k] = n.get(k, 0) + 1
+    return "".join(f"; {v}x {k}" for k, v in sorted(n.items(), key=lambda q: -q[1])[:6])
 
 def make(channel, p, n):
     """Up to n plans of one pillar."""
@@ -371,10 +418,13 @@ def telegram():
     except (*SLOW, r2.R2Error) as x: print(f"  telegram: {type(x).__name__}", flush=True)
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); ap.add_argument("--stream", nargs="+", metavar="URL", help="up to 12 places of each of these streams, for Doomroast"); ap.add_argument("--most", type=int, default=99, help="with --stream: stop after so many packages"); a = ap.parse_args()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter); ap.add_argument("--yes", action="store_true"); ap.add_argument("--days", type=int, default=1); ap.add_argument("--only", choices=["doomroast", "lumacue", "nearr"]); ap.add_argument("--force", action="store_true", help="also when it already ran today"); ap.add_argument("--library", action="store_true", help="only Telegram and what lies in the vault; YouTube is not asked"); ap.add_argument("--youtube", action="store_true", help="GitHub only: the harvest through the proxy"); ap.add_argument("--stream", nargs="+", metavar="URL", help="up to 12 places of each of these streams, for Doomroast"); ap.add_argument("--most", type=int, default=99, help="with --stream: stop after so many packages"); a = ap.parse_args()
     global LIBRARY
     LIBRARY = a.library
     if not r2.ready(): sys.exit("The vault is not set up yet. Missing in .env: " + ", ".join(r2.missing()) + "\nThe steps are in CLOUDFLARE_SETUP.md.")
+    if a.youtube:
+        if not a.yes: sys.exit("Add --yes: this one downloads.")
+        return youtube()
     if a.stream:
         lock = alone()
         if not lock: print("Another fetch is running already."); return 0

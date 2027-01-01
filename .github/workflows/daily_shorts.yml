@@ -272,6 +272,8 @@ jobs:
           key: history-${{ matrix.channel }}-${{ github.run_id }}
           restore-keys: history-${{ matrix.channel }}-
       - uses: ./.github/actions/setup
+        with:
+          youtube: "true"
       - name: Check the key that locks the videos between jobs
         env:
           ARTIFACT_KEY: ${{ secrets.ARTIFACT_KEY }}
@@ -279,9 +281,14 @@ jobs:
       - name: Write the logins
         env:
           YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
         run: python tools/ci_secrets.py
       - name: Bring the songs and effects from the private vault, then the listed sounds
         env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -289,6 +296,9 @@ jobs:
         run: python sound_harvester.py --verify
       - name: Render and measure one candidate
         env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
@@ -418,12 +428,19 @@ jobs:
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
         run: test -n "$TELEGRAM_BOT_TOKEN" -a -n "$TELEGRAM_CHAT_ID" || { echo "::error::Add the TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID secrets."; exit 1; }
       - uses: ./.github/actions/setup
+        with:
+          youtube: "true"
       - name: Write the logins
         env:
           YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
         run: python tools/ci_secrets.py
       - name: Bring the songs and effects from the private vault, then the listed sounds
         env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -431,6 +448,9 @@ jobs:
         run: python sound_harvester.py --verify
       - name: Build one edit and send it to Telegram
         env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

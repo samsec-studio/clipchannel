@@ -6,6 +6,12 @@ on:
     - cron: "0 3 * * *"       # 04:00 WAT, two hours before the daily batch
     - cron: "0 16 * * *"      # 17:00 WAT
   workflow_dispatch:
+    inputs:
+      only:
+        description: "What to harvest. youtube test: one short part through the proxy, nothing is stored"
+        type: choice
+        options: [all, youtube, youtube test]
+        default: all
 permissions:
   contents: read
 env:
@@ -20,6 +26,7 @@ env:
 jobs:
   telegram:
     name: Scene packs
+    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' }}
     runs-on: ubuntu-latest
     timeout-minutes: 330
     concurrency:                    # never two machines in the same Telegram login
@@ -53,6 +60,7 @@ jobs:
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   reddit:
     name: Reddit posts
+    if: ${{ github.event_name == 'schedule' || inputs.only == 'all' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     concurrency:
@@ -77,10 +85,63 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
+  youtube:                          # the user's streams for Doomroast and the search lanes of Lumacue and NEARR, through the user's proxy (2027-01-01). Without a proxy secret it does nothing
+    name: YouTube
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    concurrency:
+      group: harvest-youtube
+      cancel-in-progress: false
+    steps:
+      - name: Is a proxy set?
+        id: proxy
+        env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+        run: if [ -n "$YT_PROXY_URL$YT_PROXY_POOL" ]; then echo "set=yes" >> "$GITHUB_OUTPUT"; else echo "::notice::No proxy secret, so YouTube is not asked."; fi
+      - uses: actions/checkout@v4
+        if: ${{ steps.proxy.outputs.set }}
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        if: ${{ steps.proxy.outputs.set }}
+        with:
+          youtube: "true"
+      - name: Write the logins and hide the proxy from this log
+        if: ${{ steps.proxy.outputs.set }}
+        env:
+          YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+        run: python tools/ci_secrets.py
+      - name: Test one part
+        if: ${{ steps.proxy.outputs.set && inputs.only == 'youtube test' }}
+        env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
+        run: |
+          mkdir -p temp logs work state
+          python tools/tube_proxy.py --test
+      - name: Find, check and store moments and scenes
+        if: ${{ steps.proxy.outputs.set && inputs.only != 'youtube test' }}
+        env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
+        run: |
+          mkdir -p temp logs plans work state
+          python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
+          python fetch_vault.py --yes --youtube > logs/youtube.txt 2>&1 || echo "::warning::the YouTube harvest stopped early"
+          grep -E "^youtube: " logs/youtube.txt | tee counts.txt || true      # numbers and general reasons only: this log is public
+          { echo "## YouTube"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Wipe logins and temporary files
+        if: always()
+        run: docker rm -f bgutil-provider > /dev/null 2>&1; rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   count:
     name: What lies in the vault
-    needs: [telegram, reddit]
-    if: always()
+    needs: [telegram, reddit, youtube]
+    if: ${{ !cancelled() && inputs.only != 'youtube test' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

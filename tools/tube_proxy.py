@@ -1,0 +1,109 @@
+"""The home-internet proxies for YouTube, on GitHub only (user, 2027-01-01). YT_PROXY_POOL: one address a line; else YT_PROXY_URL.
+   python tools/tube_proxy.py --test      one short 1080p part of a listed stream through the proxy, then it is deleted; prints numbers only
+One address stays with one video, because YouTube ties a download link to the address that asked for it; after a refusal another one is taken.
+The address, its name and its password are never printed and never stand in a command line (`hush`, `options`).
+The traffic is paid by the gigabyte: a run stops at YT_PROXY_MB (500 when nothing is set)."""
+import os, random, re, shlex, string, sys, threading, time, urllib.parse, urllib.request
+from pathlib import Path
+ROOT = Path(__file__).resolve().parent.parent; NAMES = ("YT_PROXY_POOL", "YT_PROXY_URL", "RESIDENTIAL_PROXY_URL")
+TURN = re.compile(r"(?i)([_-](?:session|sessid|sid)-)([a-z0-9]+)"); LIFE = re.compile(r"(?i)[_-](?:ttl|lifetime|sesstime)-(\d+)")
+LOCK = threading.Lock(); NOW = {}                                         # key (a video) -> (address, since when)
+
+def whole(v):
+    """One address in the form http://name:password@host:port, or None."""
+    v = v.strip().strip("\"'"); v = v if re.match(r"(?i)(?:https?|socks5h?)://", v) else "http://" + v
+    return v if re.fullmatch(r"(?i)(?:https?|socks5h?)://(?:[^\s@/]+@)?[\w.-]+:\d{2,5}/?", v) else None
+def pool():
+    for n in NAMES:
+        got = [u for u in map(whole, re.split(r"[\s,]+", os.environ.get(n, "").strip())) if u] if os.environ.get(n, "").strip() else []
+        if got: return list(dict.fromkeys(got))
+    return []
+def on(): return bool(os.environ.get("GITHUB_ACTIONS") and pool())          # never on the user's PC
+
+def another():
+    """A random address; where the provider counts sessions ("session-..."), a new session, which is another home."""
+    def new(m): return m[1] + "".join(random.choice(string.digits if c.isdigit() and m[2].isdigit() else string.ascii_lowercase + string.digits) for c in m[2])
+    return TURN.sub(new, random.choice(pool()))
+def life(url): m = LIFE.search(url); return int(m[1]) * 60 if m else 600
+def pick(key, renew=False):
+    """The address of this video. It changes after a refusal (`renew`) and before the provider takes it away."""
+    with LOCK:
+        u, since = NOW.get(key, (None, 0))
+        if not u or renew: u, since = another(), time.time(); NOW[key] = (u, since)
+        return u
+def old(key):
+    """Is the address of this video about to change? Then its links are worth nothing any more and are asked for again."""
+    u, since = NOW.get(key, (None, 0)); return bool(u) and time.time() - since > max(60, life(u) - 150)
+def key_of(args):
+    """What a yt-dlp call is about: the id of a YouTube video, "search" for a list or a search, None for every other site."""
+    for a in map(str, args):
+        m = re.search(r"(?:youtube\.com/(?:watch\?v=|live/|shorts/|embed/)|youtu\.be/)([\w-]{11})", a)
+        if m: return m[1]
+    return "search" if any(re.search(r"youtube\.com/|^ytsearch", str(a)) for a in args) else None
+def options(url, folder):
+    """The option for yt-dlp, in a small file: what stands in a command line can be read by every program of the machine."""
+    f = Path(folder) / "proxy.conf"; f.write_text(f"--proxy {shlex.quote(url)}\n", encoding="utf-8"); f.chmod(0o600); return ["--config-locations", str(f)]
+def opener(key):
+    """Opens web addresses of one video through its proxy; without a proxy the ordinary way."""
+    if not on(): return urllib.request.urlopen
+    u = pick(key); return urllib.request.build_opener(urllib.request.ProxyHandler({"http": u, "https": u})).open
+
+def secrets():
+    """Everything in the addresses that nobody may read."""
+    out = set()
+    for n in NAMES:
+        for part in re.split(r"[\s,]+", os.environ.get(n, "")):
+            u = whole(part) if part else None
+            if not u: continue
+            q = urllib.parse.urlsplit(u); word = q.password or ""; out |= {part, u, q.netloc, q.netloc.rpartition("@")[0], q.username, word, TURN.split(word)[0], re.split(r"_(?=[a-z]+-)", word)[0], q.hostname}
+    return sorted({x for x in out if x and len(x) >= 4}, key=len, reverse=True)
+def hush(text):
+    """A message without the address, the name or the password of any proxy, whatever session number it has now."""
+    if not text: return text
+    S = secrets()
+    if not S: return text
+    text = re.sub(r"(?i)\b(?:https?|socks5h?)://[^\s@/'\"]+@[\w.-]+(?::\d+)?", "***", text)
+    for x in S: text = text.replace(x, "***")
+    return text
+
+def received():
+    """Bytes this machine has received from outside so far."""
+    try: L = Path("/proc/net/dev").read_text().splitlines()[2:]
+    except OSError: return 0
+    return sum(int(l.split(":")[1].split()[0]) for l in L if not re.match(r"\s*(?:lo|docker|veth|br-)", l))
+def spent():
+    """Bytes since the first question of this job. It counts everything that arrives, so it says rather too much than too little."""
+    f = ROOT / "temp/proxy_start.txt"
+    if not f.exists(): f.parent.mkdir(exist_ok=True); f.write_text(str(received()))
+    return max(0, received() - int(f.read_text() or 0))
+def limit():
+    try: return max(20, float(os.environ.get("YT_PROXY_MB") or 500)) * 1e6
+    except ValueError: return 500e6
+def full(share=1.0): return on() and spent() >= limit() * share
+ENOUGH = "the data limit for the proxy is reached"
+
+def test():
+    """Does YouTube answer through the proxy? Numbers only: this log is public."""
+    sys.path.insert(0, str(ROOT / "tools")); import json, common, fastslice, quality_gate, tempfile
+    print(f"addresses: {len(pool())}; on: {on()}")
+    if not on(): print("::error::no proxy is set"); return 1
+    try: spent(); print("country: " + (re.search(r"loc=(\w+)", opener("test")("https://www.cloudflare.com/cdn-cgi/trace", timeout=25).read().decode()) or [0, "?"])[1])
+    except OSError as x: print("::error::the proxy does not answer: " + hush(str(x))[:200]); return 1
+    U = [u for g in json.loads((ROOT / "config/vault_sources.json").read_text(encoding="utf-8"))["youtube_cloud"]["streams"] for u in g["urls"]]; url = U[0]; vid = key_of([url]); good = 0
+    for name, login, clients in (("yt-dlp's own", False, ""), *((c, l, c) for l, c in common.CLIENTS), ("mweb", False, "mweb"), ("its own, with the login", True, "")):
+        if login and not common.saved(common.COOKIES): continue
+        t = time.time(); a = spent(); pick(vid, renew=True); c, o, e = common._ask("-v", "--no-playlist", "--socket-timeout", "20", *(["--extractor-args", f"youtube:player_client={clients}"] if clients else []), "-J", url, timeout=100, cookies=login)
+        try: F = [f for f in json.loads(o)["formats"] if f.get("vcodec") not in (None, "none")]
+        except (ValueError, KeyError, TypeError): F = []
+        D = [f for f in F if f.get("protocol") == "https" and f.get("url") and f.get("acodec") == "none"]; good += bool(D); why = "" if F else " - " + (re.findall(r"ERROR:(?: \[youtube\] [\w-]{11}:)? (.{0,90})", hush(e)) or ["no answer"])[0]
+        print(f"{name}{' (login)' if login else ''}: {len(F)} pictures, largest {max([f.get('height') or 0 for f in F], default=0)}, direct {max([f.get('height') or 0 for f in D], default=0)}, PO tokens {len(re.findall(r'(?i)generating a .{0,30}PO token', e))}, {time.time() - t:.0f} s, {(spent() - a) / 1e6:.1f} MB{why}", flush=True)
+    d = Path(tempfile.mkdtemp()); f = d / "part.mp4"; t = time.time(); a = spent()
+    try:
+        info = fastslice.info(url); at = float(info.get("duration") or 600) / 2; fastslice.fetch(url, at, at + 10, f, 1080, 1080); s = quality_gate.source_of(f) or {}; own = quality_gate.stream(f)
+        print(f"PART: {s.get('width')}x{s.get('height')} at {s.get('kbps')} kbit/s, {f.stat().st_size / 1e6:.1f} MB kept for a moment, {time.time() - t:.0f} s, {(spent() - a) / 1e6:.1f} MB through the proxy, replay graph: {len(info.get('heatmap') or [])} points"); return 0 if own.get("height", 0) >= 1080 else 1
+    except (RuntimeError, OSError, ValueError) as x: print("::error::no part came: " + re.sub(r"https?://\S+", "***", hush(str(x)))[-220:].replace("\n", " ")); return 1
+    finally:
+        __import__("shutil").rmtree(d, ignore_errors=True); print(f"all together {spent() / 1e6:.0f} MB")
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8", line_buffering=True); sys.exit(test() if "--test" in sys.argv else print(__doc__))

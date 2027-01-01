@@ -21,12 +21,19 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup          # also brings back the library saved by earlier runs
+        with:
+          youtube: "true"
       - name: Write the logins
         env:
           YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
         run: python tools/ci_secrets.py
       - name: New music that may be used with a credit (drop found, slowed version where the licence allows it)
         env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
           JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -35,8 +42,16 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
         run: python sound_harvester.py --pull && python sound_harvester.py --count 6 || true      # YouTube often refuses GitHub's machines; the PC does this every day too
       - name: Fetch ten new sounds
+        env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
         run: python sound_harvester.py --yes --count 10
       - name: Beat-map and DSP-treat your own tracks (slowed+reverb; no-op if none are present)
+        env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
         run: python sound_harvester.py --process || true
       - uses: actions/cache/save@v4
         if: always()

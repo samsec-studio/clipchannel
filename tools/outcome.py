@@ -26,6 +26,13 @@ def crash(x):
     at = [(re.split(r"[\\/]", f)[-1], n) for f, n in re.findall(r'File "([^"\n]+\.py)", line (\d+)', said) if not re.search(r"(?i)[\\/](site-packages|lib|python3?[\d.]*)[\\/]", f)]; kind = re.findall(r"^(?:\w+\.)*([A-Z]\w*(?:Error|Exception|Exit|Expired|Interrupt))\b", said, re.M)
     return f"could not be made ({kind[-1] if kind else type(x).__name__}" + (f", {at[-1][0]} line {at[-1][1]}" if at else f", code {x.returncode}" if getattr(x, "returncode", None) is not None else "") + ")"
 
+PUBLIC = ((r"data limit", "the data limit was reached"), (r"proxy|tunnel", "the proxy did not answer"), (r"timed out|no answer in", "no answer in time"), (r"did not describe", "YouTube did not describe it"), (r"no direct|could not download|arrived broken", "the part could not be downloaded"),
+          (r"logo|watermark|name in a corner|burned|subtitle", "a logo or writing"), (r"graphics|timer|chat|score box|covered", "graphics over the picture"), (r"only talk|talks", "only talk"), (r"kbit|too thin|bit rate|enlarged|soft|blur|sharp", "not sharp enough"), (r"views|replay|popular", "no proof that people like it"),
+          (r"nobody|no vision|got no answer", "nobody could look"), (r"story|hook|build|payoff|beginning|ending|complete", "no complete story"), (r"niche|does not fit", "does not fit the account"), (r"\d+\s*(?:/|of|out of)\s*100|score|under 82", "under the score"), (r"song|music", "no fitting song"), (r"lead|protagonist|person", "not one lead"), (r"close|face|zoomed", "framed too close"))
+def public(text):
+    """The kind of reason, in our own words only, for a log that everybody can read."""
+    return reason(text) or next((w for p, w in PUBLIC if re.search(p, str(text), re.I)), "another reason")
+
 def note(text):
     """On GitHub: shown on the run's own page, where anyone can read it. Only for reasons made of our own words."""
     if CI: print(f"::notice::{text}", flush=True)

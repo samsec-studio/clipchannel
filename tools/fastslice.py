@@ -4,30 +4,35 @@ import json, shutil, time, struct, subprocess, tempfile, threading, urllib.reque
 import concurrent.futures as cf
 from pathlib import Path
 from common import ytdlp
+import tube_proxy
 
 class Refused(RuntimeError): pass                      # the link is no longer accepted: ask for a new one
 INFO = {}; LOCK = threading.Lock()
 def info(url):
     with LOCK: return _info(url)
 def _info(url):
+    k = tube_proxy.key_of([url])
+    if url in INFO and tube_proxy.old(k): INFO.pop(url); tube_proxy.pick(k, renew=True)      # the links belong to an address that is about to go
     if url not in INFO:
         for i in range(3):                                                 # YouTube sometimes answers with nothing
             c, o, e = ytdlp("--no-playlist", "--no-warnings", "--socket-timeout", "20", "-J", url, timeout=75)
             if o.strip().startswith("{"): break
         else: raise RuntimeError((e.strip() or "no details")[-400:])
         INFO[url] = json.loads(o)
+        for f in INFO[url].get("formats") or []: f["of"] = k                # its links open only from the address that asked
     return INFO[url]
 
 def get(f, a, b, tries=4):
+    if tube_proxy.full(): raise RuntimeError(tube_proxy.ENOUGH)
     for i in range(tries):
         try:
-            with urllib.request.urlopen(urllib.request.Request(f["url"], headers={**f.get("http_headers", {}), "Range": f"bytes={a}-{b}", "Accept-Encoding": "identity"}), timeout=15) as r: d = r.read()
+            with tube_proxy.opener(f.get("of"))(urllib.request.Request(f["url"], headers={**f.get("http_headers", {}), "Range": f"bytes={a}-{b}", "Accept-Encoding": "identity"}), timeout=15) as r: d = r.read()
             if len(d) == b - a + 1 or a == 0: return d
         except OSError as x: err = x
         else: err = "short answer"
         if getattr(err, "code", 0) == 403: raise Refused(f"bytes {a}-{b}: {err}")
         time.sleep(1 + i * 2)
-    raise RuntimeError(f"bytes {a}-{b}: {err}")
+    raise RuntimeError(tube_proxy.hush(f"bytes {a}-{b}: {err}"))
 
 def index(f):
     """[(start time, first byte, last byte)] and the header bytes."""
@@ -80,7 +85,7 @@ def fetch(url, a, b, out, height=1440, least=1080):
     import quality_gate; height = quality_gate.cap(height)                 # never more than 1080 lines (user, 2026-12-31)
     for i in range(4):
         try: return _fetch(url, a, b, out, height if i < 2 else min(height, 1080), least)
-        except Refused as x: print(f"  YouTube refused a link, asking for a new one ({i + 1})", flush=True); INFO.pop(url, None); time.sleep(4 * (i + 1)); last = x
+        except Refused as x: print(f"  YouTube refused a link, asking for a new one ({i + 1})", flush=True); INFO.pop(url, None); tube_proxy.on() and tube_proxy.pick(tube_proxy.key_of([url]), renew=True); time.sleep(4 * (i + 1)); last = x
     raise last
 
 def _fetch(url, a, b, out, height, least=1080):

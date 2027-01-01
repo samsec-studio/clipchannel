@@ -1,5 +1,9 @@
 name: Set up the engine
 description: Python, Node, FFmpeg, the packages and the speech model
+inputs:
+  youtube:
+    description: "true: also yt-dlp's PO token plugin and its helper, for jobs that ask YouTube through the proxy"
+    default: "false"
 runs:
   using: composite
   steps:
@@ -30,3 +34,9 @@ runs:
         pip install -q -r requirements-ci.txt
         pip install -q --no-deps mediapipe==1.5.0 scenedetect==0.7.4
         python asset_vault.py
+    - shell: bash
+      if: ${{ inputs.youtube == 'true' }}
+      run: |                                    # the helper listens on this machine only; its own log is never shown, the proxy's address could stand in it
+        pip install -q bgutil-ytdlp-pot-provider==2.0.2
+        docker run --name bgutil-provider -d --init -p 127.0.0.1:4416:4416 brainicism/bgutil-ytdlp-pot-provider@sha256:d7d34108b76e52c7d3b575fe9e797e4bf41c1b2a08f80c5292eff6f851ce8472 > /dev/null 2>&1 || true
+        for i in $(seq 1 20); do curl -fs http://127.0.0.1:4416/ping > /dev/null && { echo "PO token helper: ready"; break; }; [ "$i" = 20 ] && echo "::warning::the PO token helper does not answer"; sleep 2; done

@@ -1,6 +1,6 @@
 name: Fetch footage for the vault
 # harvest_vault.yml fills the vault twice a day. This one also asks YouTube; it is off until the repository variable CLOUD_FETCH is "on" or somebody starts it by hand:
-# YouTube often refuses GitHub's machines. Then the Telegram channels and the single shots already in the vault are used.
+# YouTube refuses GitHub's machines without the proxy secrets (tools/tube_proxy.py). Then the Telegram channels and the single shots already in the vault are used.
 on:
   schedule:
     - cron: "41 1 * * *"      # 02:41 WAT, before the daily render at 06:00
@@ -23,6 +23,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup
+        with:
+          youtube: "true"
       - uses: actions/cache/restore@v4          # what was used already
         with:
           path: state
@@ -31,10 +33,14 @@ jobs:
       - name: Write the logins
         env:
           YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
         run: python tools/ci_secrets.py
       - name: Find, check and store footage
         env:
-          RESIDENTIAL_PROXY_URL: ${{ secrets.RESIDENTIAL_PROXY_URL }}
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB }}
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
           TG_SESSION_STRING: ${{ secrets.TG_SESSION_STRING }}

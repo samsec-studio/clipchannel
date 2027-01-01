@@ -13,6 +13,11 @@ def hide(name, v):
     for s in found:
         if len(s) >= 8 and "\n" not in s and not s.startswith("http"): print(f"::add-mask::{s}", flush=True)
 
+import tube_proxy
+if os.environ.get("GITHUB_ACTIONS"):
+    for s in tube_proxy.secrets(): print(f"::add-mask::{s}", flush=True)      # every part of the proxy addresses, also of a list
+if any(os.environ.get(n, "").strip() for n in tube_proxy.NAMES): print(f"proxy addresses: {len(tube_proxy.pool())}")
+
 def plain(v, ok):
     if ok(v): return v
     try: w = base64.b64decode(re.sub(r"\s", "", v), validate=True).decode("utf-8-sig")
