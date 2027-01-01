@@ -324,6 +324,8 @@ def diary(save=False):
 def youtube():
     """The cloud's own YouTube harvest (user, 2027-01-01): short slices of the long streams the user picked, for Doomroast, and the search lanes of "lanes" in the config (none since the same day: Lumacue and NEARR live on Telegram, Mega and Google Drive, which cost nothing). Lines that start with "youtube:" hold numbers only."""
     if not tube_proxy.on(): print("youtube: the free tunnel does not stand, so nothing is asked"); return 0
+    import auto_director as director
+    if not director.awake(): print("youtube: " + director.ASLEEP); return 0
     cfg = sources()["youtube_cloud"]; diary(); book = ROOT / "state/stream_taken.json"; taken = json.loads(book.read_text(encoding="utf-8")) if book.exists() else {}; total = 0
     for g in cfg["streams"]:
         mine = taken.setdefault(g["name"], {"stored": 0, "done": False}); left = min(cfg["a_run"], g["most"] - mine["stored"])
@@ -382,6 +384,8 @@ def clips():
 def twitch():
     """Whole Twitch clips for Doomroast through the same story, graphics, logo and quality checks as every stream moment, at their own 1080 lines. Lines that start with "twitch:" hold numbers only."""
     import common, slices, time
+    import auto_director as director
+    if not director.awake(): print("twitch: " + director.ASLEEP); return 0
     cfg = sources()["twitch_clips"]; c = "channel_doomroast"; have = len(vault.waiting(c)); room = min(cfg["a_run"], cfg["most"] - have); parts = ROOT / "temp/slices"; parts.mkdir(parents=True, exist_ok=True)
     if room <= 0: print(f"twitch: {have} packages wait already, enough"); return 0
     M = clips(); kept = looked = 0; each = {}; seen = r2.get_json(CLIPPED) or []; end = time.time() + 60 * float(os.environ.get("TWITCH_MINUTES") or 60); WHY.clear(); print(f"twitch: {len(M)} clips of {len({m['who'] for m in M})} streamers fit")
@@ -489,6 +493,8 @@ def main():
         lock = alone()
         if not lock: print("Another fetch is running already."); return 0
         return streams(a.stream, a.yes, a.most)
+    import auto_director as brain
+    if a.yes and not brain.awake(): print("0 packages added."); print(brain.ASLEEP); return 0
     if a.yes:
         lock = alone()                                                     # held until this program ends
         if not lock: print("Another fetch is running already."); return 0

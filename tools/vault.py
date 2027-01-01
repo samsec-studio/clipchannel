@@ -216,6 +216,7 @@ def render(key):
         with outcome.listen(): why = problems(plan, video, meta)
         if not why:
             used = json.loads(plan.read_text(encoding="utf-8")); sent = deliver(video, {**meta, "source_title": used.get("source_title") or (meta.get("footage") or {}).get("from") or "", "package": str(tar), "vibe": used.get("vibe"), "receipt": receipt(video, used, meta)}, features(video, meta, used)); r2.delete(key); again(meta, bool(sent)); print("made, and " + ("sent to Telegram" if sent else "NOT sent to Telegram")); return 0 if sent else 1
+        if any("no vision model answered" in w or "got no answer" in w for w in why): raise Stop      # nobody looked at it: it stays for another day
         r2.delete(key)                                                     # it would fail in the same way tomorrow
     except Stop: pass
     except (subprocess.CalledProcessError, ValueError, KeyError, OSError, tarfile.TarError) as x: why = [f"could not be made ({type(x).__name__})"]
@@ -273,7 +274,8 @@ def main(a):
     if a[:1] == ["render"] and len(a) == 2: return render(a[1])
     if a == ["plan"]:
         if not r2.ready(): github([]); print("::notice::The vault is not set up yet (CLOUDFLARE_SETUP.md), so there is nothing to draw from it."); return 0
-        import remaster
+        import auto_director as brain, remaster
+        if not brain.awake(): github([]); print("::warning::" + brain.ASLEEP); return 0
         prune(); remaster.prune(); first = remaster.release(); rows = first + [q for c in CHANNELS for q in [q for q in today() if q["channel"] == c and q["key"] not in {r["key"] for r in first}][:keep(c) - sum(r["channel"] == c for r in first)]]; github(rows); print(f"{len(rows)} packages today")
         return 0
     if a == ["tally"]: return tally(json.loads(os.environ.get("PACKAGES") or "[]"))

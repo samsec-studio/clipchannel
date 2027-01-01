@@ -63,6 +63,8 @@ def stock():
     import common, outcome, patterns, quality_gate, r2, reddit_scout, stock as shelf, tg_channels
     r = rules(); room = min(r["a_run"], shelf.POSTS - len(shelf.posts()))
     if not r["channels"] and not r["keywords"] or room <= 0: print("memes: " + ("off" if room > 0 else "enough posts lie in the vault")); return 0
+    import auto_director as brain
+    if not brain.awake(): print("memes: " + brain.ASLEEP); return 0
     st = tg_channels.load(); old = set(reddit_scout.seen()); no, tried, L, n_read = collections.Counter(), [], [], 0
     for name in names(r, st):
         try: members, V = read(name, fetch(PAGE + name).decode("utf-8", "replace"))

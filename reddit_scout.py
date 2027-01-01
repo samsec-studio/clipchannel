@@ -237,6 +237,8 @@ def stock(most=6, minutes=25):
     global ONLY
     room = min(most, shelf_.POSTS - len(shelf_.posts())); end = time.time() + 60 * minutes; got = 0; no = collections.Counter(); tried = []
     if room <= 0: print("reddit: enough posts lie in the vault"); return 0
+    import auto_director as brain
+    if not brain.awake(): print("reddit: 0 posts stored, " + brain.ASLEEP); return 0
     old = set(seen())
     for p in render_tournament.turns("chaos"):
         ONLY = p.get("subreddits", [])

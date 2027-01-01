@@ -143,6 +143,8 @@ def add(account, kind, name, url):
 def run(minutes=90):
     import patterns, quality_gate, r2, shot_slicer, stock, subprocess, telethon_harvester as H
     if not r2.ready(): print("mega: no vault"); return 0
+    import auto_director as brain
+    if not brain.awake(): print("mega: " + brain.ASLEEP); return 0
     E = [e for e in [*(r2.get_json(LIST) or []), *hubs(r2.get_json(HUBS) or [])] if e.get("channel") in ("channel_lumacue", "channel_nearr") and not e.get("off")]; st = state(); tg = r2.get_json(H.STATE) or {}; gone = set(st["done"]) | {k for k, n in (tg.get("links") or {}).items() if n >= tg_links.TRIES}
     sizes = {k.split("_")[0] for k in tg.get("files") or {}}; shas = set((tg.get("files") or {}).values()) | set(st.get("shas") or []); end = time.time() + 60 * minutes; C = ("channel_nearr", "channel_lumacue")
     have = {a: len(stock.arcs(a)) for a in C}; full = {a: stock.full(a) for a in C}; got, tries = {a: 0 for a in C}, {a: 0 for a in C}; why, lists, strikes, arcs, resting, fails = collections.Counter(), {}, collections.Counter(), 0, set(), 0

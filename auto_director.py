@@ -71,6 +71,16 @@ def llm(prompt, image=None):
                 print(f"{who.title()} is not available ({f'HTTP {code}' if code else type(x).__name__}), going on without it", flush=True); break
     return None
 
+_awake = []
+def awake():
+    """On GitHub, before a job starts: does a model that can see answer at all? Without one (2027-01-01: both accounts out of credit) every clip would be refused and its footage used up for nothing, so the job waits for the next run. Asked once."""
+    if not os.environ.get("GITHUB_ACTIONS"): return True
+    if not _awake:
+        import cv2, numpy as np
+        _awake.append(llm('Reply as JSON: {"ok": true}', cv2.imencode(".jpg", np.full((64, 64, 3), 128, np.uint8))[1].tobytes()) is not None); DOWN.clear()
+    return _awake[0]
+ASLEEP = "no AI model answers (out of credit?), so nothing is used up today"
+
 def have_key(): return any(setting(f"{w}_API_KEY") for w in ("OPENAI", "GEMINI", "GROQ"))
 
 def brain_captions(said, comments=(), category=None):

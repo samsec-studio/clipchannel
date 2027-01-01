@@ -147,6 +147,7 @@ def reddit(keep, lane="chaos"):
     They are other people's videos: each carries its creator and link, and is posted only after the owner's tap on Approve. Public logs get no titles, names or links."""
     import patterns, qa_check, reddit_scout
     import auto_director, hook_lab, visual_director       # loaded before the output is muted: they set up the real one
+    if not auto_director.awake(): print("0 clips made: " + auto_director.ASLEEP); return
     kind, handle, name = LANES[lane]; used_file = ROOT / f"state/{lane}_used.json"; used = json.loads(used_file.read_text(encoding="utf-8")) if used_file.exists() else []
     import r2; on = r2.ready()
     try: posts = [q for q in reddit_scout.shelf() if not patterns.blocked(q.get("creator"), q["id"])] if on else []      # what harvest_vault.yml put aside comes first, also a post that was refused before the footage rules changed: it passed today's rules, and it leaves the shelf after one look

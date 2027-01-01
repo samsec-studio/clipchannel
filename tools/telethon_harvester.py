@@ -302,6 +302,8 @@ def run(yes=True, each=EACH):
     """How many packs were stored: at most `each` for every account, and none for an account without room."""
     import r2, shot_slicer, stock, tg_channels
     if missing() or not listed(): print("telegram: off, " + ("missing: " + ", ".join(missing()) if missing() else "no channels in the config"), flush=True); return 0
+    import auto_director as brain
+    if yes and not brain.awake(): print("telegram: off, " + brain.ASLEEP, flush=True); return 0
     st = state(); now = time.time(); end = now + 60 * float(os.environ.get("HARVEST_MINUTES") or MINUTES)
     if yes and now - st["last"] < REST: print(f"telegram: was asked in the last {REST // 3600} hours already", flush=True); return 0
     if yes and now - st["busy"] < BUSY: print("telegram: another machine is reading it right now", flush=True); return 0      # the same login from two places at once would end the login
