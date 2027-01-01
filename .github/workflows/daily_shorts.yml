@@ -502,6 +502,8 @@ jobs:
         env:
           REDDIT_COOKIES_TXT: ${{ secrets.REDDIT_COOKIES_TXT }}
           REDDIT_APP_JSON: ${{ secrets.REDDIT_APP_JSON }}
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
         run: python tools/ci_secrets.py
       - name: Bring the songs and effects from the private vault
         env:
@@ -512,6 +514,9 @@ jobs:
         run: python sound_harvester.py --verify      # fetches what is missing; without its sounds no clip is made
       - name: Make clips from Reddit posts and send them to Telegram
         env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB || '200' }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}

@@ -1,4 +1,4 @@
-"""The home-internet proxies for YouTube, on GitHub only (user, 2027-01-01). YT_PROXY_POOL: one address a line; else YT_PROXY_URL.
+"""The home-internet proxies for YouTube and Reddit, on GitHub only (user, 2027-01-01). YT_PROXY_POOL: one address a line; else YT_PROXY_URL.
    python tools/tube_proxy.py --test      one short 1080p part of a listed stream through the proxy, then it is deleted; prints numbers only
 One address stays with one video, because YouTube ties a download link to the address that asked for it; after a refusal another one is taken.
 The address, its name and its password are never printed and never stand in a command line (`hush`, `options`).
@@ -35,7 +35,8 @@ def old(key):
     """Is the address of this video about to change? Then its links are worth nothing any more and are asked for again."""
     u, since = NOW.get(key, (None, 0)); return bool(u) and time.time() - since > max(60, life(u) - 150)
 def key_of(args):
-    """What a yt-dlp call is about: the id of a YouTube video, "search" for a list or a search, None for every other site."""
+    """What a yt-dlp call is about: the id of a YouTube video, "search" for a list or a search, "reddit" (one address for the whole job, because a login may go with it), None for every other site."""
+    if any(re.match(r"https?://(?:[\w-]+\.)*(?:reddit\.com|redd\.it)(?:[/:?]|$)", str(a)) for a in args): return "reddit"
     for a in map(str, args):
         m = re.search(r"(?:youtube\.com/(?:watch\?v=|live/|shorts/|embed/)|youtu\.be/)([\w-]{11})", a)
         if m: return m[1]
@@ -43,10 +44,11 @@ def key_of(args):
 def options(url, folder):
     """The option for yt-dlp, in a small file: what stands in a command line can be read by every program of the machine."""
     f = Path(folder) / "proxy.conf"; f.write_text(f"--proxy {shlex.quote(url)}\n", encoding="utf-8"); f.chmod(0o600); return ["--config-locations", str(f)]
+def handlers(key): u = pick(key); return [urllib.request.ProxyHandler({"http": u, "https": u})]
 def opener(key):
     """Opens web addresses of one video through its proxy; without a proxy the ordinary way."""
     if not on(): return urllib.request.urlopen
-    u = pick(key); return urllib.request.build_opener(urllib.request.ProxyHandler({"http": u, "https": u})).open
+    return urllib.request.build_opener(*handlers(key)).open
 
 def secrets():
     """Everything in the addresses that nobody may read."""
@@ -84,26 +86,30 @@ ENOUGH = "the data limit for the proxy is reached"
 
 def test():
     """Does YouTube answer through the proxy? Numbers only: this log is public."""
-    sys.path.insert(0, str(ROOT / "tools")); import json, common, fastslice, quality_gate, tempfile
+    sys.path.insert(0, str(ROOT / "tools")); sys.path.insert(0, str(ROOT)); import json, common, quality_gate, slices, vod_miner
     print(f"addresses: {len(pool())}; on: {on()}")
     if not on(): print("::error::no proxy is set"); return 1
     try: spent(); print("country: " + (re.search(r"loc=(\w+)", opener("test")("https://www.cloudflare.com/cdn-cgi/trace", timeout=25).read().decode()) or [0, "?"])[1])
     except OSError as x: print("::error::the proxy does not answer: " + hush(str(x))[:200]); return 1
-    U = [u for g in json.loads((ROOT / "config/vault_sources.json").read_text(encoding="utf-8"))["youtube_cloud"]["streams"] for u in g["urls"]]; url = U[0]; vid = key_of([url]); good = 0
-    for name, login, clients in (("yt-dlp's own", False, ""), *((c, l, c) for l, c in common.CLIENTS), ("mweb", False, "mweb"), ("its own, with the login", True, "")):
-        if login and not common.saved(common.COOKIES): continue
-        t = time.time(); a = spent(); pick(vid, renew=True); c, o, e = common._ask("-v", "--no-playlist", "--socket-timeout", "20", *(["--extractor-args", f"youtube:player_client={clients}"] if clients else []), "-J", url, timeout=100, cookies=login)
+    U = [u for g in json.loads((ROOT / "config/vault_sources.json").read_text(encoding="utf-8"))["youtube_cloud"]["streams"] for u in g["urls"]]; url = U[0]; vid = key_of([url])
+    def ask(name, login, clients):
+        t = time.time(); a = spent(); c, o, e = common._ask("-v", "--no-playlist", "--socket-timeout", "20", *(["--extractor-args", f"youtube:player_client={clients}"] if clients else []), "-J", url, timeout=70, cookies=login)
         try: F = [f for f in json.loads(o)["formats"] if f.get("vcodec") not in (None, "none")]
         except (ValueError, KeyError, TypeError): F = []
-        D = [f for f in F if f.get("protocol") == "https" and f.get("url") and f.get("acodec") == "none"]; good += bool(D); why = "" if F else " - " + (re.findall(r"ERROR:(?: \[youtube\] [\w-]{11}:)? (.{0,90})", hush(e)) or ["no answer"])[0]
-        print(f"{name}{' (login)' if login else ''}: {len(F)} pictures, largest {max([f.get('height') or 0 for f in F], default=0)}, direct {max([f.get('height') or 0 for f in D], default=0)}, PO tokens {len(re.findall(r'(?i)generating a .{0,30}PO token', e))}, {time.time() - t:.0f} s, {(spent() - a) / 1e6:.1f} MB{why}", flush=True)
-    d = Path(tempfile.mkdtemp()); f = d / "part.mp4"; t = time.time(); a = spent()
+        D = [f.get("height") or 0 for f in F if f.get("protocol") == "https" and f.get("url") and f.get("acodec") == "none"]; why = "" if F else " - " + (re.findall(r"ERROR:(?: \[youtube\] [\w-]{11}:)? (.{0,60})", hush(e)) or ["no answer"])[0]
+        print(f"{name}{' (login)' if login else ''}: {len(F)} pictures, largest {max([f.get('height') or 0 for f in F], default=0)}, direct {max(D, default=0)}, PO tokens {len(re.findall(r'(?i)generating a .{0,30}PO token', e))}, {time.time() - t:.0f} s, {(spent() - a) / 1e6:.1f} MB{why}", flush=True); return bool(F)
+    for i in range(4):
+        pick(vid, renew=True)
+        if ask(f"address {i + 1}", True, common.WEB): break
+    for login, clients in ((True, "tv"), (False, common.WEB)): ask(clients, login, clients)      # the same address
+    c, o, e = common.ytdlp("--flat-playlist", "--dump-json", "--no-warnings", "ytsearch6:scene pack 1080p", timeout=60); print(f"search: {len(o.splitlines())} of 6 found")
+    t = time.time(); a = spent()
     try:
-        info = fastslice.info(url); at = float(info.get("duration") or 600) / 2; fastslice.fetch(url, at, at + 10, f, 1080, 1080); s = quality_gate.source_of(f) or {}; own = quality_gate.stream(f)
-        print(f"PART: {s.get('width')}x{s.get('height')} at {s.get('kbps')} kbit/s, {f.stat().st_size / 1e6:.1f} MB kept for a moment, {time.time() - t:.0f} s, {(spent() - a) / 1e6:.1f} MB through the proxy, replay graph: {len(info.get('heatmap') or [])} points"); return 0 if own.get("height", 0) >= 1080 else 1
-    except (RuntimeError, OSError, ValueError) as x: print("::error::no part came: " + re.sub(r"https?://\S+", "***", hush(str(x)))[-220:].replace("\n", " ")); return 1
+        f, _ = slices.fetch(url, 3600, 3612, vod_miner.yt, 1080); s = quality_gate.source_of(f) or {}; own = quality_gate.stream(f)
+        print(f"PART: {s.get('width')}x{s.get('height')} at {s.get('kbps')} kbit/s, {f.stat().st_size / 1e6:.1f} MB kept for a moment, {time.time() - t:.0f} s, {(spent() - a) / 1e6:.1f} MB through the proxy"); return 0 if own.get("height", 0) >= 1080 else 1
+    except (RuntimeError, OSError, ValueError, SystemExit) as x: print("::error::no part came: " + re.sub(r"https?://\S+", "***", hush(str(x)))[-260:].replace("\n", " ")); return 1
     finally:
-        __import__("shutil").rmtree(d, ignore_errors=True); print(f"all together {spent() / 1e6:.0f} MB")
+        __import__("shutil").rmtree(ROOT / "temp/slices", ignore_errors=True); print(f"all together {spent() / 1e6:.0f} MB")
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True); sys.exit(test() if "--test" in sys.argv else print(__doc__))

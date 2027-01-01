@@ -73,25 +73,26 @@ def warn(text):
 # without a login on 2026-12-30; ios, android and the web ones gave none that day but YouTube changes often. tv_embedded is gone from yt-dlp.
 CLIENTS = ((False, "visionos,android_vr"), (True, "web_safari,mweb,web_embedded"), (False, "ios,android,tv_simply"))
 REFUSED = re.compile(r"(?i)not a bot|HTTP Error 403|DRM protected|Requested format is not available")
-# Through the proxy: without the login first, because a login that arrives from many homes at once looks stolen. The login only when YouTube still says no.
-PROXY_TRIES = ((False, ""), (False, "visionos,android_vr"), (True, ""), (False, "mweb,web_safari"))
+# Through the proxy (measured 2027-01-01): without the login YouTube asked every address "not a bot"; with it and a PO token the web clients gave 1080p, as a stream (HLS).
+# Lists and searches are asked without the login, so that it travels as little as possible: a login that arrives from many homes looks stolen.
+WEB = "web_safari,mweb,web_embedded"; PROXY_TRIES = ((True, WEB), (True, WEB), (False, WEB), (True, "")); PROXY_LISTS = ((False, ""), (False, ""), (True, ""))
 NO_PROXY = re.compile(r"(?i)proxy|tunnel connection|timed out|connection (?:reset|aborted|refused)|remote end closed|HTTP Error (?:407|429|50\d)")
 
 def ytdlp(*args, timeout=900, cookies=True):
     """yt-dlp, asked again with other YouTube clients when YouTube refuses. All tries share the time limit. The first answer's error is the one returned.
-    On GitHub every question and download for YouTube goes through the user's proxy (tools/tube_proxy.py), first without the login, and each new try comes from another address."""
+    On GitHub every question and download for YouTube and Reddit goes through the user's proxy (tools/tube_proxy.py), searches without the login, and each new try comes from another address."""
     import tube_proxy
     t = time.time(); key = tube_proxy.key_of(args) if tube_proxy.on() else None; only = any(str(a).startswith("youtube:") for a in args)
     if key:
         first = None
-        for login, clients in PROXY_TRIES:
+        for login, clients in ((False, ""), (False, "")) if key == "reddit" else PROXY_LISTS if key == "search" else PROXY_TRIES:      # Reddit's own login file is added by _ask
             left = timeout - (time.time() - t)
             if first and left < 15: break
             if login and not (cookies and saved(COOKIES)): continue
             if tube_proxy.full(): return first or (1, "", tube_proxy.ENOUGH)
             if first: tube_proxy.pick(key, renew=True)
             r = _ask(*(["--extractor-args", f"youtube:player_client={clients}"] if clients and not only else []), *args, timeout=left, cookies=login); first = first or r
-            if r[0] in (0, None) or not (REFUSED.search(r[2]) or NO_PROXY.search(r[2])): first = r; break
+            if r[0] in (0, None) or not (REFUSED.search(r[2]) or NO_PROXY.search(r[2]) or key == "reddit" and re.search(r"(?i)blocked|HTTP Error 40[13]", r[2])): first = r; break
         return first
     first = r = _ask(*args, timeout=timeout, cookies=cookies)
     if only or not any(re.search(r"youtube\.com/|youtu\.be/", str(a)) for a in args): return r

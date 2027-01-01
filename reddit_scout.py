@@ -4,8 +4,9 @@
    python reddit_scout.py --get URL --permission "u/name said yes on 30 Dec"      one post you may use -> download + wasted_meme plan
    python reddit_scout.py --check Unexpected funnyvideos                            does Reddit answer right now?
    python reddit_scout.py --stock                                                   harvest_vault.yml: clean posts for Doomroast into the private vault, for the next days
-Three ways to get the lists, tried in this order:
+Ways to get the lists, tried in this order (on GitHub everything for reddit.com and v.redd.it goes through the user's proxy, tools/tube_proxy.py):
   1. credentials/reddit.json {"client_id": "...", "client_secret": "..."} (Reddit's official app login): live numbers
+     Without it, and only through the proxy: Reddit's public .json lists, first without and then with your cookies; one refusal ends this way
   2. Pullpush (api.pullpush.io), a public archive of Reddit run by others. No login or cookies. It gives real scores, lengths and video
      links, but it runs months behind (newest post 13 Oct when tried on 29 Dec 2026) and is often slow. So: all-time top, not today's.
   3. result pages you saved as temp/reddit/<anything>.json from your own browser, when the other two give nothing
@@ -14,7 +15,7 @@ It does not disguise itself as a browser. The videos belong to the people who ma
 import argparse, base64, http.cookiejar, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent; sys.path.insert(0, str(ROOT / "tools"))
-import quality_gate, routing
+import onscreen, quality_gate, routing, tube_proxy
 from common import LOGINS, saved, site, ytdlp
 AGENT = f"{sys.platform}:clip-scout:1.1 (finds popular short videos; reads lists, opens single posts, a few requests an hour)"      # the form Reddit asks programs for (platform:name:version, what it does); it never pretends to be a browser
 SAVED, LOGIN = ROOT / "temp/reddit", ROOT / "credentials/reddit.json"
@@ -26,7 +27,7 @@ SEEN = {}                                  # details of the posts already listed
 def config(): return json.loads((ROOT / "config/sources.json").read_text(encoding="utf-8"))
 def address(sub, period, limit, host="https://reddit.com", ext=".json"): return f"{host}/r/{sub}/top{'/' + ext if ext else ''}?t={period}&limit={limit}"
 def fetch(url, headers, jar=None, timeout=30):
-    opener = urllib.request.build_opener(*([urllib.request.HTTPCookieProcessor(jar)] if jar is not None else []))
+    opener = urllib.request.build_opener(*(tube_proxy.handlers("reddit") if tube_proxy.on() and tube_proxy.key_of([url]) else []), *([urllib.request.HTTPCookieProcessor(jar)] if jar is not None else []))
     with opener.open(urllib.request.Request(url, headers={"User-Agent": AGENT, "Accept": "application/json", **headers}), timeout=timeout) as r: return json.loads(r.read())
 
 def patient(url, jar):
@@ -89,7 +90,7 @@ def login():
     if not LOGIN.exists(): return None
     k = json.loads(LOGIN.read_text(encoding="utf-8")); auth = base64.b64encode(f"{k['client_id']}:{k['client_secret']}".encode()).decode()
     req = urllib.request.Request("https://www.reddit.com/api/v1/access_token", urllib.parse.urlencode({"grant_type": "client_credentials"}).encode(), {"Authorization": "Basic " + auth, "User-Agent": AGENT})
-    with urllib.request.urlopen(req, timeout=30) as r: return {"Authorization": "Bearer " + json.loads(r.read())["access_token"]}
+    with tube_proxy.opener("reddit")(req, timeout=30) as r: return {"Authorization": "Bearer " + json.loads(r.read())["access_token"]}
 
 def top_comments(pid, head, n=5):
     """The best comments of a post, as ideas for captions. From the official login, or a saved page temp/reddit/comments/<post id>.json."""
@@ -113,8 +114,10 @@ def listings(c, head, category="wasted_meme"):
         daily = c["reddit"].get("also_daily", [])
         for s, p in [(s, p) for s in subs for p in (["week", "day"] if s in daily else ["week"])]: time.sleep(1.5); yield f"r/{s} {p}", fetch(address(s, p, 30, "https://oauth.reddit.com", ""), head)
         return
+    got = own_lists(subs) if len(REFUSALS) < 2 else []; yield from got
+    if len(got) == len(subs): return
     failed = 0
-    for i, s in enumerate(subs):
+    for i, s in enumerate(subs[len(got):]):
         if i: time.sleep(5)
         try: P = pullpush(subreddit=s, size=100, sort="desc", sort_type="score")
         except (OSError, ValueError, KeyError) as x:
@@ -122,6 +125,21 @@ def listings(c, head, category="wasted_meme"):
             if failed >= 3: print("Three in a row, so I stopped asking.", flush=True); return
             continue
         failed = 0; yield f"r/{s} all-time", {"data": {"children": [{"data": d} for d in P]}}
+
+def own_lists(subs):
+    """Reddit's public lists of this week, through the proxy, under the program's own name. [(name, listing)], or [] when Reddit says no: one refusal without the login and one with it are enough."""
+    if not tube_proxy.on(): return []
+    for jar in (None, browser_login()[0]):
+        if jar is None and REFUSALS: continue
+        out = []
+        for i, s in enumerate(subs):
+            if i: time.sleep(2)
+            try: out.append((f"r/{s} week", patient(address(s, "week", 50, "https://www.reddit.com"), jar)))
+            except (OSError, ValueError) as x:
+                print(f"reddit: its own lists were refused ({why(x)}, {'with' if jar is not None else 'without'} the login)", flush=True); REFUSALS.append(why(x)); tube_proxy.pick("reddit", renew=True); break
+        if out: print(f"reddit: {len(out)} of its own lists came", flush=True); return out
+    return []
+REFUSALS = []
 
 def saved_pages():
     for f in sorted(SAVED.glob("*.json")) if SAVED.exists() else []: yield f.name, json.loads(f.read_text(encoding="utf-8-sig"))
@@ -196,7 +214,7 @@ def stock(most=6, minutes=25):
             if why and not re.search(r"blocked|could not be|nobody|too many|did not answer", why): tried.append(q["id"])      # refused for good: not asked again
         if got >= room or time.time() > end: break
     if tried: note(tried)
-    print(f"reddit: {got} posts stored" + "".join(f", {n} {w}" for w, n in no.most_common())); return got
+    print(f"reddit: {got} posts stored" + (f", its own lists: {'refused ' + REFUSALS[0] if REFUSALS else 'yes'}, {tube_proxy.spent() / 1e6:.0f} MB through the proxy" if tube_proxy.on() else "") + "".join(f", {n} {w}" for w, n in no.most_common())); return got
 
 def plan_of(url, category, permission, strict=False, judge=None):
     """Downloads one post and writes its plan, for Doomroast only: NEARR and Lumacue take nothing from Reddit (user, 2026-12-31). strict (the cloud job): None for a clip that is poor, dull or off the subject. judge: the pillar's own question for the vision model."""
@@ -223,7 +241,7 @@ def plan_of(url, category, permission, strict=False, judge=None):
     if strict and not (seen and seen["passed"]): src.unlink(); info.unlink(missing_ok=True); return None      # nobody looked: not taken
     if seen and not seen["passed"]: print(f"Note: little happens on screen ({seen['score']}/100). You may want another clip.")
     plan = ROOT / f"plans/meme_reddit_{m[1]}.json"
-    plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "judge": judge, "vibe": (seen or {}).get("vibe"), "keep_whole": True, "caption": pick, "caption_drafts": [q["text"] for q in drafts], "source_title": title, "top_comments": comments, "source_url": url, "credit": who, "permission": permission, "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
+    plan.write_text(json.dumps({"style": "wasted_meme", "niche": category, "judge": judge, "vibe": (seen or {}).get("vibe"), "keep_whole": True, "caption": onscreen.sentence(pick), "caption_drafts": [q["text"] for q in drafts], "source_title": title, "top_comments": comments, "source_url": url, "credit": who, "permission": permission, "source": f"source/reddit_{m[1]}.mp4", "segments": [{"start": 0, "end": round(dur - .02, 2)}]}, ensure_ascii=False, indent=1), encoding="utf-8")
     return plan
 
 if __name__ == "__main__":

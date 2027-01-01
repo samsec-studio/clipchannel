@@ -239,7 +239,7 @@ def prune(now=None):
 def receipt(video, plan, meta):
     """What a clip was made of, for the owner."""
     import mixer, quality_gate
-    f = meta.get("footage") or {}; v = quality_gate.stream(video); song = next((t.get("title") or "" for t in (meta.get("tracks") or {}).values()), "") or Path(str(plan.get("music"))).stem; look = look_of(plan); look += " (NO MERCY layout)" if plan.get("layout") == "no_mercy" or look == "kdrama_velocity" else " (football_aura)" if look == "cinema_landscape_90" else ""
+    f = meta.get("footage") or {}; v = quality_gate.stream(video); song = next((t.get("title") or "" for t in (meta.get("tracks") or {}).values()), "") or ("the clip's own sound" if plan.get("style") == "wasted_meme" else Path(str(plan.get("music"))).stem); look = look_of(plan); look += " (NO MERCY layout)" if plan.get("layout") == "no_mercy" or look == "kdrama_velocity" else " (football_aura)" if look == "cinema_landscape_90" else ""
     import golden; g = golden.said(video)
     return "\n".join(["RECEIPT", f"source: {(f.get('from') or meta.get('title') or '?')[:90]}", f"from: {str(f.get('channel') or meta.get('credit') or '?')[:50]}" + (f", search: {f['query'][:50]}" if f.get("query") else ""), f"raw stream: {f.get('width', '?')}x{f.get('height', '?')}, {f.get('kbps', '?')} kbps, {f.get('fps') or '?'} fps", f"sharpness: {f.get('sharpness', '?')} (120 or more passes)", f"story arc: {g.get('story', '?')}/10, payoff: {g.get('payoff', '?')}/10", f"against your 10/10 clips: {g.get('score', '?')}/10 (8.5 or more passes)", f"video: {v['width']}x{v['height']} at {v['fps']:.0f} fps, {v['kbps']} kbps", f"preset: {look}", f"song: {song[:90]}"])
 

@@ -75,12 +75,18 @@ jobs:
         env:
           REDDIT_COOKIES_TXT: ${{ secrets.REDDIT_COOKIES_TXT }}
           REDDIT_APP_JSON: ${{ secrets.REDDIT_APP_JSON }}
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
         run: python tools/ci_secrets.py
       - name: Find, check and store posts
+        env:
+          YT_PROXY_URL: ${{ secrets.YT_PROXY_URL }}
+          YT_PROXY_POOL: ${{ secrets.YT_PROXY_POOL }}
+          YT_PROXY_MB: ${{ vars.YT_PROXY_MB || '200' }}
         run: |
           mkdir -p temp logs work state source
           python reddit_scout.py --stock > logs/reddit.txt 2>&1 || echo "::warning::the Reddit harvest stopped early"
-          grep -E "^reddit: ([0-9]+ posts stored|enough)" logs/reddit.txt | tee counts.txt || true      # numbers only
+          grep -E "^reddit: ([0-9]+ posts stored|enough|[0-9]+ of its own lists|its own lists)" logs/reddit.txt | tee counts.txt || true      # numbers only
           { echo "## Reddit"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
       - name: Wipe logins and temporary files
         if: always()

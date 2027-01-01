@@ -61,6 +61,10 @@ def quiet(text):
     if shouting(t): t = " ".join(map(calm, t.split())); t = re.sub(r"[A-Za-z]", lambda m: m[0].upper(), t, count=1)
     return t
 
+def sentence(text):
+    """The line of a meme: an ordinary sentence with a capital at its start (user, 2027-01-01)."""
+    t = re.sub(r"\bi\b(?=$|[\s'’,.!?])", "I", quiet(text)); return re.sub(r"[A-Za-z]", lambda m: m[0].upper(), t, count=1)
+
 # ---------------------------------------------------------------- time
 def alpha(t, end=None):
     """How strongly the hook is seen at t. end: when it must be gone at the latest (the drop, a short clip)."""

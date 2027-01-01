@@ -54,8 +54,11 @@ def main(kind):
         a, b = (.17, .27) if kind in ("stream", "meme") else (.20, .33); white = lambda t: int((frame(out, t)[int(a * 640):int(b * 640), 36:324].min(2) > 238).sum()); u = next(u for u in q["ui"] if u["name"] in ("hook", "title", "header"))["box"]
         ok("the hook is there", white(2.0) > 400, white(2.0)); ok("the hook keeps the margins", u[0] >= .10 and u[2] <= .90 and u[1] >= .15 and u[3] <= .71, " ".join(f"{x:.2f}" for x in u))
         if kind != "spoken": ok("the hook is gone", white(4.6) < .2 * white(2.0), white(4.6))
-    if kind in ("meme", "wide", "drama"): tail = last_pictures(out, length); part = [shares(x, frame(out, 0), tail[-7]) for x in tail[-4:]]; ok("the end flows into the start", part[-1][0] > .6 and part[-1][1] < .35 and part[-1][0] - part[0][0] > .25 and part[1][0] < part[2][0] < part[3][0], "share of the opening picture in the last four: " + " ".join(f"{a:.2f}" for a, _ in part))
-    if kind in ("spoken", "drama"): ok("no flash before a drama", not q.get("flash")); kind == "drama" or ok("words may stand on it", q.get("spoken") is True)
+    if kind in ("wide", "drama"): tail = last_pictures(out, length); part = [shares(x, frame(out, 0), tail[-7]) for x in tail[-4:]]; ok("the end flows into the start", part[-1][0] > .6 and part[-1][1] < .35 and part[-1][0] - part[0][0] > .25 and part[1][0] < part[2][0] < part[3][0], "share of the opening picture in the last four: " + " ".join(f"{a:.2f}" for a, _ in part))
+    if kind == "meme":                                                       # raw and simple (user, 2027-01-01)
+        src = frame(f, 2.2); x = frame(out, 2.0); mid = x[int(.34 * 640):int(.65 * 640)].reshape(-1, 3).mean(0); raw = src.reshape(-1, 3).mean(0); ok("the colours are those of the source", np.abs(mid - raw).max() < 7, f"{np.round(mid)} {np.round(raw)}")
+        ok("no flash, no song, no words", not q.get("flash") and not q.get("music") and not q.get("subtitles")); y = (q["ui"][0]["box"][1] + q["ui"][0]["box"][3]) / 2; ok("the line stands at 22%", abs(y - .22) < .015, f"{y:.3f}"); ok("it starts with a capital", json.loads(plan.read_text(encoding="utf-8"))["caption"][0].islower() and onscreen.sentence("bro i saw it") == "Bro I saw it")
+    elif kind in ("spoken", "drama"): ok("no flash before a drama", not q.get("flash")); kind == "drama" or ok("words may stand on it", q.get("spoken") is True)
     else:
         x = q.get("flash") or 0; ok("the payoff comes first", abs(x - FLASH) < .02, x); L = [light(x + k / 60 - .004) for k in (-3, 0, 1, 4)]; ok("two white frames", L[1] > L[0] + 40 and L[1] > L[2] > L[3], " ".join(f"{i:.0f}" for i in L))
         if kind == "wide":
