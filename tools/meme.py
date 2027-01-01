@@ -111,7 +111,7 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     at = 0; chains = []; inputs = []; audio = []; heights = []; fps = 60; words = []
     part = series.of(branding.channel_of(p), p.get("caption", ""), p.get("source_title"), vibe=p.get("vibe") or ""); png = work / f"{out.stem}_header.png"; VH = (VIDEO_END - VIDEO_TOP) // 2 * 2; middle = (VIDEO_TOP + VIDEO_END) // 2
     sizes = [json.loads(subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "json", str(f)], capture_output=True, check=True).stdout)["streams"][0] for f, _ in files]
-    tall = max(int(min(VH, W * q["height"] / q["width"])) for q in sizes); lines, box = header("" if p.get("own_headline") else p.get("caption", ""), png, middle - tall // 2); hook_end = onscreen.gone(max(1.5, punch_at(segs, punch, total)))     # the highest video edge
+    tall = max(int(min(VH, W * q["height"] / q["width"])) for q in sizes); lines, box = header("" if p.get("own_headline") else p.get("caption", ""), png, middle - tall // 2); hook_end = total      # the line stays from the first picture to the last (user, 2027-01-01)     # the highest video edge
     name = np.zeros((H, W, 4), np.uint8); mark = branding.mark({**p, "series": part}); under = work / f"{out.stem}_handle.png"      # the handle, always in the same place
     if mark is not None: hy = int(onscreen.UNDER_Y * H) - mark.shape[0] // 2; hx = (W - mark.shape[1]) // 2; name[hy:hy + mark.shape[0], hx:hx + mark.shape[1]] = mark
     cv2.imwrite(str(under), name)
@@ -147,16 +147,16 @@ def render(p, plan_name, transcript, t0=None, preview=False):
     if loop:                                                               # the last three pictures flow into the first one (onscreen.bridge)
         one = work / f"{out.stem}_first.png"; subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs[:6], "-filter_complex", chains[0], "-map", "[v0]", "-frames:v", "1", str(one)], check=True, cwd=work); shown = cv2.imread(str(one)); one.unlink(); ends = int(round(total * fps))
         for i, pic in enumerate(onscreen.patches(shown)): q = work / f"{out.stem}_loop{i}.png"; cv2.imwrite(str(q), pic); at_ = (ends - len(onscreen.BRIDGE) + i) / fps; extra.append((q, f"0:0:enable='between(t,{at_ - .4 / fps:.5f},{at_ + .4 / fps:.5f})'"))
-    graph = ";".join(chains) + ";" + "".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[b];[{n + 2}:v]format=rgba,fade=t=in:st=0:d={onscreen.POP}:alpha=1,fade=t=out:st={max(0, hook_end - .4):.2f}:d=0.4:alpha=1[w];[b][{n + 1}:v]overlay=0:0[bh];[bh][w]overlay=0:0:eof_action=pass"
+    graph = ";".join(chains) + ";" + "".join(f"[v{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=0[b];[b][{n + 1}:v]overlay=0:0[bh];[bh][{n + 2}:v]overlay=0:0"
     for k, (file, at_) in enumerate(extra):
         more += ["-i", str(file)]; graph += f"[h{k}];[h{k}][{n + 3 + k}:v]overlay={at_}"
     graph += (f",ass={ass.name}:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}" if ass else "") + "[o]"
-    subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-i", str(wav), "-i", str(under), "-loop", "1", "-framerate", str(fps), "-t", f"{hook_end + .1:.2f}", "-i", str(png), *more, "-filter_complex", graph, "-map", "[o]", "-map", f"{n}:a", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-r", str(fps), *tags(p.get("title") or p.get("caption"), branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], check=True, cwd=work)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", *inputs, "-i", str(wav), "-i", str(under), "-i", str(png), *more, "-filter_complex", graph, "-map", "[o]", "-map", f"{n}:a", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-r", str(fps), *tags(p.get("title") or p.get("caption"), branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], check=True, cwd=work)
     for file, _ in extra: file.unlink(missing_ok=True)
     peak = punch_at(segs, punch, total)
     clip_title = p.get("title") or p.get("caption") or ""
     (work / f"{out.stem}.qa.json").write_text(json.dumps({**({"ass": ass.name} if ass else {}), "subtitles": bool(ass), **({"flash": FLASH, "cuts": [FLASH]} if ahead is not None else {}), "ui": [{"name": "header", "from": 0, "to": hook_end, "box": box}] if box else [], "length": round(total, 3), "story": story, "gate": "edges", "edge_problems": [], "source_height": min(heights), "source_least": low, "preset": "wasted_meme", "music": None, "peak": round(peak, 2), "title": clip_title, "series": part}), encoding="utf-8")
-    if p.get("cover", True):                                              # the cover is the peak frame with the caption, which the video itself has let go of by then
+    if p.get("cover", True):                                              # the cover is the peak frame with the caption
         cover = out.with_name(out.stem + "_cover.jpg"); subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0, min(peak, total - .1)):.3f}", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(cover)], check=True); print(f"title: {clip_title}\ncover: {cover}")
         img, top = cv2.imread(str(cover)), cv2.imread(str(png), cv2.IMREAD_UNCHANGED); a = top[:, :, 3:] / 255; cv2.imwrite(str(cover), (img * (1 - a) + top[:, :, :3] * a).astype(np.uint8), [cv2.IMWRITE_JPEG_QUALITY, 92])
     wav.unlink(); png.unlink(); under.unlink()

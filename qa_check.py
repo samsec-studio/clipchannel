@@ -66,8 +66,8 @@ def check(f, quiet=False):
         hit = [(o[0], u["name"]) for o in boxes for u in q.get("ui", []) if u["from"] <= o[0] < u["to"] and o[1] < u["box"][2] and o[3] > u["box"][0] and o[2] < u["box"][3] and o[4] > u["box"][1]]; add("captions over other graphics", f"{len(hit)} moments" + (f", first {hit[0][0]:.1f}s ({hit[0][1]})" if hit else ""), not hit, "0")
     if q:
         import sponsor
-        used = [u["name"] for u in q.get("ui", []) if u["to"] - u["from"] > 5 and sponsor.overlaps(u["box"])] + (["captions"] if any(sponsor.overlaps(o[1:5]) for o in boxes or []) else [])
-        # the hook at y 22% is gone after four seconds and does not count
+        used = [u["name"] for u in q.get("ui", []) if u["to"] - u["from"] > 5 and sponsor.overlaps(u["box"]) and not (u["name"] == "header" and q.get("preset") == "wasted_meme")] + (["captions"] if any(sponsor.overlaps(o[1:5]) for o in boxes or []) else [])
+        # the hook at y 22% is gone after four seconds and does not count; on a meme it stays, which the user wants (2027-01-01)
         add("sponsor slot clear", ", ".join(used) or "empty", not used, "x 75-95%, y 18-35% empty", True)
     if q.get("off_beat") is not None: add("cuts on real kicks and snares", f"{q['off_beat']:.3f}s off at most", q["off_beat"] <= .05, "within 0.05s", True)
     if q.get("preset") in ("streamer_hype", "football_aura") or q.get("subtitles"): add("kinetic captions", f"{len(boxes or [])} frames with words", bool(boxes), "present")
