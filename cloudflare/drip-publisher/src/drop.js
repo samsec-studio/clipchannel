@@ -51,11 +51,18 @@ const mark = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256
 /** Starts harvest_vault.yml for the dropped links alone. GITHUB_DISPATCH_TOKEN: a fine-grained token for this one repository with "Actions: read and write" and nothing else. */
 async function start(env) {
   if (!env.GITHUB_DISPATCH_TOKEN) return "none";
+  const key = String(env.GITHUB_DISPATCH_TOKEN).match(/(?:github_pat|gh[a-z])_\w+/)?.[0]; if (!key) return "form";      // a paste can bring blanks or other characters along
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/harvest_vault.yml/dispatches`, { method: "POST", headers: { Authorization: `Bearer ${env.GITHUB_DISPATCH_TOKEN}`, Accept: "application/vnd.github+json", "User-Agent": "clip-engine", "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main", inputs: { only: "drops" } }) });
-    if (!r.ok) console.log(`drop: GitHub said ${r.status}`); return r.ok ? "started" : "refused";
-  } catch { console.log("drop: GitHub did not answer"); return "refused"; }
+    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/harvest_vault.yml/dispatches`, { method: "POST", headers: { Authorization: `Bearer ${key}`, Accept: "application/vnd.github+json", "User-Agent": "clip-engine", "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main", inputs: { only: "drops" } }) });
+    if (!r.ok) console.log(`drop: GitHub said ${r.status}`); return r.ok ? "started" : String(r.status);
+  } catch { console.log("drop: GitHub did not answer"); return "silent"; }
 }
+
+const WHY = {
+  none: "I could not start it right now: the GitHub key for this is not set yet.", form: "I could not start it right now: what was saved is not a GitHub token. It should start with github_pat_.",
+  401: "GitHub does not know this token (401): it was not copied whole, or it has expired.", 403: "GitHub knows the token but it may not start runs (403): it needs Actions: Read and write.",
+  404: "GitHub does not show this token the repository (404): its owner must be samsec-studio and the repository clipchannel must be picked.", silent: "GitHub did not answer, so I could not start it right now.",
+};
 
 async function list(env) {
   const [wait, done] = await Promise.all([env.VAULT.list({ prefix: "queue/drops/", limit: 1000 }), env.VAULT.get("state/drops_done.json")]), n = wait.objects.length, last = done ? (await done.json()).slice(-5).reverse() : [];
@@ -69,5 +76,5 @@ export async function drop(env, text, now) {
   if (!there) await env.VAULT.put(`queue/drops/${new Date(now).toISOString().slice(0, 19).replace(/[-:]/g, "")}-${id}.json`, JSON.stringify({ id, channel: q.channel, brand: q.brand, service: q.service, url: q.url, ...(q.id ? { ref: q.id } : {}), at: new Date(now).toISOString() }), { httpMetadata: { contentType: "application/json" } });
   const queued = `${there ? "Already queued" : "Queued"} for ${BRAND} — ${NEXT}`; if (!q.now) return queued;
   const said = await start(env);
-  return said === "started" ? `Harvesting now... (${BRAND})` : `${queued}. ${said === "none" ? "I could not start it right now: the GitHub key for this is not set yet." : "GitHub did not let me start it right now."}`;
+  return said === "started" ? `Harvesting now... (${BRAND})` : `${queued}. ${WHY[said] || `GitHub did not let me start it right now (code ${said}).`}`;
 }

@@ -22,9 +22,9 @@ test("saved once, answered as the owner asked", async () => {
   const [k] = e.f.keys(); assert.equal(e.f.size, 1); assert.match(k, /^queue\/drops\/20270102T100000-[0-9a-f]{10}\.json$/); assert.equal(JSON.parse(e.f.get(k)).url, MEGA); assert.match(await drop(e, "/drop", NOW), /^1 link waiting/);
 });
 test("now: starts the harvest, and says so honestly when it cannot", async () => {
-  let c = net(); const t = { GITHUB_DISPATCH_TOKEN: "ghx" }; assert.equal(await drop(env(t), `/drop now ${YT}`, NOW), "Harvesting now... (DOOMROAST)"); assert.match(c[0].url, /harvest_vault\.yml\/dispatches$/); assert.deepEqual(JSON.parse(c[0].body), { ref: "main", inputs: { only: "drops" } });
+  let c = net(); const t = { GITHUB_DISPATCH_TOKEN: " github_pat_abc\r\n" }; assert.equal(await drop(env(t), `/drop now ${YT}`, NOW), "Harvesting now... (DOOMROAST)"); assert.equal(c[0].headers.Authorization, "Bearer github_pat_abc"); assert.match(c[0].url, /harvest_vault\.yml\/dispatches$/); assert.deepEqual(JSON.parse(c[0].body), { ref: "main", inputs: { only: "drops" } });
   c = net(); let e = env(); assert.match(await drop(e, `/drop now ${YT}`, NOW), /^Queued for DOOMROAST.*not set yet/); assert.equal(c.length, 0); assert.equal(e.f.size, 1);
-  net(403); e = env(t); assert.match(await drop(e, `/drop now ${YT}`, NOW), /^Queued.*did not let me/); assert.equal(e.f.size, 1);
+  net(403); e = env(t); assert.match(await drop(e, `/drop now ${YT}`, NOW), /^Queued.*\(403\)/); assert.equal(e.f.size, 1); net(404); assert.match(await drop(env(t), `/drop now ${YT}`, NOW), /\(404\)/); net(500); assert.match(await drop(env(t), `/drop now ${YT}`, NOW), /code 500/); assert.match(await drop(env({ GITHUB_DISPATCH_TOKEN: "x" }), `/drop now ${YT}`, NOW), /not a GitHub token/);
 });
 test("only the owner's chat, and no silent loss", async () => {
   const send = async (e, chat, text) => worker.fetch(new Request("https://x.example/telegram", { method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": await mac("1:B", "clip-drip taps") }, body: JSON.stringify({ update_id: 5, message: { message_id: 1, chat: { id: chat }, text } }) }), e);
