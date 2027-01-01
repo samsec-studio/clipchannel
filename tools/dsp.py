@@ -153,12 +153,11 @@ def onsets(path):
 
 def snap(drop, strong=(), slow_cuts=(), seed=0):
     """The effects of a drama edit, each with its measured hit point exactly on its moment: a riser that ends on the drop, a big hit and a sub-bass drop on it, a quiet
-    sub-bass impact on the (at most three) hardest cuts of Act 2, soft air under the slow cuts of Act 1. seed: another edit gets other sounds. [(time, sound, level)] for mixer.effects."""
+    sub-bass impact on the (at most three) hardest cuts of Act 2. The slow cuts of Act 1 have no sound: whooshes are gone (user, 2027-01-02). seed: another edit gets other sounds. [(time, sound, level)] for mixer.effects."""
     import mixer
     L = mixer.studio(); one = lambda own, extra, k: (own + extra)[(seed // k) % len(own + extra)]
     out = [(drop, {**one(L["riser"], [q for q in L["studio_risers"] if 1.5 <= q["hit"] <= 6.5], 1), "riser": True}, -13), (drop, one(L["cinematic"], [q for q in L["studio_impacts"] if q.get("low", 0) >= .3 and .8 <= q["length"] <= 4.5], 7), -8), (drop, L["sub_drop"][0], -8)]
-    out += [(t, L["sub_drop"][0], -19) for t in [t for t in strong if t > drop + .5][:3]]; air = L["whoosh_slow"] + [q for q in L["studio_whooshes"] if .5 <= q["length"] <= 1.6 and .1 <= q["hit"]]
-    return out + [(t, air[(seed + i) % len(air)], -21) for i, t in enumerate(slow_cuts)]
+    out += [(t, L["sub_drop"][0], -19) for t in [t for t in strong if t > drop + .5][:3]]; return out
 
 def cues(drop, act2_beats=(), *, riser_lead=1.0, click_level=-16.0, boom_level=-4.0, riser_level=-8.0, max_clicks=8):
     """Sound-effect cues (at, name, level) for tools/mixer.mix(), given the music drop and the Act-2 cut times.

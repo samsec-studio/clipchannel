@@ -1,18 +1,19 @@
 """What kind of story a streamer clip tells, and how much of it is shown (user, 2027-01-01, after a clip of a New Year celebration that lasted 9 s and ended on a skull).
   DARK   humiliation_revenge, instant_karma, chaos_fail: told in three acts (tools/acts.py) with the paler opening, the white flash, the bass and the skull at the end
   WARM   emotional_celebration, wholesome, hype_speech: none of that. Warm natural colours, a soft cinematic song, no flash, no shake, no bass hit, and the end dissolves into the opening
+  FLEX   epic_flex: three acts as well, a tense bed instead of the sad one, and a green AURA counter that runs up instead of the skull (user, 2027-01-02)
   ROAST  savage_roast: neither. Its usual colours and captions, a hard song, no skull, no flash at the end (user, 2027-01-01, later the same evening)
 The vision model names the type in the same answer in which it judges the footage (visual_director.judge); it travels in the plan as "story_arc_type". A clip without a type gets no skull either.
 Length: 20 to 40 s, from what led up to the moment (story_setup_start) to the end of the whole reaction (story_payoff_end). Less is a fragment and no clip.
 The edit list (user, 2027-01-01): in the same answer the model gives two to six pieces (segments) of that stretch, a setup, short beats and the climax with its reaction. script() gives it the talk with times and silences, segments() reads the list, cut() puts every cut on the edge of a sentence. Pieces stay in the order in which they happened: in another order people would seem to answer something they were never asked."""
 import re
 
-DARK = ("humiliation_revenge", "instant_karma", "chaos_fail"); ROAST = ("savage_roast",); WARM = ("emotional_celebration", "wholesome", "hype_speech"); TYPES = (*DARK, *ROAST, *WARM)
+DARK = ("humiliation_revenge", "instant_karma", "chaos_fail"); FLEX = ("epic_flex",); ROAST = ("savage_roast",); WARM = ("emotional_celebration", "wholesome", "hype_speech"); TYPES = (*DARK, *FLEX, *ROAST, *WARM)
 LEAST, MOST, WANT = 20.0, 40.0, 26.0                                        # seconds; WANT: what a story that came out too short is opened up to
 BACK, ON = 32.0, 20.0                                                       # how much is fetched and looked at before and after the place
 DULL, BREATH = 4.0, .7                                                      # a pause longer than this in which nobody talks and nothing is loud is shortened to a breath on each side
 
-QUESTION = ("story_arc_type: which one of these tells best what this moment is: humiliation_revenge (somebody is looked down on or embarrassed and answers), instant_karma (somebody gets what he asked for at once), chaos_fail (something goes wrong, a fall, a fail, a mess, a fright), savage_roast (somebody is roasted or loses an argument), "
+QUESTION = ("story_arc_type: which one of these tells best what this moment is: humiliation_revenge (somebody is looked down on or embarrassed and answers), instant_karma (somebody gets what he asked for at once), chaos_fail (something goes wrong, a fall, a fail, a mess, a fright), savage_roast (somebody is roasted or loses an argument), epic_flex (somebody shows real skill, status or wealth and everybody around is stunned: the cold, cool kind of triumph, no tears, no fail and nobody made small), "
             "emotional_celebration (somebody celebrates something big: a success, New Year, a dream that came true), wholesome (kindness, a gift, fans, friends, family), hype_speech (somebody speaks from the heart or fires people up). Look at the faces and the mood, not at how loud it is: screaming for joy is a celebration and no chaos. For the last three also give warm_line, 4 to 7 words in lowercase for the first four seconds: what makes this moment big, amazed or moved, true to the frames and the words, never mocking, no \"bro\", no skull; \"\" for the other types. "
             "For every line: check the deed in it against the frames and the words that are said, and never name one that neither of them shows (nobody jumped, fell, hit or stole unless it is seen). ")
 SAMPLE = ', "story_arc_type": "", "warm_line": ""'
@@ -24,11 +25,12 @@ EDL_SAMPLE = ', "segments": [{"start_sec": "00:00.0", "end_sec": "00:00.0", "rol
 
 def arc(plan): t = (plan or {}).get("story_arc_type"); return t if t in TYPES else None
 def dark(plan): return arc(plan) in DARK
+def flex(plan): return arc(plan) in FLEX
 def warm(plan): return arc(plan) in WARM
 def read(got): t = re.sub(r"[^a-z]+", "_", str((got or {}).get("story_arc_type") or "").lower()).strip("_"); return t if t in TYPES else None
 def music(kind):
     """The name under which vibe_matcher.ALLOWED keeps the songs of this story, or None: the song and the end are bound to the type and nothing else."""
-    return "stream_warm" if kind in WARM else "stream_dark" if kind in DARK else "stream_roast" if kind in ROAST else None
+    return "stream_warm" if kind in WARM else "stream_dark" if kind in DARK else "stream_flex" if kind in FLEX else "stream_roast" if kind in ROAST else None
 def line(text, kind):
     """The line without a skull when the story is a warm one."""
     return " ".join(re.sub("[\U0001F480\u2620\uFE0F]", "", str(text or "")).split()) if kind in WARM else text

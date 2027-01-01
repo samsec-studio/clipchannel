@@ -2,8 +2,9 @@
   Act 1, to about 9 s   the setup: a darker, paler picture, a soft sad synth under it, and two to four stage directions in capitals between asterisks (*CARD DECLINES*) in the middle of the picture.
                         They are slanted, glow a little and are typed letter by letter. What is said has no captions here
   Act 2, from the turn  a white flash, and the song starts right on its drop. What is said stands in the middle, two to four words in capitals; each word comes when it is spoken,
-                        one word of a phrase is green (money, a yes), yellow (a surprise) or red (a no). A strong word colours the whole picture for a moment
-  Act 3, last 1.2 s     on the last word the picture stands still, smeared and blurred, clears, and a white skull stands in the middle over a bass hit
+                        one word of a phrase is neon green (money, a yes, a surprise) or red (a no; user, 2027-01-02). A strong word colours the whole picture for a moment
+  The payoff            (user, 2027-01-02, after two reference edits) the song stops for 1.2 s, a heartbeat and a riser that swells backwards, then a sub-bass hit with a white flash of 0.08 s, a light shake and a moment at 0.6x
+  Act 3, last 1.2 s     on the last word the picture stands still, smeared and blurred, clears, and a white skull stands in the middle over a bass hit; after an epic_flex a green AURA counter runs up instead (2.4 s)
 direct() asks the vision model for the turn, the directions and the strong words; every direction is checked against the same frames again, because it says something about real people.
 No model or no usable answer: no directions, the captions run from the start and the line at the top stays. Used by make_clip.py for plans onscreen.three_acts() says yes to; "acts": false in a plan switches it off.
 Times are seconds of the finished clip unless a name says otherwise."""
@@ -15,11 +16,12 @@ from common import FONTS
 from look import U, W, H
 
 ROOT = Path(__file__).resolve().parents[1]
-RED, YELLOW, GREEN = "#FF2A2A", "#FFE600", "#1EFF4E"; TONES = {"red": RED, "yellow": YELLOW, "green": GREEN}
+RED, GREEN = "#FF2E4C", "#2EFF5E"; TONES = {"red": RED, "yellow": GREEN, "green": GREEN}      # user, 2027-01-02: white, neon green and red, nothing else; the "yellow" of older plans is green
 TURN, EARLY, LATE, AFTER = 9.0, 6.0, 11.0, 4.0                               # where the turn is wanted, where it may be, and how much has to follow it
-HOLD, CLEAR = 1.2, (.30, .75)                                                # the frozen picture, and when its blur goes away
-FLASH, WASH, APART, MOST_WASH = .5, .6, 2.4, 5                               # seconds of the white flash and of a coloured one; never two close together (unsafe for some viewers)
+HOLD, AURA, CLEAR = 1.2, 2.4, (.30, .75)                                                # the frozen picture, and when its blur goes away
+FLASH, WASH, APART, MOST_WASH = .08, .6, 2.4, 5                               # seconds of the white flash and of a coloured one; never two close together (unsafe for some viewers)
 STAMP_Y = .48
+SUSPENSE, SLOW, SLOWED = 1.2, .6, .45                                     # the payoff: seconds without the song before it, the speed after it, and how much of the footage runs so slowly
 FACE, UPRIGHT, SLANTED = "Montserrat ExtraBold", FONTS / "Montserrat-ExtraBold.ttf", FONTS / "Montserrat-ExtraBoldItalic.ttf"
 
 # ---------------------------------------------------------------- what the model decides
@@ -128,18 +130,18 @@ def rows(parts, font, em, grow=1.06):
     return k, min(em, em * ROOM / max(1, long))
 
 def col(c): c = c.lstrip("#"); return f"&H{c[4:6]}{c[2:4]}{c[0:2]}&"
-def write(fname, D, words, end, hot, at=None):
+def write(fname, D, words, end, hot, at=None, hits=()):
     """The ASS file: the directions of act 1 and the spoken words of act 2, all centred at y 50%. end: where the picture stops. Returns [(second, colour)] of the words that colour the whole picture."""
     import caps
     y = round((at or onscreen.ACTS["y"]) * 1920); ev = []; wash = []
-    style = lambda n, slant: f"Style: {n},{FACE},80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,{-1 if slant else 0},0,0,100,100,1,0,1,3,2,5,{caps.SIDE},{caps.SIDE},0,1\n"
+    style = lambda n, slant: f"Style: {n},{FACE},80,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,0,{-1 if slant else 0},0,0,100,100,1,0,1,6,4,5,{caps.SIDE},{caps.SIDE},0,1\n"
     def put(a, b, kind, move, parts):                                      # parts: [(text, colour, [(from, to) in ms for each letter or one for all], separator after it)]
         for glow in (True, False):
             t = ""
             for text, c, fades, after in parts:
-                one = lambda x, f: "{" + (f"\\1a&HFF&\\4a&HFF&\\3c{col(c)}\\3a&HFF&\\t({f[0]},{f[1]},\\3a&H58&)" if glow else f"\\1c{col(c)}\\3c&H000000&\\alpha&HFF&\\t({f[0]},{f[1]},\\alpha&H00&\\4a&H64&)") + "}" + x
+                one = lambda x, f: "{" + (f"\\1a&HFF&\\4a&HFF&\\3c{col(c)}\\3a&HFF&\\t({f[0]},{f[1]},\\3a&H70&)" if glow else f"\\1c{col(c)}\\3c&H000000&\\alpha&HFF&\\t({f[0]},{f[1]},\\alpha&H00&\\4a&H30&)") + "}" + x
                 t += ("".join(one(x, f) for x, f in zip(text, fades)) if len(fades) > 1 else one(text, fades[0])) + after
-            ev.append(f"Dialogue: {1 if glow else 2},{caps.tm(a)},{caps.tm(b)},{kind},caption,0,0,0,,{{\\pos(540,{y}){move}{'\\bord7\\blur9\\shad0' if glow else ''}}}{t}")
+            ev.append(f"Dialogue: {1 if glow else 2},{caps.tm(a)},{caps.tm(b)},{kind},caption,0,0,0,,{{\\pos(540,{y}){move}{'\\bord11\\blur10\\shad0' if glow else ''}}}{t}")
     for c in D["cues"] if D else []:
         W_ = f"*{c['text']}*".split(" "); k, em = rows(W_, SLANTED, 78); tint = TONES[c["color"]]; whole = len(W_) < 4; n = 0; parts = []; step = min(38, 650 / max(1, len(c["text"])))
         key = bare(c["key"]).split(" ") if c["key"] else []; strong = next((i for i, w in enumerate(W_) if bare(w) in key or bare(c["key"]) == bare(w)), max(range(len(W_)), key=lambda i: len(W_[i])))
@@ -153,13 +155,13 @@ def write(fname, D, words, end, hot, at=None):
         T = [shown(w["w"]) for w in g]; h, c, strong = hottest(g, hot); alone = len(g) == 1; k, em = rows(T, UPRIGHT, 98 if alone and strong >= 4 else 80); ms = lambda w: max(0, round(1000 * (w["s"] - a)))
         put(a, b, "C", f"\\fs{round(em * em_of(UPRIGHT))}\\t(0,{max(200, round(1000 * (b - a)))},\\fscx105\\fscy105)", [(x, TONES[c] if j == h else "#FFFFFF", [(ms(w), ms(w) + 110)], "" if j + 1 == len(T) else "\\N" if k == j + 1 else " ") for j, (x, w) in enumerate(zip(T, g))])
         if strong >= 4: wash.append((g[h]["s"], c, strong + alone))
-    Path(fname).write_text(caps.HEAD.replace("\n[Events]", style("S", True) + style("C", False) + "\n[Events]", 1) + "\n".join(ev), encoding="utf-8-sig"); return spread(wash, D["turn"] if D else None, end)
+    Path(fname).write_text(caps.HEAD.replace("\n[Events]", style("S", True) + style("C", False) + "\n[Events]", 1) + "\n".join(ev), encoding="utf-8-sig"); return spread(wash, D["turn"] if D else None, end, hits)
 
-def spread(wash, turn, end):
+def spread(wash, turn, end, hits=()):
     """The strongest coloured moments, never two within 2.4 seconds of each other or of the white flash."""
     out = []
     for t, c, _ in sorted(wash, key=lambda q: (-q[2], q[0])):
-        if len(out) < MOST_WASH and t < end - WASH and all(abs(t - x) >= APART for x in [q[0] for q in out] + ([turn] if turn is not None else [])): out.append((round(t, 3), c))
+        if len(out) < MOST_WASH and t < end - WASH and all(abs(t - x) >= APART for x in [q[0] for q in out] + ([turn] if turn is not None else []) + list(hits)): out.append((round(t, 3), c))
     return sorted(out)
 
 # ---------------------------------------------------------------- picture
@@ -167,10 +169,10 @@ def moody(img, contrast=1.12, sat=.84):
     """Act 1: ffmpeg's eq=contrast=1.12:saturation=0.84 in one step: the contrast moves the brightness alone, the colours only get paler."""
     m = sat * np.eye(3) + (contrast - sat) * np.float64([[.114, .587, .299]] * 3); return cv2.transform(img, np.hstack([m, np.full((3, 1), 128 * (1 - contrast))]))
 
-def over(img, t, turn, wash):
-    """The white flash of the turn and the coloured ones, each strongest on its first picture."""
-    d = -1 if turn is None else t - turn
-    if 0 <= d + .004 < FLASH: k = .86 * (1 - max(0, d) / FLASH) ** 1.6; return cv2.addWeighted(img, 1 - k, np.full_like(img, (250, 252, 255)), k, 0)
+def over(img, t, turn, wash, hits=()):
+    """The white flash of the turn and of the payoff (hits) and the coloured ones, each strongest on its first picture."""
+    for x in [*([turn] if turn is not None else []), *hits]:
+        if 0 <= t - x + .004 < FLASH: k = .9 * (1 - max(0, t - x) / FLASH) ** .8; return cv2.addWeighted(img, 1 - k, np.full_like(img, (250, 252, 255)), k, 0)
     for x, c in wash:
         if 0 <= t - x + .004 < WASH:
             k = .62 * (1 - max(0, t - x) / WASH) ** 1.3; h = TONES[c].lstrip("#"); return cv2.addWeighted(img, 1 - k, np.full_like(img, (int(h[4:6], 16), int(h[2:4], 16), int(h[0:2], 16))), k, 0)
@@ -201,6 +203,34 @@ def stamp(img, pic, d):
     """The skull d seconds after the picture stopped: it lands from a little larger within 0.12 s."""
     import look
     x = min(1.0, max(0.0, d / .12)); k = 1 + .45 * (1 - x) ** 2; look.paste(img, pic if k < 1.004 else look.scaled(pic, k), W / 2, STAMP_Y * H, .35 + .65 * x)
+
+def hold(plan):
+    """How long the last picture stands."""
+    import story_arc
+    return AURA if story_arc.flex(plan) else HOLD
+def payoff(D, co, end):
+    """May the climax get the whole build-up? Only where it lies far enough from the turn (flashes never follow each other closely) and before the end."""
+    return bool(D) and co is not None and co - D["turn"] >= APART + .2 and co < end - .6
+def slow(climax, top, words):
+    """{"start", "end", "speed"} on the clock of the footage: the first SLOWED seconds from the climax on in which nobody says a word, or None. Slowed speech sounds broken."""
+    for k in range(9):
+        a = climax + k * .1
+        if a + SLOWED < top - .3 and not any(s < a + SLOWED + .04 and e > a - .04 for s, e in words): return {"start": round(a, 3), "end": round(a + SLOWED, 3), "speed": SLOW}
+class Aura:
+    """AURA : 29,830 running up to three times as much: a joke number, always the same one for the same clip."""
+    def __init__(s, seed):
+        n = int(hashlib.sha256(str(seed).encode()).hexdigest()[:8], 16); s.a = 9000 + n % 27000; s.b = round(s.a * (2.6 + n % 90 / 100)); s.pics = {}; s.px = min(104, 104 * ROOM / width(f"AURA : {s.b:,}", UPRIGHT, 104)) * U
+    def value(s, d): x = min(1.0, max(0.0, (d - .25) / 1.45)); return round(s.a + (s.b - s.a) * (1 - (1 - x) ** 3))
+    def pic(s, v):
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+        if v in s.pics: return s.pics[v]
+        f = ImageFont.truetype(str(UPRIGHT), round(s.px)); pad = int(60 * U); size = (int(s.px * .62 * 15) + 2 * pad, int(s.px * 1.4) + 2 * pad); at = (size[0] // 2, size[1] // 2); text = f"AURA : {v:,}"; edge = int(7 * U)
+        glow = Image.new("RGBA", size); ImageDraw.Draw(glow).text(at, text, font=f, fill=GREEN, anchor="mm", stroke_width=edge, stroke_fill=GREEN); glow = glow.filter(ImageFilter.GaussianBlur(14 * U)); glow.putalpha(glow.getchannel("A").point(lambda q: int(q * .55)))
+        dark = Image.new("RGBA", size); ImageDraw.Draw(dark).text((at[0] + 4 * U, at[1] + 6 * U), text, font=f, fill="black", anchor="mm", stroke_width=edge, stroke_fill="black"); glow.alpha_composite(dark.filter(ImageFilter.GaussianBlur(3 * U))); ImageDraw.Draw(glow).text(at, text, font=f, fill=GREEN, anchor="mm", stroke_width=edge, stroke_fill="black")
+        s.pics = {v: cv2.cvtColor(np.asarray(glow), cv2.COLOR_RGBA2BGRA)}; return s.pics[v]
+    def draw(s, img, d):
+        import look
+        x = min(1.0, max(0.0, d / .12)); k = 1 + .45 * (1 - x) ** 2; p = s.pic(s.value(d)); look.paste(img, p if k < 1.004 else look.scaled(p, k), W / 2, STAMP_Y * H, .35 + .65 * x)
 
 # ---------------------------------------------------------------- sound
 def underscore(seconds, sr=48000, mood=None):

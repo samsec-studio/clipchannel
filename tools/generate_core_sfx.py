@@ -1,4 +1,4 @@
-"""Makes five core sound effects from pure maths (no downloads, no licence to worry about).
+"""Makes our core sound effects from pure maths (no downloads, no licence to worry about).
    python tools/generate_core_sfx.py [--force]"""
 import sys, wave
 from pathlib import Path
@@ -31,7 +31,21 @@ def vine_boom():
 def record_stop():
     t = T(.35); f = np.maximum(12, 520 * (1 - t / .35) ** 1.7); p = 2 * np.pi * np.cumsum(f) / SR; x = np.sin(p) + .5 * np.sin(2.01 * p) + .3 * np.sign(np.sin(.5 * p))
     c = sweep_noise(.35, 5000, 300, .8); return fade(.7 * x / np.abs(x).max() + .45 * c / np.abs(c).max() * (1 - t / .35), .001, .04)
-MAKE = {"sfx_impacts/sub_drop": (sub_drop, .012), "sfx_risers/riser_1s": (riser, .985), "sfx_transitions/whoosh_fast": (whoosh, .115), "sfx_transitions/glitch_hit": (glitch, .005), "sfx_impacts/record_stop": (record_stop, .0), "sfx_impacts/vine_boom": (vine_boom, .012)}
+# The four of 2027-01-02 (user, after two reference edits): they took the place of every whoosh.
+def sub_bass_impact():
+    """A deep cinema thud: an 808 that falls from 96 to 34 Hz, a short knock on top so that a phone speaker plays it too, and a soft dark tail."""
+    t = T(1.7); p = 2 * np.pi * np.cumsum(34 + 62 * np.exp(-t * 11)) / SR; x = np.tanh(2.6 * np.sin(p) * np.exp(-t * 2.1)) + .8 * np.sin(2 * p) * np.exp(-t * 4.5) + .6 * np.sin(4 * p) * np.exp(-t * 7)
+    k = sweep_noise(1.7, 900, 90, .9); return fade(x + .55 * k / np.abs(k).max() * np.exp(-t * 15), .001, .25)
+def tension_riser():
+    """1.2 s that swell backwards into the hit: a cymbal and a low chord that were struck and are heard in reverse."""
+    t = T(1.2); n = sweep_noise(1.2, 7500, 700, .9); n = n / np.abs(n).max() * np.exp(-t * 3.4); c = sum(np.sin(2 * np.pi * f * t) * np.exp(-t * 3.0) for f in (110, 164.8, 220.9, 329.6, 441.2)) / 5
+    return fade((.9 * n + .7 * c)[::-1], .05, .004)
+def heartbeat_thump():
+    t = T(.62); beat = lambda at, a: a * np.sin(2 * np.pi * np.cumsum(44 + 46 * np.exp(-np.clip(t - at, 0, None) * 30)) / SR) * np.exp(-np.clip(t - at, 0, None) * 13) * (t >= at); return fade(np.tanh(1.8 * (beat(0, 1) + beat(.24, .72))), .002, .08)
+def camera_flash_snap():
+    """The click of a shutter and the crack of a flash: 0.16 s."""
+    t = T(.16); n = rng.normal(0, 1, len(t)); hi = np.diff(n, prepend=0); return fade(hi * (np.exp(-t * 190) + .6 * np.exp(-np.clip(t - .045, 0, None) * 120) * (t > .045)) + .5 * np.sin(2 * np.pi * 2600 * t) * np.exp(-t * 90), .0005, .02)
+MAKE = {"sfx_impacts/sub_bass_impact": (sub_bass_impact, .008), "sfx_risers/tension_riser": (tension_riser, 1.192), "sfx_impacts/heartbeat_thump": (heartbeat_thump, .008), "sfx_transitions/camera_flash_snap": (camera_flash_snap, .001), "sfx_impacts/sub_drop": (sub_drop, .012), "sfx_risers/riser_1s": (riser, .985), "sfx_transitions/whoosh_fast": (whoosh, .115), "sfx_transitions/glitch_hit": (glitch, .005), "sfx_impacts/record_stop": (record_stop, .0), "sfx_impacts/vine_boom": (vine_boom, .012)}
 def make(force=False):
     for n, (f, _) in MAKE.items():
         p = A / f"{n}.wav"; p.parent.mkdir(parents=True, exist_ok=True)

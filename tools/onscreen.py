@@ -25,7 +25,7 @@ SHORT = {"I", "TV", "UK", "US", "USA", "EU", "UAE", "UFC", "MMA", "NBA", "NFL", 
 PLAIN = {"y": LOW_Y, "lowest": LOWEST, "bottom": BOTTOM, "handle": HANDLE_Y, "outline": 3, "step": .13}
 STREAM = {"y": .68, "lowest": .70, "bottom": .74, "handle": .86, "outline": 7, "step": .07, "accent": "#FFE600"}      # bottom: where a tilted line may end, still clear of the handle
 
-ACTS = {"y": .50, "lowest": .50, "bottom": .62, "handle": .86, "outline": 3, "step": .07, "accent": "#FFE600"}      # streamer and IRL clips told in three acts (tools/acts.py; user, 2027-01-01): every word in the middle of the picture
+ACTS = {"y": .50, "lowest": .50, "bottom": .62, "handle": .86, "outline": 6, "step": .07, "accent": "#2EFF5E"}      # streamer and IRL clips told in three acts (tools/acts.py; user, 2027-01-01): every word in the middle of the picture
 
 BOX = (.341796875, .658203125)                                                # the whole 16:9 picture in the middle of black: 810 of 2560 lines (user, 2027-01-01)
 BOXED = {"y": .688, "lowest": .688, "bottom": .725, "handle": UNDER_Y, "outline": 3, "step": .13, "title": .265}      # words, line and handle stand on the black, never on the picture
@@ -38,7 +38,7 @@ def streamer(plan):
 def three_acts(plan):
     """Is it one of the clips that are told in three acts (tools/acts.py): a single moment of a streamer, not a ranking, and a story of the dark kind (tools/story_arc.py; user, 2027-01-01)? A plan with its own "acts" counts too."""
     import story_arc
-    return streamer(plan) and plan.get("acts") is not False and not story_arc.warm(plan) and (story_arc.dark(plan) or isinstance(plan.get("acts"), dict)) and not (plan.get("ranks") or plan.get("variant") or plan.get("hook_cold_open") or any("rank" in s for s in plan.get("segments") or []))
+    return streamer(plan) and plan.get("acts") is not False and not story_arc.warm(plan) and (story_arc.dark(plan) or story_arc.flex(plan) or isinstance(plan.get("acts"), dict)) and not (plan.get("ranks") or plan.get("variant") or plan.get("hook_cold_open") or any("rank" in s for s in plan.get("segments") or []))
 def places(plan):
     """Where the words and the handle of this plan stand, and how the spoken word looks."""
     import branding, routing

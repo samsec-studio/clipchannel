@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [stream, warm, meme, wide, weekly, spoken, drama]
+        kind: [stream, flex, warm, meme, wide, weekly, spoken, drama]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -36,11 +36,11 @@ jobs:
           echo "::notice::$KIND: $(tail -1 result.txt)"
           exit "$code"
       - name: Keep the sheet of a clip in three acts (made-up footage)
-        if: ${{ !cancelled() && matrix.kind == 'stream' }}
+        if: ${{ !cancelled() && (matrix.kind == 'stream' || matrix.kind == 'flex') }}
         uses: actions/upload-artifact@v4
         with:
-          name: stream-sheet
-          path: output/check/stream_sheet.jpg
+          name: ${{ matrix.kind }}-sheet
+          path: output/check/${{ matrix.kind }}_sheet.jpg
           if-no-files-found: ignore
           retention-days: 3
       - name: Wipe temporary files

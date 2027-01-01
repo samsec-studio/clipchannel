@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parent.parent; SR = mixer.SR
 DENOISE, SHARP = "hqdn3d=1.2:1.2:5:5", CAS          # light denoise, then sharpen; on the footage only, never on text
 WARM = "colortemperature=temperature=5700:mix=0.4:pl=0.4,vibrance=intensity=0.15"      # a warm story (tools/story_arc.py; user, 2027-01-01): its natural colours, a touch warmer, instead of POP
 SOFT = 20                                                                  # pictures in which it dissolves into its opening
-CUT_SOUND = {"zoom": "whoosh", "whip": "whoosh_fast", "flash": "impact", "glitch": "glitch", "vblur": "whoosh_fast", "white": "impact"}
+CUT_SOUND = {"flash": "camera_flash_snap", "glitch": "glitch", "white": "sub_bass_impact"}      # a moving cut is silent: no whoosh anywhere (user, 2027-01-02)
 EMO = look.EMO
 def run(c, **k): return subprocess.run(c, check=True, capture_output=True, **k).stdout
 def path(p): p = Path(p); return p if p.is_absolute() else ROOT / p
@@ -154,6 +154,9 @@ def main():
         s = p["segments"][cs]; f, o = src_of(s); ahead = payoff_first(climax, p["segments"][0]["start"] if src_of(p["segments"][0]) == (f, o) else climax - 99, sum(q["end"] - q["start"] for q in p["segments"]), [(w["s"] + o, w["e"] + o) for w in info[f][1]])
         if ahead is not None and ahead + FLASH <= s["end"]: piece("ahead", -1, {**s, "mute": True, "see": None, "smooth": False}, ahead, ahead + FLASH)
         else: ahead = None
+    if three and climax is not None and cs is not None and not any(q.get("speed_ramp") for q in (p, *p["segments"])):      # the payoff runs at 0.6x for a moment in which nobody speaks (user, 2027-01-02)
+        f, o = src_of(p["segments"][cs]); ramp = acts.slow(climax, p["segments"][cs]["end"], [(w["s"] + o, w["e"] + o) for w in info[f][1]])
+        if ramp: p["segments"][cs]["speed_ramp"] = [ramp]
     for i, s in enumerate(p["segments"]):
         x = s["start"]; tr = s.get("transition", "zoom") if i else ("flash" if cold else "white" if ahead is not None else None)
         for r in sorted(s.get("speed_ramp", p.get("speed_ramp", [])), key=lambda r: r["start"]):
@@ -199,7 +202,7 @@ def main():
         D = acts.direct(p, name, heard(), to_out(climax, cs) if climax is not None else None, total, look_at)
         if D and source(D["turn"]):
             pin, pin_seg = source(D["turn"])[:2]; pins = [(c, *source(c["t"])[:2]) for c in D["cues"] if source(c["t"])]
-            if total + acts.HOLD <= 58: q = P[-1]; piece("stamp", q["seg"], p["segments"][q["seg"]], q["b"], q["b"] + acts.HOLD)
+            if total + acts.hold(p) <= 58: q = P[-1]; piece("stamp", q["seg"], p["segments"][q["seg"]], q["b"], q["b"] + acts.hold(p))
             total = layout()
             if D["cues"] and p.get("hook_banner"): p["title"] = p.get("title") or p["hook_banner"]; p["hook_banner"] = None      # the directions stand there instead: never two texts at once
         else: D = None
@@ -282,9 +285,10 @@ def main():
         for x, y in zip(marks, marks[1:]):
             n = int((y - x) / R["cut_every"]); jumps += [x + (y - x) * k / (n + 1) for k in range(1, n + 1)]
         jumps = sorted(snap(x) for x in jumps)
-    exposures = [x for x, _ in events("exposures")]
+    exposures = [x for x, _ in events("exposures")]; slam = []
     if D:                                                                  # act 1 is calm; the turn comes closer like a second camera; the colours of tools/acts.py replace the beat flashes
-        flashes, exposures = [], []; quiet = lambda L: [x for x in L if x > D["turn"] + .5 and (still_at is None or x < still_at)]; punch = sorted([*quiet(punch), D["turn"]]); jumps, shakes = quiet(jumps), quiet(shakes)
+        flashes, exposures = [], []; quiet = lambda L: [x for x in L if x > D["turn"] + .5 and (still_at is None or x < still_at)]; punch = sorted([*quiet(punch), D["turn"]]); jumps, shakes = quiet(jumps), sorted([*quiet(shakes), D["turn"]])
+    slam = [co] if acts.payoff(D, co, still_at or total) else []             # the payoff with its whole build-up (tools/acts.py)
     if warm: flashes, exposures, punch, jumps, shakes, hype = [], [], [], [], [], {}
     pulse = R.get("pulse"); pulse_at = []                                   # a calm preset: no bursts or beat flicker, one soft push-in on the climax
     if pulse: flashes, exposures = [], []; pulse_at = [co] if co is not None and co < total else []
@@ -327,14 +331,14 @@ def main():
         if mine and badge: badge.end = x
         debate = look.Badge(p["debate_tag"], x, total + 1, p.get("cta_y", 1190) if mine else 1040)
 
-    # ---- sounds: whoosh on cuts, riser 0.8 s before the climax, bass on it
+    # ---- sounds: a riser that ends on the climax, a deep hit on it
     cutout = None; cues = [(x, q["sound"], q.get("db", -11)) for x, q in events("sfx")]
     if cut and to_out(ct, cs if at_climax else None) is not None:
         x = to_out(ct, cs if at_climax else None); g = mixer.beat_grid(music[1], music[2], total + 2, "downbeats") if music else np.array([]); g = g[(g >= x + .6) & (g <= x + 1.2)]; b = grid[(grid >= x + .6) & (grid <= x + 1.2)] if grid is not None else []
-        end = x + hold if at_climax else float(g[0]) if len(g) else float(b[0]) if len(b) else x + .9; cutout = (x, end); cues += [(x, cut.get("sound", "record_stop") if isinstance(cut, dict) else "record_stop", -9), (end, "sub_drop", -8)]
+        end = x + hold if at_climax else float(g[0]) if len(g) else float(b[0]) if len(b) else x + .9; cutout = (x, end); cues += [(x, cut.get("sound", "record_stop") if isinstance(cut, dict) else "record_stop", -9), (end, "sub_bass_impact", -7)]
     if p.get("auto_sfx", True):
         cues += [(q["at"], CUT_SOUND[q["trans"]], -13) for q in P if q["trans"] in CUT_SOUND] + [(x, "impact", -15) for x, _ in flashes]
-        if co is not None: cues.append((co, "riser_1s", -15)); cues += [] if at_climax else [(co, "sub_drop", -8), (co, "boom", -11)]
+        if co is not None: cues.append((co, "tension_riser", -15)); cues += [] if at_climax else [(co, "sub_bass_impact", -6)]
         if ahead is not None: cues.append((P[1]["at"], "riser_1s", -16))   # it rises under the flash and hits on the white frames
         if freeze: cues += [(freeze["at"], "riser_1s", -13), (freeze["at"], "boom", -8)]
         cues += [(x, "boom" if r == 1 else "ding", -12 if r == 1 else -16) for x, r, _ in ranks]
@@ -343,13 +347,15 @@ def main():
     if D:                                                                  # the words leave the middle when faces are there and none lower down (user, 2027-01-01): measured, and where no face is found the vision model's word counts
         F = extras.faces([(q["src"], q["a"] - q["offset"], q["b"] - q["offset"], (0, 0, *info[q["src"]][0][:2])) for q in P if q["kind"] == "main"][:6]); c_ = more.get("covered") or {}
         if (extras.over_face(F, .46, .54) or not any(F) and c_.get("center")) and not extras.over_face(F, .63, .71) and not c_.get("bottom"): p["words_low"] = True
-        strong = acts.write(work_ / f"{name}.ass", D, [w for w in words if not D["cues"] or w["s"] >= D["turn"] - .05], still_at or total, {**{k: c for k, c in hype.items() if c in acts.TONES}, **D["hot"]}, onscreen.places(p)["y"]); bed = None if more.get("mood") in ("raw_original_only", "comedic_pause") else acts.underscore(D["turn"], SR, more.get("mood")); cutout = (0, max(0, D["turn"] - .02))
-        cues = [(q["at"], CUT_SOUND[q["trans"]], -15) for q in P if q["trans"] in CUT_SOUND] + [(x, q["sound"], q.get("db", -11)) for x, q in events("sfx")] + [(D["turn"], "riser_1s", -15), (D["turn"], "sub_drop", -7), (D["turn"], "impact", -11)] + [(x, "impact", -18) for x, _ in strong] + ([(still_at, "boom", -6), (still_at, "sub_drop", -6)] if still_at is not None else [])
+        strong = acts.write(work_ / f"{name}.ass", D, [w for w in words if not D["cues"] or w["s"] >= D["turn"] - .05], still_at or total, {**{k: c for k, c in hype.items() if c in acts.TONES}, **D["hot"]}, onscreen.places(p)["y"], slam); bed = None if more.get("mood") in ("raw_original_only", "comedic_pause") else acts.underscore(D["turn"], SR, more["mood"] if more.get("mood") in ("tense_synth", "sad_piano") else "tense_synth" if story_arc.flex(p) else None); cutout = (0, max(0, D["turn"] - .02))
+        cues = [(q["at"], CUT_SOUND[q["trans"]], -15) for q in P if q["trans"] in CUT_SOUND] + [(x, q["sound"], q.get("db", -11)) for x, q in events("sfx")] + [(D["turn"], "tension_riser", -14), (D["turn"], "sub_bass_impact", -6), (D["turn"], "camera_flash_snap", -15)] + [(x, "sub_bass_impact", -19) for x, _ in strong] + ([(still_at, "sub_bass_impact", -5)] if still_at is not None else [])
+        for x in slam: cues += [(x - 1.15, "heartbeat_thump", -11), (x - .6, "heartbeat_thump", -9), (x, "tension_riser", -12), (x, "sub_bass_impact", -4), (x, "camera_flash_snap", -14)]
     if clean: import dsp, zlib; cues = [(x, n, d - 4) for x, n, d in dsp.snap(co if co is not None else .6 * total, (), (), zlib.crc32(name.encode()))]      # one quiet riser into the drop and one hit on it, nothing else
     cues += [] if warm else signatures.cue(branding.channel_of(p), co)                        # the short sound of the account (config/brand_signatures.json)
     cues = [q for q in cues if q[0] < total]; P = [q for q in P if q["at"] < total]
     for q in P: q["n"] = min(q["n"], int(round((total - q["at"]) * fps)))
     pause = (max(0, co - .7), co + .03) if more.get("mood") == "comedic_pause" and not natural and not warm and onscreen.streamer(p) and co is not None and co < total - .5 and (not D or co > D["turn"] + 1.5) else None      # the song holds its breath before the punchline
+    if slam: pause = (co - acts.SUSPENSE, co)                              # user, 2027-01-02
     drop = still_at if D else to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, extras.ducked(more, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16)))), clean, co, loop and not warm, bed, pause)
     if warm and loop: n_ = min(len(sound) // 4, int(.9 * SR)); sound[-n_:] *= np.linspace(1, 0, n_, dtype=np.float32)[:, None] ** .7      # it goes out softly
     loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75), loop=loop)
@@ -380,7 +386,7 @@ def main():
     blur_at = {q["at"]: q["trans"] == "vblur" for q in P if q["trans"] in ("whip", "vblur")}                 # whip cuts and rank switches get a short motion blur
     blur_at.update({x: False for x, _, _ in ranks if x > 0 and x not in blur_at})
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.5f}", "-i", "-", "-i", f"{name}.wav", "-vf", f"ass={name}.ass:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), *tags(clip_title, branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, cwd=work)
-    pic = acts.skull() if still_at is not None else None
+    pic = None if still_at is None else acts.Aura(name) if story_arc.flex(p) else acts.skull()
     film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()), loop, soft=SOFT if warm or story_arc.arc(p) in story_arc.ROAST else 0)
     import speaker
     grade = p.get("tune", {}).get("grade"); table = f"lut3d={style.lut(grade)}" if grade else WARM if warm else POP      # one look for every preset; "tune" is only for tests
@@ -405,7 +411,7 @@ def main():
                 cw = min(sw, sh * aspect); x0 = int(max(0, min(np.clip(c * sw - cw / 2, 0, sw - cw) for c in cx))) // 2 * 2; ww = min(sw - x0, int(max(np.clip(c * sw - cw / 2, 0, sw - cw) for c in cx) + cw + 3 - x0) // 2 * 2); cut = f"crop={ww}:{sh // 2 * 2}:{x0}:0"; dh = view[1]; dw = int(round(ww * view[1] / sh / 2) * 2); cx = [(np.clip(c * sw - cw / 2, 0, sw - cw) + cw / 2 - x0) / ww for c in cx]
             sharp = p.get("sharpen", True); src = frames(q["src"], st, q["n"], fps, dw, dh, ",".join(x for x in (cut, denoise if sharp else "") if x) or "null", ",".join(x for x in (lift(q["src"], st, q["b"] - q["a"]) if hyped else "", table, crisp if sharp else "") if x), q["speed"], (cloud or p.get("preset") == "cinematic_drama" and q["smooth"] and q["speed"] < 1) and info[q["src"]][0][2] * q["speed"] < own * .95 and steady_closeup(q["src"], st, q["b"] - q["a"]), own * q["speed"] < fps * .9)
         for i, fr in enumerate(src):
-            t = q["at"] + i / fps; mx, my = look.drift(t); qx, qy = look.shake(t, shakes, fps); z = safe + .01 * i / max(1, q["n"]) if safe else 1.035 + (.03 if hyped else .02) * i / max(1, q["n"]); z = max(z, R.get("base_zoom", 0))
+            t = q["at"] + i / fps; mx, my = look.drift(t); qx, qy = look.shake(t, shakes, fps, 11 if D else 18); z = safe + .01 * i / max(1, q["n"]) if safe else 1.035 + (.03 if hyped else .02) * i / max(1, q["n"]); z = max(z, R.get("base_zoom", 0))
             for x in punch:
                 d = t - x
                 z += step * beat_physics.punch(d)
@@ -437,12 +443,12 @@ def main():
             img = look.flash(img, t, flashes, fps)
             for x in exposures:                                             # short white burst, like an over-exposed frame
                 if 0 <= t - x < .12: k = .75 * (1 - (t - x) / .12); img = cv2.addWeighted(img, 1 - k, np.full_like(img, 255), k, 0)
-            if D: img = acts.over(img, t, D["turn"], strong)
+            if D: img = acts.over(img, t, D["turn"], strong, slam)
             if box: img = img.copy(); img[:y0] = 0; img[y1:] = 0           # effects stay inside the frame; the margins stay pure black
             if card: img = img.copy(); onscreen.draw(img, card[0], card[1] + card[0].shape[1] / 2, card[2] + card[0].shape[0] / 2, t, hook_end)
             if top_text or mark is not None or logo or pip is not None or hud or badge and t >= badge.at or debate and t >= debate.at or any(s.at <= t < s.end for s in stickers): img = img.copy()
             if hud: hud.draw(img, t)
-            if q["kind"] == "stamp": img = img.copy(); acts.stamp(img, pic, t - q["at"])
+            if q["kind"] == "stamp": img = img.copy(); pic.draw(img, t - q["at"]) if isinstance(pic, acts.Aura) else acts.stamp(img, pic, t - q["at"])
             for s in stickers: s.draw(img, t)
             if badge: badge.draw(img, t)
             if debate: debate.draw(img, t)
@@ -466,7 +472,7 @@ def main():
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "focal": [[round(x, 2), round(y, 2), f["scale"]] for x, y, f in focal], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "stream": onscreen.streamer(p), "source_least": __import__("quality_gate").least_lines(p), "layout": p.get("layout"), "caption_bottom": place["bottom"], "boxed": bool(box), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), **({"warm": True} if warm else {}), "arc": story_arc.arc(p), **({"acts": {"turn": round(D["turn"], 3), "still": still_at and round(still_at, 3), "cues": [c["text"] for c in D["cues"]], "washes": strong}} if D else {}), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "focal": [[round(x, 2), round(y, 2), f["scale"]] for x, y, f in focal], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "stream": onscreen.streamer(p), "source_least": __import__("quality_gate").least_lines(p), "layout": p.get("layout"), "caption_bottom": place["bottom"], "boxed": bool(box), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), **({"warm": True} if warm else {}), "arc": story_arc.arc(p), **({"acts": {"turn": round(D["turn"], 3), "still": still_at and round(still_at, 3), "cues": [c["text"] for c in D["cues"]], "washes": strong, "payoff": [round(x, 3) for x in slam], "slow": [[round(q["at"], 3), q["speed"]] for q in P if q["speed"] < 1], "hold": acts.hold(p), "flex": story_arc.flex(p)}} if D else {}), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
     cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")
     if not a.no_qa and not a.seconds:

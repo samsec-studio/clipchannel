@@ -63,10 +63,10 @@ def banner(text, at=onscreen.HOOK_Y, size=60, width=1080 * (1 - 2 * onscreen.SID
 def drift(t):
     """Handheld feel: always moving, never more than 4 px of a 1080 picture."""
     return 4 * U * (.6 * np.sin(1.9 * t) + .4 * np.sin(3.7 * t + 1)), 4 * U * (.6 * np.sin(2.3 * t + 2) + .4 * np.sin(4.1 * t))
-def shake(t, events, fps):
+def shake(t, events, fps, size=18):
     for q in events:
         i = int((t - q) * 30 + .5)
-        if 0 <= i < 6: a = 18 * U * (1 - i / 6) * (-1) ** i; return a, -.7 * a
+        if 0 <= i < 6: a = size * U * (1 - i / 6) * (-1) ** i; return a, -.7 * a
     return 0.0, 0.0
 
 def transition(img, kind, d):

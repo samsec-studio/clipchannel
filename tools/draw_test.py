@@ -40,12 +40,13 @@ def main(kind):
         f = footage(name, 60, False); at = lambda t: {"source": str(f), "t": float(t), "hold": 3.5}
         p = {**base, "style": "kdrama_velocity", "channel": "channel_lumacue", "world": "lumacue", "title": "He warned them twice already.", "vibe": "dark_high_tension", "moods": [], "music": "auto", "setup": [at(t) for t in (2, 7, 12, 17)], "shots": [at(t) for t in range(22, 58, 4)]}
     else:
-        f = footage(name, 16, kind != "meme"); cut = {"source": str(f), "start": .2, "end": 14.0}
+        f = footage(name, 16, kind != "meme"); flex = kind == "flex"; kind = "stream" if flex else kind; cut = {"source": str(f), "start": .2, "end": 14.0}
         p = {"stream": {**base, "preset": "streamer_hype", "style": "hype", "gate": "edges", "music": "auto", "story_arc_type": "chaos_fail", "hook_banner": "bro really thought nobody was recording", "climax_time": 9.0, "segments": [cut], "extras": {"zooms": [11.5], "mood": "comedic_pause", "duck": 20, "covered": {"top": False, "center": False, "bottom": False}},
                         "acts": {"fixed": True, "turn": 5.0, "cues": [{"t": .4, "text": "WALKS IN", "key": "WALKS", "color": "red"}, {"t": 2.8, "text": "NOBODY SAYS A WORD", "key": "NOBODY", "color": "yellow"}], "hot": [{"word": "nobody", "color": "red"}]}, "focal": [{"start": 10.6, "end": 12.4, "scale": 1.2, "x": .8, "y": .8, "cut": False}]},
              "warm": {**base, "style": "hype", "gate": "edges", "music": "auto", "story_arc_type": "emotional_celebration", "hook_banner": "his name was on the whole tower", "climax_time": 9.0, "segments": [{**cut, "end": 4.6}, {**cut, "start": 5.6, "transition": "cut", "linger": 0, "climax_time": 9.0, "punch": [9.0], "shake": [9.0]}], "extras": {"mood": "hard_drop", "duck": 14}},
              "meme": {**base, "style": "wasted_meme", "caption": "bro really thought nobody was watching", "music": "auto", "punch": 10.0, "source": str(f), "segments": [{"start": .2, "end": 14.0}], "extras": {"zooms": [10.2], "duck": 14, "covered": {"top": False, "center": False, "bottom": False}}},
              "spoken": {**base, "channel": "channel_nearr", "title": "he said it far too late", "scene": "romance", "spoken": True, "vibe": "heartbreak_emotional", "music": "auto", "climax_time": 10.0, "segments": [cut]}}[kind]; short = ["--seconds", "8"] if kind not in ("meme", "stream", "warm") else []      # a clip in three acts is drawn to its end
+    if kind == "stream" and "flex" in name: p["story_arc_type"] = "epic_flex"
     plan.write_text(json.dumps(p), encoding="utf-8")
     r = subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa", *short], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace"); ok("it was drawn", not r.returncode and out.exists(), r.stderr.strip()[-700:] if r.returncode else "")
     if bad: return 1
@@ -65,12 +66,15 @@ def main(kind):
         a_, b_ = frame(out, 10.0), frame(out, 6.0); ok("the push-in stays inside the frame", a_[:210].max() < 30 or abs(int((a_[:215].max(2) > 60).sum()) - int((b_[:215].max(2) > 60).sum())) < 400)
     elif kind == "stream":                                                   # three acts (user, 2027-01-01)
         d = q.get("acts") or {}; ok("it has three acts", d.get("turn") and d.get("still") and len(d.get("cues", [])) == 2, str(d)); turn, still = d.get("turn") or 5, d.get("still") or length - 1.2
-        ok("no flash of the climax and no line at the top", not q.get("flash") and not any(u["name"] in ("hook", "header") for u in q["ui"])); ok("the last 1.2 seconds", abs(length - still - acts.HOLD) < .06, f"{length - still:.2f}")
-        L = [light(turn + k / 60 - .004) for k in (-4, 1, 40)]; ok("a white flash at the turn", L[1] > L[0] + 50 and L[1] > L[2] + 40, " ".join(f"{i:.0f}" for i in L))
+        ok("no flash of the climax and no line at the top", not q.get("flash") and not any(u["name"] in ("hook", "header") for u in q["ui"])); flexed = "flex" in name; ok("the last picture stands as long as it should", abs(length - still - acts.hold(p)) < .06, f"{length - still:.2f}")
+        
+        hit = (d.get("payoff") or [0])[0]; ok("the payoff has its build-up and a slow moment", hit > turn + 2.5 and any(abs(x - hit) < 1.5 and v == acts.SLOW for x, v in d.get("slow") or []), f"{d.get('payoff')} {d.get('slow')}")
+        for what, t_ in (("turn", turn), ("payoff", hit)): L = [light(t_ + k / 60 - .004) for k in (-4, 1, 9)]; ok(f"a white flash of 0.08 s at the {what}", L[1] > L[0] + 50 and L[1] > L[2] + 40, " ".join(f"{i:.0f}" for i in L))
+        v_ = mixer.read(out); low = lambda a, b: float(np.sqrt((cv2.blur(v_[int(a * 48000):int(b * 48000)].mean(1)[None], (400, 1)) ** 2).mean())); ok("a deep hit on the payoff", low(hit, hit + .3) > 1.5 * low(hit - .5, hit - .2), f"{low(hit - .5, hit - .2):.3f} {low(hit, hit + .3):.3f}")
         pale = lambda t: float(np.ptp(frame(out, t).astype(int), axis=2).mean()); ok("the closer look", len(q.get("focal") or []) == 1 and q["focal"][0][2] == 1.2, q.get("focal")); x_ = frame(out, sum(q["focal"][0][:2]) / 2 if q.get("focal") else 8); ok("no black edge in it", min(x_[:, 0].mean(), x_[:, -1].mean(), x_[0].mean(), x_[-1].mean()) > 8); ok("act 1 is paler", pale(turn - 1.2) < .93 * pale(turn + 1.2), f"{pale(turn - 1.2):.0f} {pale(turn + 1.2):.0f}")
         fine = lambda t: float(cv2.Laplacian(cv2.cvtColor(frame(out, t), cv2.COLOR_BGR2GRAY), cv2.CV_64F)[40:250].std()); ok("it stops in a blur and clears", fine(still + .15) < .6 * fine(still + .95), f"{fine(still + .15):.0f} {fine(still + .95):.0f}")
-        mid = lambda t: int((frame(out, t)[270:345, 145:215].min(2) > 225).sum()); ok("the skull stands there", mid(still + .95) > 900, mid(still + .95))
-        if (ROOT / "temp").is_dir(): cv2.imwrite(str(ROOT / "output/check/stream_sheet.jpg"), cv2.hconcat([frame(out, t) for t in (1.3, 4.2, turn + .03, turn + 1.5, still + .1, still + .95)]))
+        mid = lambda t: int((frame(out, t)[270:345, 145:215].min(2) > 225).sum()); green = lambda t: int((lambda g: (g[..., 1] - g[..., [0, 2]].max(2) > 90).sum())(frame(out, t)[270:345, 40:320].astype(int))); ok("the green counter stands there and no skull" if flexed else "the skull stands there", green(still + 1.9) > 900 and mid(still + 1.9) < 500 if flexed else mid(still + .95) > 900, f"{mid(still + .95)} {green(still + .95)}")
+        if (ROOT / "temp").is_dir(): cv2.imwrite(str(ROOT / f"output/check/{'flex' if flexed else 'stream'}_sheet.jpg"), cv2.hconcat([frame(out, t) for t in (1.3, 4.2, turn + .03, turn + 1.5, hit + .03, hit + .5, still + .1, still + .95)]))
     elif kind == "warm":                                                     # a warm story (tools/story_arc.py; user, 2027-01-01)
         ok("no acts, no flash, no skull", q.get("warm") is True and not q.get("acts") and not q.get("flash")); ok("two pieces with a hard cut, shown to the end", 12.3 < length < 13.95 and len(q.get("cuts") or []) == 1, f"{length:.2f} {q.get('cuts')}")
         L = [light(t) for t in np.arange(.5, length - .4, .5)]; ok("no flash anywhere", max(L) - min(L) < 60, f"{min(L):.0f} to {max(L):.0f}")
@@ -97,5 +101,5 @@ def main(kind):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    if len(sys.argv) != 2 or sys.argv[1] not in ("stream", "warm", "meme", "wide", "weekly", "spoken", "drama"): sys.exit(__doc__)
+    if len(sys.argv) != 2 or sys.argv[1] not in ("stream", "flex", "warm", "meme", "wide", "weekly", "spoken", "drama"): sys.exit(__doc__)
     sys.exit(main(sys.argv[1]))

@@ -310,5 +310,37 @@
    "length": 1.1,
    "about": "Home-made deep meme boom"
   }
+ ],
+ "sub_bass_impact": [
+  {
+   "file": "sfx_impacts/sub_bass_impact.wav",
+   "hit": 0.008,
+   "length": 1.7,
+   "about": "Home-made deep cinema thud, an 808 that falls to 34 Hz"
+  }
+ ],
+ "tension_riser": [
+  {
+   "file": "sfx_risers/tension_riser.wav",
+   "hit": 1.192,
+   "length": 1.2,
+   "about": "Home-made swell in reverse, 1.2 s, into the hit"
+  }
+ ],
+ "heartbeat_thump": [
+  {
+   "file": "sfx_impacts/heartbeat_thump.wav",
+   "hit": 0.008,
+   "length": 0.62,
+   "about": "Home-made heartbeat, two thumps"
+  }
+ ],
+ "camera_flash_snap": [
+  {
+   "file": "sfx_transitions/camera_flash_snap.wav",
+   "hit": 0.001,
+   "length": 0.16,
+   "about": "Home-made shutter click and flash crack"
+  }
  ]
 }
