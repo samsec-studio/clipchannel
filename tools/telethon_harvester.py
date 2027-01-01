@@ -219,7 +219,7 @@ def files_in(c, name, st):
 def look(c, st, yes=True):
     """[(channel, message, key, account, kind)] of what is worth a download, newest first, and how many files were left out for what reason. Two small questions for each channel."""
     import patterns; from telethon.errors import FloodError, RPCError
-    out, open_, why = [], [], {}; done = set(st["seen"]); have, folders = tg_links.tools(), []
+    out, open_, why = [], [], {}; done = set(st["seen"]); have, folders = tg_links.tools(), []; import mega_sources; st = {**st, "links": st.setdefault("links", {})}; ours = mega_sources.done()      # what the user's own Mega list brought already
     for q in channels():
         name = q["name"].lstrip("@")
         try: L, older = files_in(c, name, st)
@@ -230,7 +230,7 @@ def look(c, st, yes=True):
             if not m.file or fits(m.file) == "not a video file":            # no video of its own: perhaps a link to one
                 for link, title in tg_links.find(m):
                     k = tg_links.mark(link); p = types.SimpleNamespace(id=m.id, message=title, file=None, link=link)
-                    no = "links to a service this machine has no program for" if link[0].removesuffix("folder") not in have else "linked files seen before" if st.get("links", {}).get(k, 0) >= tg_links.TRIES or any(q[2] == k for q in out + open_) else wanted(q, p)
+                    no = "links to a service this machine has no program for" if link[0].removesuffix("folder") not in have else "linked files seen before" if st.get("links", {}).get(k, 0) >= tg_links.TRIES or k in ours or any(q[2] == k for q in out + open_) else wanted(q, p)
                     if no: why[no] = why.get(no, 0) + 1; continue
                     if link[0].endswith("folder"):
                         if all(k != x[0] for x in folders): folders.append((k, name, p, q))
@@ -250,7 +250,7 @@ def look(c, st, yes=True):
         for link, part in L or []:
             j = tg_links.mark(link); part = part.rsplit("/", 1)[-1].rsplit(".", 1)[0]; f = types.SimpleNamespace(id=p.id, message=f"{part} - {p.message}"[:300], file=None, link=link, part=part)
             if n >= tg_links.PER: break
-            if st.get("links", {}).get(j, 0) >= tg_links.TRIES or any(x[2] == j for x in out + open_) or wanted(q, f): continue
+            if st.get("links", {}).get(j, 0) >= tg_links.TRIES or j in ours or any(x[2] == j for x in out + open_) or wanted(q, f): continue
             n += 1; place = home(part) or home(p.message) or (tuple(q["home"]) if q.get("home") else None); (out if place else open_).append((name, f, j, *(place or ())))
         if not n: why["folders with nothing new for us"] = why.get("folders with nothing new for us", 0) + 1
         time.sleep(2)
@@ -266,6 +266,12 @@ def look(c, st, yes=True):
 def linked(q, st, to, most):
     """(why a linked file is of no use or "", its files, its SHA-256): asked about, fetched, measured like a file on Telegram, and a long one cut to its busiest stretches. Raises tg_links.Later when it may be tried again."""
     _, m, k, *_ = q; st["links"][k] = st["links"].get(k, 0) + 1; keep(st)
+    if m.link[0] == "mega" and not tg_links.look(m.link):                  # a long pack is read in pieces, nothing of it that is not needed
+        if "/" not in m.link[2]: tg_links.tree(m.link)
+        far = tg_links.Remote(m.link); long = tg_links.KNOWN.get(k) or 0
+        if far.size > PART * 1.25 and long and (F := stretches(far, types.SimpleNamespace(file=types.SimpleNamespace(size=far.size), media=None), to, most)):
+            st["links"][k] = tg_links.TRIES; m.file = tg_links.about(F[0]); no = "not a video file" if not m.file else fits(m.file) or wanted({"home": 1}, m) or ("a whole film or episode" if long > PLAIN and not PACK.search(getattr(m, "part", "") or words(m)) else "")
+            return (no, [], "") if no else ("", F, hashlib.sha256("".join(map(digest, F)).encode()).hexdigest())
     no = tg_links.look(m.link) or tg_links.fetch(m.link, to); st["links"][k] = tg_links.TRIES      # an answer, whatever it is: never again
     if no: return no, [], ""
     m.file = tg_links.about(to)

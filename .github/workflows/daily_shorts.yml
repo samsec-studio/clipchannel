@@ -17,6 +17,10 @@ on:
         description: First look for new scene packs on Telegram (at most once in 20 hours)
         type: boolean
         default: true
+      telegram:
+        description: Ask Telegram for new packs in that harvest. Unticked, only footage that lies in the vault is used, and the run does not wait for a Telegram harvest that is still going
+        type: boolean
+        default: true
       upload:
         description: Upload the winners to YouTube (does nothing while the variable PREVIEW_ONLY is not "false")
         type: boolean
@@ -51,7 +55,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     concurrency:                    # never two machines in the same Telegram login
-      group: fetch-vault
+      group: ${{ github.event_name == 'workflow_dispatch' && !inputs.telegram && 'vault-edits' || 'fetch-vault' }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
@@ -81,17 +85,16 @@ jobs:
           python tools/ci_secrets.py || true               # its lines also hide every value from this public log
           python tools/trend_radar.py | tee trends.txt; rm -rf credentials
           echo "::notice::$(grep keywords trends.txt || echo 'no trend list today')"; rm -f trends.txt
-      - name: Programs for packs on Mega and Google Drive      # without them those links are left alone
+      - name: Program for packs on Google Drive      # without it those links are left alone; Mega needs none
         continue-on-error: true
         run: |
-          sudo apt-get install -y -qq --no-install-recommends megatools
           pip install -q gdown==7.0.1
-          (megatools --version || megadl --version) | head -1; python -m gdown --version
+          python -m gdown --version
       - name: Find, check and store footage
         env:
           TG_API_ID: ${{ secrets.TG_API_ID }}
           TG_API_HASH: ${{ secrets.TG_API_HASH }}
-          TG_SESSION_STRING: ${{ secrets.TG_SESSION_STRING }}
+          TG_SESSION_STRING: ${{ (github.event_name != 'workflow_dispatch' || inputs.telegram) && secrets.TG_SESSION_STRING || '' }}      # without the login Telegram is not asked
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
           R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -101,10 +104,11 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           KEEP: ${{ (inputs.keep != 'auto' && inputs.keep) || vars.KEEP }}
+          ASK: ${{ github.event_name != 'workflow_dispatch' || inputs.telegram }}
         run: |
           mkdir -p temp logs plans work state
           [ -n "$R2_ENDPOINT_URL" ] || { echo "::notice::The vault is not set up yet (CLOUDFLARE_SETUP.md)."; exit 0; }
-          [ -n "$TG_SESSION_STRING" ] || echo "::warning::The Telegram secrets are missing (GITHUB_CLOUD_SETUP.md), so only footage that lies in the vault can be used."
+          [ -n "$TG_SESSION_STRING" ] || [ "$ASK" = false ] || echo "::warning::The Telegram secrets are missing (GITHUB_CLOUD_SETUP.md), so only footage that lies in the vault can be used."
           python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
           python fetch_vault.py --yes --force --library > logs/fetch.txt 2>&1 || python tools/outcome.py logs/fetch.txt
           grep -E "^(telegram: [0-9]+ packs (fit|stored).*|telegram: (was asked|asks for|another machine|the login|off).*|channel_[a-z]+: [0-9]+ waiting, [0-9]+ needed|[0-9]+ packages added\.)$" logs/fetch.txt || true      # numbers only: this log is public

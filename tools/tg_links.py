@@ -1,10 +1,10 @@
 """Scene packs that a Telegram post only links to: public single files on Mega and Google Drive (user, 2026-12-31). tools/telethon_harvester.py asks here; there is nothing to start by hand.
-Only video files (.mp4, .mov) of 2.5 GB at most, and of a public folder three in a run, listed first and never fetched whole (user, the same night): no archives, nothing behind a login, a short link or an advert page. Only the id (and Mega's key) is taken out of a post and the address is built anew, so a post can send this
-program nowhere else. Size and, on Drive, the name are asked before anything is downloaded. The download is done by megatools and gdown, which GitHub installs; where they are missing, links are left alone. They get none of our keys.
+Only video files (.mp4, .mov) of 8 GB at most (user, 2027-01-01; it was 2.5), and of a public folder three in a run, listed first and never fetched whole (user, the same night): no archives, nothing behind a login, a short link or an advert page. Only the id (and Mega's key) is taken out of a post and the address is built anew, so a post can send this
+program nowhere else. Size and, on Drive, the name are asked before anything is downloaded. Mega's files come through its public API, curl and openssl, Drive's through gdown, which GitHub installs; where they are missing, links are left alone. They get none of our keys and never the paid proxy.
 A link is a key to somebody's file: never print one. The vault remembers each link by its fingerprint (state/telegram.json, "links"), so no file is fetched twice."""
-import base64, hashlib, importlib.util, json, os, re, shutil, struct, subprocess, sys, types, urllib.error, urllib.parse, urllib.request
+import base64, hashlib, importlib.util, json, os, re, shutil, struct, subprocess, sys, tempfile, types, urllib.error, urllib.parse, urllib.request
 FOLDERS, PER = 10, 3                                                      # folders listed in a run, videos of one folder in a run
-MOST, EACH, TRIES, SLOW = 2.5e9, 14, 3, 1500                               # bytes of a file, linked files of a run, attempts for a link that fails for the moment, seconds of one download
+MOST, EACH, TRIES, SLOW = 8 * 1024 ** 3, 14, 3, 1500                               # bytes of a file, linked files of a run, attempts for a link that fails for the moment, seconds of one download
 AGENT = "clip-engine"
 MEGA = re.compile(r"mega(?:\.co)?\.nz/(?:file/([\w-]{8})#([\w-]{43})|#!([\w-]{8})!([\w-]{43}))")
 DRIVE = re.compile(r"(?:drive|docs)\.google\.com/(?:file/(?:u/\d+/)?d/|(?:u/\d+/)?(?:open|uc)\?(?:[\w=&%.-]*&)?id=)([\w-]{20,60})|drive\.usercontent\.google\.com/(?:download|uc)\?(?:[\w=&%.-]*&)?id=([\w-]{20,60})")
@@ -14,10 +14,11 @@ VIDEO = re.compile(r"\.(?:mp4|mov)$", re.I)
 URL = re.compile(r"(?:https?://)?(?:[\w-]+\.)+[a-z]{2,}/\S+", re.I)
 
 class Later(RuntimeError): "It did not work this time (a limit, the network): the link may be tried again another day."
+class Limit(Later): "Mega gives this machine nothing more for now: everything else from there waits for the next run."
 
 def tools():
     """The services this machine has a program for."""
-    return {s for s, there in (("mega", shutil.which("megadl") or shutil.which("megatools")), ("drive", importlib.util.find_spec("gdown"))) if there}
+    return {s for s, there in (("mega", shutil.which("curl") and shutil.which("openssl")), ("drive", importlib.util.find_spec("gdown"))) if there}
 
 def one(url):
     """(service, id, key) of an address, or None."""
@@ -51,7 +52,8 @@ def mega(body, folder=""):
     with r: got = json.loads(r.read(20_000_000) or b"null")
     got = got[0] if isinstance(got, list) and got else got
     if isinstance(got, int):
-        if got in (-3, -4, -6, -17, -18): raise Later("busy")               # try again, too many questions, no transfer left for this address
+        if got == -17: raise Limit("Mega's free limit")
+        if got in (-3, -4, -6, -18): raise Later("busy")               # try again, too many questions, no transfer left for this address
         return None
     return got if isinstance(got, dict) else None
 
@@ -82,14 +84,18 @@ def named(a, key):
     if text[:5] != b'MEGA{': return None
     return str(json.JSONDecoder().raw_decode(text[4:].rstrip(b"\0").decode("utf-8", "replace"))[0].get("n") or "")
 
+KNOWN = {}                                                                  # length in seconds of the videos that were listed, by their mark
 def tree(q):
     """Everything in a public Mega folder or behind a link to one file: [{"link", "name", "path", "size", "media"}], all sizes and kinds, subfolders too. None: gone or private. Only the list is fetched."""
     import pyaes
+    def note(L):
+        for x in L: KNOWN[mark(x["link"])] = (x["media"] or (0, 0, 0))[2]
+        return L
     _, id_, key = q; fold = lambda k: bytes(x ^ y for x, y in zip(k[:16], k[16:]))
     if q[0] == "mega":
         got = mega({"a": "g", "p": id_})
         if not got or "at" not in got: return None
-        raw = b64(key); name = named(got["at"], fold(raw)); return None if name is None else [{"link": ("mega", id_, key), "name": name, "path": name, "size": got.get("s") or 0, "media": media(got.get("fa"), raw)}]
+        raw = b64(key); name = named(got["at"], fold(raw)); return None if name is None else note([{"link": ("mega", id_, key), "name": name, "path": name, "size": got.get("s") or 0, "media": media(got.get("fa"), raw)}])
     key, _, rest = key.partition("/"); kind, _, sub = rest.partition("/"); got = mega({"a": "f", "c": 1, "r": 1, "ca": 1}, id_); out = []
     if not got: return None
     N = {n["h"]: n for n in got.get("f") or [] if isinstance(n, dict) and n.get("h")}; ecb = pyaes.AESModeOfOperationECB(b64(key)); K, names = {}, {}
@@ -110,17 +116,48 @@ def tree(q):
         if n.get("t") != 0 or not re.fullmatch(r"[\w-]{8}", n["h"]) or len(K.get(n["h"], b"")) != 32 or kind == "file" and n["h"] != sub or kind == "folder" and sub not in W: continue
         k = K[n["h"]]; out.append({"link": ("mega", n["h"], f"{id_}/{fold(k).hex()}/{k[16:24].hex()}"), "name": names[n["h"]], "path": " / ".join(names.get(h, "?") for h in W), "size": n.get("s") or 0, "media": media(n.get("fa"), k)})
     if not K and N: raise ValueError("the key of this folder does not fit")
-    return out
+    return note(out)
 
 def plain_env(): return {k: v for k, v in os.environ.items() if k in ("PATH", "HOME", "LANG", "LC_ALL", "TMPDIR", "SYSTEMROOT", "TEMP", "TMP", "PYTHONUTF8", "LD_LIBRARY_PATH")}      # none of our keys
 
-def from_folder(q, to):
-    """One file out of a public Mega folder: Mega names the address of its bytes, openssl takes the encryption off (AES in counter mode, as Mega documents it)."""
-    folder, key, nonce = q[2].split("/"); got = mega({"a": "g", "g": 1, "ssl": 2, "n": q[1]}, folder); url = str((got or {}).get("g") or "")
+def address(q):
+    """(address of the bytes, size, key, nonce) of one public Mega file, out of a folder or alone; None when it is gone. Raises Limit when Mega gives this machine nothing more for now."""
+    _, id_, key = q
+    if "/" in key: folder, key, nonce = key.split("/"); got = mega({"a": "g", "g": 1, "ssl": 2, "n": id_}, folder)
+    else: raw = b64(key); key, nonce = bytes(x ^ y for x, y in zip(raw[:16], raw[16:])).hex(), raw[16:24].hex(); got = mega({"a": "g", "g": 1, "ssl": 2, "p": id_})
+    if got is None: return None
+    if got.get("e") == -17: raise Limit("Mega's free limit")
+    url = str(got.get("g") or "")
     if not re.match(r"https://[\w.-]+\.mega(?:\.co)?\.nz/", url): raise Later("no address")
-    a = subprocess.Popen(["curl", "-sSf", "--proto", "=https", "--max-time", str(SLOW), "--max-filesize", str(int(MOST)), "-A", AGENT, url], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=plain_env())
-    try: b = subprocess.run(["openssl", "enc", "-d", "-aes-128-ctr", "-K", key, "-iv", nonce + "0" * 16, "-out", str(to)], stdin=a.stdout, capture_output=True, env=plain_env(), timeout=SLOW + 60); return a.wait(60) == 0 and b.returncode == 0 and to.exists() and to.stat().st_size == got.get("s")
-    finally: a.stdout.close(); a.poll() is None and a.kill()
+    return url, int(got.get("s") or 0), key, nonce
+
+def from_mega(q, to):
+    """One whole file: Mega names the address of its bytes, openssl takes the encryption off (AES in counter mode, as Mega documents it)."""
+    if not (A := address(q)): raise Later("gone")
+    url, size, key, nonce = A
+    with tempfile.TemporaryFile() as said:
+        a = subprocess.Popen(["curl", "-sSf", "--proto", "=https", "--max-time", str(SLOW), "--max-filesize", str(int(MOST)), "-A", AGENT, url], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=said, env=plain_env())
+        try: b = subprocess.run(["openssl", "enc", "-d", "-aes-128-ctr", "-K", key, "-iv", nonce + "0" * 16, "-out", str(to)], stdin=a.stdout, capture_output=True, env=plain_env(), timeout=SLOW + 60); good = a.wait(60) == 0 and b.returncode == 0 and to.exists() and to.stat().st_size == size
+        finally: a.stdout.close(); a.poll() is None and a.kill()
+        said.seek(0)
+        if not good and b"509" in said.read(4000): to.unlink(missing_ok=True); raise Limit("Mega's free limit")
+    return good
+
+class Remote:
+    """A Mega file in the place of a Telegram client: telethon_harvester.grab fetches a small one whole and of a long pack only the busiest seconds, so 400 MB of 8 GB are enough."""
+    def __init__(self, q):
+        self.link = q
+        if not (A := address(q)): raise Later("gone")
+        self.url, self.size, self.key, self.nonce = A
+    def download_media(self, media, to):
+        if not from_mega(self.link, __import__("pathlib").Path(to)): raise Later("the download stopped")
+    def iter_download(self, media, offset=0, request_size=0, file_size=0):
+        at = offset
+        try:
+            with urllib.request.urlopen(urllib.request.Request(f"{self.url}/{offset}-{self.size - 1}", headers={"User-Agent": AGENT}), timeout=60) as r:
+                while b := r.read(request_size):
+                    yield subprocess.run(["openssl", "enc", "-d", "-aes-128-ctr", "-K", self.key, "-iv", self.nonce + (at // 16).to_bytes(8, "big").hex()], input=b, capture_output=True, env=plain_env(), check=True).stdout; at += len(b)
+        except urllib.error.HTTPError as x: raise (Limit if x.code == 509 else Later)("Mega's free limit" if x.code == 509 else "no answer") from None
 
 def ask(url, data=None):
     try: return urllib.request.urlopen(urllib.request.Request(url, data, {"User-Agent": AGENT, **({"Content-Type": "application/json"} if data else {})}), timeout=40)
@@ -145,15 +182,13 @@ def look(q):
         found = re.search(r"filename\*=UTF-8''([^;]+)", said) or re.search(r'filename="?([^";]+)', said); name = urllib.parse.unquote(found[1]).strip() if found else ""
         if not VIDEO.search(name): return "the linked file is no single video"
     if not str(size or "").isdigit(): return "the size of the linked file is unknown"
-    return "the linked file is over 2.5 GB" if int(size) > MOST else "the linked file is too small" if int(size) < 3e6 else ""
+    return "the linked file is over 8 GB" if int(size) > MOST else "the linked file is too small" if int(size) < 3e6 else ""
 
 def fetch(q, to):
     """Downloads one looked-at file to `to`. "" when it is there and a video, else why not."""
     service, id_, key = q; env, cmd = plain_env(), None
-    if "/" in key: pass
-    elif service == "mega": cmd = [*([shutil.which("megadl")] if shutil.which("megadl") else [shutil.which("megatools"), "dl"]), "--no-progress", "--path", str(to), f"https://mega.nz/#!{id_}!{key}"]
-    else: cmd = [sys.executable, "-m", "gdown", "--quiet", "--no-cookies", "--user-agent", AGENT, "-O", str(to), f"https://drive.google.com/uc?id={id_}"]
-    try: done = from_folder(q, to) if not cmd else subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=SLOW, cwd=to.parent).returncode == 0 and to.exists()
+    if service != "mega": cmd = [sys.executable, "-m", "gdown", "--quiet", "--no-cookies", "--user-agent", AGENT, "-O", str(to), f"https://drive.google.com/uc?id={id_}"]
+    try: done = from_mega(q, to) if not cmd else subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, env=env, timeout=SLOW, cwd=to.parent).returncode == 0 and to.exists()
     except (subprocess.TimeoutExpired, OSError): done = False
     if not done: to.unlink(missing_ok=True); raise Later("the download stopped")
     with open(to, "rb") as f: head = f.read(12)
@@ -176,7 +211,7 @@ class Disk:
 
 def test():
     """Does this machine really get files from Mega and Drive? The links wait in the vault (state/link_test.json: [[service, id, key]]). Whole files are fetched, measured and thrown away; numbers only, never a link."""
-    import tempfile, time, r2
+    import time, r2
     print("programs:", ", ".join(sorted(tools())) or "none"); good = 0; L = r2.get_json("state/link_test.json") or []
     for n, q in enumerate(L, 1):
         with tempfile.TemporaryDirectory() as d:

@@ -22,7 +22,9 @@
   {"name": "football4kciips", "home": ["channel_lumacue", "sport"], "title": "Football"},
   {"name": "ronaldoclipps", "home": ["channel_lumacue", "sport"], "title": "Football"},
   {"name": "fishy5jd44", "home": ["channel_lumacue", "sport"], "title": "Formula 1"},
-  {"name": "twixtor4k", "home": ["channel_lumacue", "anime"], "title": "Anime", "match": "anime"}
+  {"name": "twixtor4k", "home": ["channel_lumacue", "anime"], "title": "Anime", "match": "anime"},
+  {"name": "crezzisdemon", "home": ["channel_lumacue", "sport"], "title": "Football"},
+  {"name": "nexorascenepacks"}
  ],
  "telegram_niches": [
   {"channel": "channel_nearr", "kind": "kdrama", "match": "queen of tears|lovely runner|beloved summer|crash landing|goblin|2521|twenty.?five twenty.?one|my demon|hidden love|when i fly towards|business proposal|king the land|bong.?soon|okay to not be okay|when life gives you|true beauty|alchemy of souls|doctor slump|romance|couple|\\bkiss"},
