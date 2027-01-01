@@ -4,7 +4,7 @@ import json, subprocess, sys
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import cv2, numpy as np
-import caps, mixer, onscreen, series, signatures, vibe_matcher
+import acts, caps, mixer, onscreen, series, signatures, vibe_matcher
 from common import FLASH
 
 SAID = "why would he do that in front of all these people right now when nobody asked him to say a single word".split()
@@ -41,23 +41,32 @@ def main(kind):
         p = {**base, "style": "kdrama_velocity", "channel": "channel_lumacue", "world": "lumacue", "title": "He warned them twice already.", "vibe": "dark_high_tension", "moods": [], "music": "auto", "setup": [at(t) for t in (2, 7, 12, 17)], "shots": [at(t) for t in range(22, 58, 4)]}
     else:
         f = footage(name, 16, kind != "meme"); cut = {"source": str(f), "start": .2, "end": 14.0}
-        p = {"stream": {**base, "preset": "streamer_hype", "style": "hype", "gate": "edges", "music": "auto", "hook_banner": "bro really thought nobody was recording", "climax_time": 10.0, "segments": [cut]},
+        p = {"stream": {**base, "preset": "streamer_hype", "style": "hype", "gate": "edges", "music": "auto", "hook_banner": "bro really thought nobody was recording", "climax_time": 9.0, "segments": [cut],
+                        "acts": {"fixed": True, "turn": 5.0, "cues": [{"t": .4, "text": "WALKS IN", "key": "WALKS", "color": "red"}, {"t": 2.8, "text": "NOBODY SAYS A WORD", "key": "NOBODY", "color": "yellow"}], "hot": [{"word": "nobody", "color": "red"}]}},
              "meme": {**base, "style": "wasted_meme", "caption": "bro really thought nobody was watching", "music": "auto", "punch": 10.0, "source": str(f), "segments": [{"start": .2, "end": 14.0}]},
-             "spoken": {**base, "channel": "channel_nearr", "title": "he said it far too late", "scene": "romance", "spoken": True, "vibe": "heartbreak_emotional", "music": "auto", "climax_time": 10.0, "segments": [cut]}}[kind]; short = ["--seconds", "8"] if kind != "meme" else []
+             "spoken": {**base, "channel": "channel_nearr", "title": "he said it far too late", "scene": "romance", "spoken": True, "vibe": "heartbreak_emotional", "music": "auto", "climax_time": 10.0, "segments": [cut]}}[kind]; short = ["--seconds", "8"] if kind not in ("meme", "stream") else []      # a clip in three acts is drawn to its end
     plan.write_text(json.dumps(p), encoding="utf-8")
     r = subprocess.run([sys.executable, str(ROOT / "tools/make_clip.py"), str(plan), "--no-qa", *short], cwd=ROOT, capture_output=True, text=True, encoding="utf-8", errors="replace"); ok("it was drawn", not r.returncode and out.exists(), r.stderr.strip()[-700:] if r.returncode else "")
     if bad: return 1
     v = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=width,height,avg_frame_rate:format=duration:format_tags", "-of", "json", str(out)], capture_output=True, text=True, check=True).stdout); s = v["streams"][0]; tags = {k.lower(): x for k, x in v["format"].get("tags", {}).items()}
     ok("1440x2560 at 60 fps", (s["width"], s["height"], s["avg_frame_rate"]) == (1440, 2560, "60/1"), f"{s['width']}x{s['height']} {s['avg_frame_rate']}"); ok("our own title, not the old one", tags.get("title") and "OLD" not in tags["title"] and tags.get("artist", "").startswith("@")); ok("the footage is credited in the file", "draw test" in tags.get("comment", ""))
     q = json.loads((ROOT / f"work/{name}.qa.json").read_text(encoding="utf-8")); light = lambda t: float(frame(out, t)[260:380].mean()); length = float(v["format"]["duration"]); print(f"      {length:.2f} s")
-    if kind != "wide":                                                       # the hook is there for four seconds, in its place, and then gone
-        a, b = (.17, .27) if kind in ("stream", "meme") else (.20, .33); white = lambda t: int((frame(out, t)[int(a * 640):int(b * 640), 36:324].min(2) > 238).sum()); u = next(u for u in q["ui"] if u["name"] in ("hook", "title", "header"))["box"]
+    if kind not in ("wide", "stream"):                                       # the hook is there for four seconds, in its place, and then gone
+        a, b = (.17, .27) if kind == "meme" else (.20, .33); white = lambda t: int((frame(out, t)[int(a * 640):int(b * 640), 36:324].min(2) > 238).sum()); u = next(u for u in q["ui"] if u["name"] in ("hook", "title", "header"))["box"]
         ok("the hook is there", white(2.0) > 400, white(2.0)); ok("the hook keeps the margins", u[0] >= .10 and u[2] <= .90 and u[1] >= .15 and u[3] <= .71, " ".join(f"{x:.2f}" for x in u))
         if kind != "spoken": ok("the hook is gone", white(4.6) < .2 * white(2.0), white(4.6))
     if kind in ("wide", "drama"): tail = last_pictures(out, length); part = [shares(x, frame(out, 0), tail[-7]) for x in tail[-4:]]; ok("the end flows into the start", part[-1][0] > .6 and part[-1][1] < .35 and part[-1][0] - part[0][0] > .25 and part[1][0] < part[2][0] < part[3][0], "share of the opening picture in the last four: " + " ".join(f"{a:.2f}" for a, _ in part))
     if kind == "meme":                                                       # raw and simple (user, 2027-01-01)
         src = frame(f, 2.2); x = frame(out, 2.0); mid = x[int(.34 * 640):int(.65 * 640)].reshape(-1, 3).mean(0); raw = src.reshape(-1, 3).mean(0); ok("the colours are those of the source", np.abs(mid - raw).max() < 7, f"{np.round(mid)} {np.round(raw)}")
         ok("no flash, no song, no words", not q.get("flash") and not q.get("music") and not q.get("subtitles")); y = (q["ui"][0]["box"][1] + q["ui"][0]["box"][3]) / 2; ok("the line stands at 22%", abs(y - .22) < .015, f"{y:.3f}"); ok("it starts with a capital", json.loads(plan.read_text(encoding="utf-8"))["caption"][0].islower() and onscreen.sentence("bro i saw it") == "Bro I saw it")
+    elif kind == "stream":                                                   # three acts (user, 2027-01-01)
+        d = q.get("acts") or {}; ok("it has three acts", d.get("turn") and d.get("still") and len(d.get("cues", [])) == 2, str(d)); turn, still = d.get("turn") or 5, d.get("still") or length - 1.2
+        ok("no flash of the climax and no line at the top", not q.get("flash") and not any(u["name"] in ("hook", "header") for u in q["ui"])); ok("the last 1.2 seconds", abs(length - still - acts.HOLD) < .06, f"{length - still:.2f}")
+        L = [light(turn + k / 60 - .004) for k in (-4, 1, 40)]; ok("a white flash at the turn", L[1] > L[0] + 50 and L[1] > L[2] + 40, " ".join(f"{i:.0f}" for i in L))
+        pale = lambda t: float(np.ptp(frame(out, t).astype(int), axis=2).mean()); ok("act 1 is paler", pale(turn - 1.2) < .93 * pale(turn + 1.2), f"{pale(turn - 1.2):.0f} {pale(turn + 1.2):.0f}")
+        fine = lambda t: float(cv2.Laplacian(cv2.cvtColor(frame(out, t), cv2.COLOR_BGR2GRAY), cv2.CV_64F)[40:250].std()); ok("it stops in a blur and clears", fine(still + .15) < .6 * fine(still + .95), f"{fine(still + .15):.0f} {fine(still + .95):.0f}")
+        mid = lambda t: int((frame(out, t)[270:345, 145:215].min(2) > 225).sum()); ok("the skull stands there", mid(still + .95) > 900, mid(still + .95))
+        if (ROOT / "temp").is_dir(): cv2.imwrite(str(ROOT / "output/check/stream_sheet.jpg"), cv2.hconcat([frame(out, t) for t in (1.3, 4.2, turn + .03, turn + 1.5, still + .1, still + .95)]))
     elif kind in ("spoken", "drama"): ok("no flash before a drama", not q.get("flash")); kind == "drama" or ok("words may stand on it", q.get("spoken") is True)
     else:
         x = q.get("flash") or 0; ok("the payoff comes first", abs(x - FLASH) < .02, x); L = [light(x + k / 60 - .004) for k in (-3, 0, 1, 4)]; ok("two white frames", L[1] > L[0] + 40 and L[1] > L[2] > L[3], " ".join(f"{i:.0f}" for i in L))
@@ -67,9 +76,9 @@ def main(kind):
     elif kind in ("wide", "spoken", "drama"):                                # the whole wide picture on pure black (user, 2027-01-01)
         x = frame(out, 6.0); ok("pure black above and below the picture", x[:60].max() < 12 and x[-120:].max() < 12 and x[225:415].mean() > 20, f"{x[:60].max()} {x[-120:].max()}"); ok("its maker says so", q.get("boxed") is True)
     if kind in ("stream", "spoken"):
-        T = [l for l in (ROOT / f"work/{name}.ass").read_text(encoding="utf-8-sig").splitlines() if l.startswith("Dialogue: 2") and ",caption," in l]; ok("words, one at a time", len(T) >= 5, len(T)); y = round(onscreen.places(p)["y"] * 1920); ok("in their place", T and all(f",{y})" in l for l in T), y)
+        T = [l for l in (ROOT / f"work/{name}.ass").read_text(encoding="utf-8-sig").splitlines() if l.startswith("Dialogue: 2") and ",caption," in l]; ok("words, one at a time", len(T) >= 4, len(T)); y = round(onscreen.places(p)["y"] * 1920); ok("in their place", T and all(f",{y})" in l for l in T), y)
         if kind == "spoken": ok("the title is gone before the first word", T and min(float(l.split(",")[1].split(":")[-1]) for l in T) >= onscreen.GONE - .01)
-        else: ok("no word over the flash", T and min(float(l.split(",")[1].split(":")[-1]) for l in T) >= FLASH - .01)
+        else: C = [float(l.split(",")[1].split(":")[-1]) for l in T if ",C,caption" in l]; ok("the spoken words begin with act 2", C and min(C) >= turn - .06, min(C, default=""))
     if kind in ("stream", "meme"): ok("it belongs to a series", q.get("series") in [r["id"] for r in series.rows("channel_doomroast")], q.get("series"))
     ok("the locked signatures", not signatures.drift(), "; ".join(signatures.drift()))
     ok("loudness", abs(mixer.lufs(mixer.read(out)) + 14) < 2.5, f"{mixer.lufs(mixer.read(out)):.1f} LUFS")

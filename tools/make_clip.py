@@ -7,7 +7,7 @@ import cv2, numpy as np
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parent.parent)]
 import caps, look, mixer, onscreen, speech as talk, story_gate, style
 import hud as overlays
-import branding, cover_maker, hook_lab, promo, routing, series, signatures
+import acts, branding, cover_maker, hook_lab, promo, routing, series, signatures
 import beat_physics, hook_optimizer, notify, split_hook, sponsor
 from common import CAS, FLASH, FONTS, LOOP, POP, SWS, master, payoff_first, rate, tags
 from caps import key
@@ -145,8 +145,9 @@ def main():
     climax = p.get("climax_time"); cs = p.get("climax_seg", next((i for i, s in enumerate(p["segments"]) if climax is not None and s["start"] <= climax < s["end"]), None)); cold = p.get("hook_cold_open")
     if cold:
         s = p["segments"][cs or 0]; st = cold.get("start", (climax if climax is not None else s["end"]) - 1.1); piece("cold", -1, s, st, st + cold.get("dur", 1.5)); piece("freeze", -1, s, st, st + cold.get("freeze", .4))
+    three = onscreen.three_acts(p) and a.mode != "ranking"                   # a streamer or IRL clip told in three acts (tools/acts.py; user, 2027-01-01): it begins with its setup, without a flash of the climax
     ahead = None                                                           # Doomroast (user, 2026-12-31): the action of the climax for 0.75 s, a white flash of two frames, then the video from its start
-    if not cold and climax is not None and cs is not None and branding.channel_of(p) == "channel_doomroast" and not (p.get("ranks") or p.get("four_acts") or p.get("variant")) and p.get("flash_first", True):
+    if not cold and climax is not None and cs is not None and branding.channel_of(p) == "channel_doomroast" and not (p.get("ranks") or p.get("four_acts") or p.get("variant") or three) and p.get("flash_first", True):
         s = p["segments"][cs]; f, o = src_of(s); ahead = payoff_first(climax, p["segments"][0]["start"] if src_of(p["segments"][0]) == (f, o) else climax - 99, sum(q["end"] - q["start"] for q in p["segments"]), [(w["s"] + o, w["e"] + o) for w in info[f][1]])
         if ahead is not None and ahead + FLASH <= s["end"]: piece("ahead", -1, {**s, "mute": True, "see": None, "smooth": False}, ahead, ahead + FLASH)
         else: ahead = None
@@ -165,11 +166,44 @@ def main():
     def to_out(t, seg=None):
         for q in P:
             if q["kind"] == "main" and (seg is None or q["seg"] == seg) and q["a"] - .02 <= t < q["b"]: return q["at"] + max(0, t - q["a"]) / q["speed"]
-    total = layout(); co = to_out(climax, cs) if climax is not None else None; cut = p.get("music_cutout"); ct = (cut.get("t", climax) if isinstance(cut, dict) else climax) if cut else None; at_climax = cut and ct == climax
+    total = layout(); D = None; pin, pin_seg, pins = climax, cs, []           # pin: the moment of the footage on which the song's drop lands
+    def heard():
+        W = []
+        for k, q in enumerate(P):
+            if q["kind"] != "main": continue
+            for w in info[q["src"]][1]:
+                s, e = w["s"] + q["offset"], w["e"] + q["offset"]
+                if q["a"] <= (s + e) / 2 < q["b"]: W.append({**w, "piece": k, "s": q["at"] + max(0, s - q["a"]) / q["speed"], "e": q["at"] + (e - q["a"]) / q["speed"]})
+        return W
+    def pinned():
+        """Where the drop lands on the clip's clock. A cut that moved onto a beat may have gone a little past the turn: then the turn is that cut."""
+        x = to_out(pin, pin_seg) if pin is not None else None
+        return x if x is not None or not D else min((e for q in P if q["kind"] == "main" and q["seg"] == pin_seg for e in (q["at"], q["at"] + q["n"] / fps)), key=lambda e: abs(e - D["turn"]))
+    def source(t):
+        """The footage at second t of the clip: (its second on the clock of the plan, the segment, the piece)."""
+        q = next((q for q in P if q["kind"] == "main" and q["at"] <= t < q["at"] + q["n"] / fps), None); return (q["a"] + (t - q["at"]) * q["speed"], q["seg"], q) if q else None
+    if three and P:                                                        # it stops on its last word (or on the climax, when that comes later) and stands still there
+        W_ = heard(); q = P[-1]; last = max((w["e"] for w in W_ if w["piece"] == len(P) - 1), default=None); stop = [q["a"] + (last - q["at"]) * q["speed"] + .3] if last is not None else []
+        if climax is not None and q["a"] <= climax < q["b"]: stop.append(climax + 1.5)
+        if stop and q["a"] + 1 < max(stop) < q["b"] - .1: q["b"] = max(stop); total = layout()
+        def look_at(times):
+            O = []
+            for t in times:
+                g = source(t)
+                if g: O += [(t, x) for x in frames(g[2]["src"], g[0] - g[2]["offset"], 1, 30, 640, 360)]
+            return O
+        D = acts.direct(p, name, heard(), to_out(climax, cs) if climax is not None else None, total, look_at)
+        if D and source(D["turn"]):
+            pin, pin_seg = source(D["turn"])[:2]; pins = [(c, *source(c["t"])[:2]) for c in D["cues"] if source(c["t"])]
+            if total + acts.HOLD <= 58: q = P[-1]; piece("stamp", q["seg"], p["segments"][q["seg"]], q["b"], q["b"] + acts.HOLD)
+            total = layout()
+            if D["cues"] and p.get("hook_banner"): p["title"] = p.get("title") or p["hook_banner"]; p["hook_banner"] = None      # the directions stand there instead: never two texts at once
+        else: D = None
+    co = to_out(climax, cs) if climax is not None else None; po = pinned(); cut = None if D else p.get("music_cutout"); ct = (cut.get("t", climax) if isinstance(cut, dict) else climax) if cut else None; at_climax = cut and ct == climax
 
     # ---- music and beat alignment: the drop lands on the climax, and cuts move onto beats
     music = None; snaps = 0; hold = .9
-    want = p.get("music"); anchor = (co + (hold if at_climax else 0)) if co is not None else total * .6
+    want = p.get("music"); anchor = (po + (hold if at_climax else 0)) if po is not None else total * .6
     clean = p.get("layout") == routing.LAYOUT
     import vibe_matcher
     if want in (None, "off"): want = "auto"            # no video goes out with its raw sound alone (user, 2026-12-31)
@@ -183,18 +217,22 @@ def main():
         if p.get("beat_snap", True):
             def ok(q, side, new):                                          # never cut through a word
                 ws = info[q["src"]][1]; return not any(w["s"] + q["offset"] + .03 < new < w["e"] + q["offset"] - .03 for w in ws) and .3 < (q["b"] - new if side == "a" else new - q["a"])
-            c = next((i for i, q in enumerate(P) if co is not None and q["kind"] == "main" and q["seg"] == cs and q["a"] <= climax < q["b"]), len(P) - 1 if co is None else 0); near = lambda x, g: g[np.abs(g - x).argmin()] - x
+            c = next((i for i, q in enumerate(P) if po is not None and q["kind"] == "main" and q["seg"] == pin_seg and q["a"] <= pin < q["b"]), len(P) - 1 if po is None else 0); near = lambda x, g: g[np.abs(g - x).argmin()] - x
             for i in range(c, 0, -1):                                      # before the climax: count back from it
                 q = P[i]
                 if not q["trans"]: continue
-                layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; d = near(q["at"], mixer.hit_grid(music[0], beat, music[2] + anchor - an, total + 2)); new = q["a"] + d * q["speed"]
+                layout(); po = pinned(); an = po + (hold if at_climax else 0) if po is not None else anchor; d = near(q["at"], mixer.hit_grid(music[0], beat, music[2] + anchor - an, total + 2)); new = q["a"] + d * q["speed"]
                 if abs(d) <= .18 and slide(P[i - 1], q, "a", new, ok): snaps += 1
             for i in range(c + 1, len(P)):                                 # after it: stretch or trim the piece before the cut
                 q = P[i]; b4 = P[i - 1]
                 if not q["trans"]: continue
-                layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; d = near(q["at"], mixer.hit_grid(music[0], beat, music[2] + anchor - an, total + 2)); new = b4["b"] + d * b4["speed"]
+                layout(); po = pinned(); an = po + (hold if at_climax else 0) if po is not None else anchor; d = near(q["at"], mixer.hit_grid(music[0], beat, music[2] + anchor - an, total + 2)); new = b4["b"] + d * b4["speed"]
                 if abs(d) <= .18 and slide(b4, q, "b", new, ok): snaps += 1
-        total = layout(); co = to_out(climax, cs) if climax is not None else None; an = co + (hold if at_climax else 0) if co is not None else anchor; music = (music[0], beat, music[2] + anchor - an)
+        total = layout(); co = to_out(climax, cs) if climax is not None else None; po = pinned(); an = po + (hold if at_climax else 0) if po is not None else anchor; music = (music[0], beat, music[2] + anchor - an)
+    still_at = None
+    if D:                                                                  # the cuts may have moved a little: the turn and the directions move with them
+        D["turn"] = po; still_at = next((q["at"] for q in P if q["kind"] == "stamp"), None)
+        for c, t, g in pins: d = (to_out(t, g) if to_out(t, g) is not None else c["t"]) - c["t"]; c["t"], c["end"] = max(.1, c["t"] + d), min(po - .08, c["end"] + d)
     if a.seconds: total = min(total, a.seconds)
     grid = mixer.beat_grid(music[1], music[2], total) if music else None; real = mixer.hit_grid(*music, total) if music else None      # real: the kicks and snares themselves
     def snap(t): return float(real[np.abs(real - t).argmin()]) if t is not None and real is not None and len(real) and p.get("beat_snap", True) and np.abs(real - t).min() <= .18 else t
@@ -208,14 +246,15 @@ def main():
         return sorted(o, key=lambda q: q[0])
 
     # ---- words on the clip's clock
+    work_ = ROOT / "work"; work_.mkdir(exist_ok=True)
     words = []
     for k, q in enumerate(P):
-        if q["kind"] in ("freeze", "ahead"): continue
+        if q["kind"] in ("freeze", "ahead", "stamp"): continue
         for w in info[q["src"]][1]:
             s, e = w["s"] + q["offset"], w["e"] + q["offset"]
             if q["a"] <= (s + e) / 2 < q["b"]: words.append({"w": p.get("fix", {}).get(w["w"], w["w"]), "piece": k, "lim": q["at"] + q["n"] / fps, "s": q["at"] + max(0, s - q["a"]) / q["speed"], "e": min(q["at"] + q["n"] / fps, q["at"] + (e - q["a"]) / q["speed"])})
     words = [w for w in words if w["s"] < total]; loop = not a.seconds and p.get("loop", True)
-    if loop: total -= max(0, int(fps * min(LOOP, total - max(max((w["e"] for w in words), default=0) + 1.0, (co or 0) + 2.0)))) / fps      # it stops in the middle of the movement and the first picture follows (user, 2026-12-31), but never within a second of the last word or the climax
+    if loop and not D: total -= max(0, int(fps * min(LOOP, total - max(max((w["e"] for w in words), default=0) + 1.0, (co or 0) + 2.0)))) / fps      # it stops in the middle of the movement and the first picture follows (user, 2026-12-31), but never within a second of the last word or the climax
     colors = {key(k): v for k, v in p.get("colors", {}).items()}; hype = {}
     for L in [p.get("hype_words", [])] + [s.get("hype_words", []) for s in p["segments"]]: hype.update({key(k): v for k, v in (L.items() if isinstance(L, dict) else [(x, "red" if i % 2 == 0 else "green") for i, x in enumerate(L)])})
 
@@ -240,6 +279,8 @@ def main():
             n = int((y - x) / R["cut_every"]); jumps += [x + (y - x) * k / (n + 1) for k in range(1, n + 1)]
         jumps = sorted(snap(x) for x in jumps)
     exposures = [x for x, _ in events("exposures")]
+    if D:                                                                  # act 1 is calm; the turn comes closer like a second camera; the colours of tools/acts.py replace the beat flashes
+        flashes, exposures = [], []; quiet = lambda L: [x for x in L if x > D["turn"] + .5 and (still_at is None or x < still_at)]; punch = sorted([*quiet(punch), D["turn"]]); jumps, shakes = quiet(jumps), quiet(shakes)
     pulse = R.get("pulse"); pulse_at = []                                   # a calm preset: no bursts or beat flicker, one soft push-in on the climax
     if pulse: flashes, exposures = [], []; pulse_at = [co] if co is not None and co < total else []
     tight = p.get("max_zoom", 1.02 if p.get("ranks") else None)             # a ranking keeps the natural framing: 100% to 102%, never more
@@ -281,18 +322,23 @@ def main():
         if ahead is not None: cues.append((P[1]["at"], "riser_1s", -16))   # it rises under the flash and hits on the white frames
         if freeze: cues += [(freeze["at"], "riser_1s", -13), (freeze["at"], "boom", -8)]
         cues += [(x, "boom" if r == 1 else "ding", -12 if r == 1 else -16) for x, r, _ in ranks]
+    bed = None; strong = []
+    if D:
+        strong = acts.write(work_ / f"{name}.ass", D, [w for w in words if not D["cues"] or w["s"] >= D["turn"] - .05], still_at or total, {**{k: c for k, c in hype.items() if c in acts.TONES}, **D["hot"]}); bed = acts.underscore(D["turn"], SR); cutout = (0, max(0, D["turn"] - .02))
+        cues = [(q["at"], CUT_SOUND[q["trans"]], -15) for q in P if q["trans"] in CUT_SOUND] + [(x, q["sound"], q.get("db", -11)) for x, q in events("sfx")] + [(D["turn"], "riser_1s", -15), (D["turn"], "sub_drop", -7), (D["turn"], "impact", -11)] + [(x, "impact", -18) for x, _ in strong] + ([(still_at, "boom", -6), (still_at, "sub_drop", -6)] if still_at is not None else [])
     if clean: import dsp, zlib; cues = [(x, n, d - 4) for x, n, d in dsp.snap(co if co is not None else .6 * total, (), (), zlib.crc32(name.encode()))]      # one quiet riser into the drop and one hit on it, nothing else
     cues += signatures.cue(branding.channel_of(p), co)                        # the short sound of the account (config/brand_signatures.json)
     cues = [q for q in cues if q[0] < total]; P = [q for q in P if q["at"] < total]
     for q in P: q["n"] = min(q["n"], int(round((total - q["at"]) * fps)))
-    drop = to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16))), clean, co, loop); loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75), loop=loop)
+    drop = still_at if D else to_out(p["music_drop"]) if p.get("music_drop") is not None else None; work = ROOT / "work"; work.mkdir(exist_ok=True); sound, log = mixer.mix(P, words, cues, total, music, cutout, drop, (-22, -13) if clean else tuple(R.get("music_db", (-26, -16))), clean, co, loop, bed); loud = mixer.finish(sound, work / f"{name}.wav", limit=R.get("limit", .75), loop=loop)
     (work / f"{path(p.get('out', f'output/{name}.mp4')).stem}.words.json").write_text(json.dumps(phrases(words), ensure_ascii=False), encoding="utf-8")      # for global_twin.py
     if p.get("subtitle_twin"): words = split(p["subtitle_twin"])          # translated subtitles; cuts and effects stay as they were
     behind = [look.BehindText(p["hook"], freeze["at"] + freeze["n"] / fps if freeze else 0, 2.6)] if p.get("text_behind_subject") and p.get("hook") else []; h0 = freeze["at"] + freeze["n"] / fps if freeze else 0
     if talky and not words: sys.exit(f"{p['preset']} needs spoken words for its captions, and none were found in the chosen moments. Pick moments with talking.")
     said_ = words if talky or p.get("captions", True) else []
     if clean and said_ and routing.title(p.get("title"), p.get("vibe"), branding.channel_of(p)): said_ = [w for w in said_ if w["s"] >= hook_end]      # NEARR with real speech: the line first, then the words in the same place, never both
-    place = onscreen.places(p); caps.write(work / f"{name}.ass", said_, total, hype, labels, None if behind else p.get("hook"), (h0, min(total, h0 + onscreen.GONE)), p.get("page"), hyped, p.get("caption_y", caps.CAPTION_Y), banner, place["accent"], place)
+    place = onscreen.places(p)
+    if not D: caps.write(work / f"{name}.ass", said_, total, hype, labels, None if behind else p.get("hook"), (h0, min(total, h0 + onscreen.GONE)), p.get("page"), hyped, p.get("caption_y", caps.CAPTION_Y), banner, place["accent"], place)
     print(f"{total:.1f}s, {len(P)} pieces, sound {loud:.1f} LUFS" + (f", {music[0].name} at {music[1]['bpm']} BPM, {snaps} cuts and events moved onto beats, climax {co and round(co, 2)}" if music else "") + (f", music silent {cutout[0]:.2f}-{cutout[1]:.2f}" if cutout else ""), flush=True)
 
     # ---- picture
@@ -306,12 +352,13 @@ def main():
     out = path(p.get("out", f"output/{name}.mp4")); out.parent.mkdir(parents=True, exist_ok=True); vig = look.Vignette() if p.get("vignette", hyped) else None; speech = np.zeros(int(total * fps) + 2, bool); t1 = time.time(); shot = None
     for w in words: speech[int(w["s"] * fps):int(w["e"] * fps) + 3] = True
     logo = sponsor.logo(); pip = None; pip_x, pip_y = int(36 * U), int((.40 if p.get("ranks") else .16) * H)        # a ranking keeps its leaderboard on top
-    if split_hook.wanted(p, co):
+    if not D and split_hook.wanted(p, co):
         r_at = co + .3; q = next((q for q in P if q["kind"] == "main" and q["at"] <= r_at < q["at"] + q["n"] / fps), None)
         if q: pip = split_hook.card(split_hook.grab(q["src"], q["a"] - q["offset"] + (r_at - q["at"]) * q["speed"]))
     blur_at = {q["at"]: q["trans"] == "vblur" for q in P if q["trans"] in ("whip", "vblur")}                 # whip cuts and rank switches get a short motion blur
     blur_at.update({x: False for x, _, _ in ranks if x > 0 and x not in blur_at})
     enc = subprocess.Popen(["ffmpeg", "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "bgr24", "-s", f"{W}x{H}", "-r", f"{fps:.5f}", "-i", "-", "-i", f"{name}.wav", "-vf", f"ass={name}.ass:fontsdir=../{FONTS.relative_to(ROOT).as_posix()}", "-sws_flags", SWS, *master(), "-c:a", "aac", "-b:a", "192k", "-ar", str(SR), *tags(clip_title, branding.handle(p), p.get("credit")), "-movflags", "+faststart", "-shortest", str(out)], stdin=subprocess.PIPE, cwd=work)
+    pic = acts.skull() if still_at is not None else None
     film = onscreen.Loop(lambda img: enc.stdin.write(np.ascontiguousarray(img).tobytes()), loop)
     import speaker
     grade = p.get("tune", {}).get("grade"); table = f"lut3d={style.lut(grade)}" if grade else POP      # one look for every preset; "tune" is only for tests
@@ -319,6 +366,7 @@ def main():
         safe = 0; sw, sh, _ = info[q["src"]][0]; dh = min(sh, 2160) // 2 * 2; own = info[q["src"]][0][2]; own = own if own <= 60.5 else own / 2; dw = int(round(sw * dh / sh / 2) * 2); shown = q["a"] if q.get("see") is None else q["see"]; st = shown - q["offset"];      # see: the picture of another moment (a listener) while the voices run on
         nxt = P[k + 1] if k + 1 < len(P) else None; f0 = int(round(q["at"] * fps))
         if q["kind"] == "freeze": base = look.frozen(shot); src = (base for _ in range(q["n"])); cx = None
+        elif q["kind"] == "stamp": src = acts.ending(shot, q["n"], fps); cx = None
         else:
             ah = int(960 * sh / sw / 2) * 2; half = 2 if fps > 31 else 1; m = -(-q["n"] // half); cx = speaker.crop_path(frames(q["src"], st, m, fps / half, 960, ah, speed=q["speed"]), m, fps / half, 960, ah, q["focus"], speech[f0:f0 + q["n"]][::half], start=shown, speed=q["speed"], far=bool(p.get("scene"))); cx = [cx[min(m - 1, i // half)] for i in range(q["n"])]
             for i in range(1, q["n"] - 1, 2):                              # 60 fps: the camera path is made at 30, fill in between
@@ -343,8 +391,9 @@ def main():
                 beat = (t - co) * 30 + 1e-3 if music and co is not None else -1; z = 1 + .03 * (1 - int(beat) / 3) if 0 <= beat < 3 else 1.0; room = z - 1
                 mx, my = float(np.clip(qx, -room * view[0] / 2, room * view[0] / 2)), float(np.clip(qy, -.58 * room * view[1], .42 * room * view[1])); qx = qy = 0
             if near: z = max(z, 1 + .07 * max(beat_physics.push(t - x) for x in near))
-            img = look.warp(fr, 1.0 if natural else 1.04 + .05 * i / q["n"], mx, my) if cx is None and not box else look.reframe(fr, .5 if cx is None else cx[min(i, len(cx) - 1)], z, mx + qx, my + qy, 1, view)
+            img = fr if q["kind"] == "stamp" else look.warp(fr, 1.0 if natural else 1.04 + .05 * i / q["n"], mx, my) if cx is None and not box else look.reframe(fr, .5 if cx is None else cx[min(i, len(cx) - 1)], z, mx + qx, my + qy, 1, view)
             if cx is not None: shot = img
+            if D and t < D["turn"] - .004: img = acts.moody(img)
             if box: canvas = np.zeros((H, W, 3), np.uint8); canvas[y0:y1] = img; img = canvas
             if peak_img is None and t >= peak: peak_img = img.copy()              # clean picture for the cover
             if q["trans"]: img = look.transition(img, q["trans"], t - q["at"])
@@ -359,10 +408,12 @@ def main():
             img = look.flash(img, t, flashes, fps)
             for x in exposures:                                             # short white burst, like an over-exposed frame
                 if 0 <= t - x < .12: k = .75 * (1 - (t - x) / .12); img = cv2.addWeighted(img, 1 - k, np.full_like(img, 255), k, 0)
+            if D: img = acts.over(img, t, D["turn"], strong)
             if box: img = img.copy(); img[:y0] = 0; img[y1:] = 0           # effects stay inside the frame; the margins stay pure black
             if card: img = img.copy(); onscreen.draw(img, card[0], card[1] + card[0].shape[1] / 2, card[2] + card[0].shape[0] / 2, t, hook_end)
             if top_text or mark is not None or logo or pip is not None or hud or badge and t >= badge.at or debate and t >= debate.at or any(s.at <= t < s.end for s in stickers): img = img.copy()
             if hud: hud.draw(img, t)
+            if q["kind"] == "stamp": img = img.copy(); acts.stamp(img, pic, t - q["at"])
             for s in stickers: s.draw(img, t)
             if badge: badge.draw(img, t)
             if debate: debate.draw(img, t)
@@ -386,7 +437,7 @@ def main():
     for key_ in dict.fromkeys((s.get("rank"), str(src_of(s)[0])) for s in p["segments"]):
         g = [s for s in p["segments"] if (s.get("rank"), str(src_of(s)[0])) == key_]; f, o = src_of(g[0])
         if p.get("gate") != "off": cut_words += [x for x in story_gate.edge_problems([[s["start"], s["end"]] for s in g], [{**w, "s": w["s"] + o, "e": w["e"] + o} for w in info[f][1]]) if "word" in x]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "stream": onscreen.streamer(p), "source_least": __import__("quality_gate").least_lines(p), "layout": p.get("layout"), "caption_bottom": place["bottom"], "boxed": bool(box), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"ass": f"{name}.ass", "ui": ui, "cuts": [round(q["at"], 3) for q in P if q["trans"]], "beats": [round(float(x), 3) for x in grid] if grid is not None else [], "story": story, "gate": p.get("gate", "strict"), "edge_problems": cut_words, "source_height": min(max(info[q["src"]][0][1], info[q["src"]][0][0] * 9 // 16 if box else 0) for q in P), "preset": p.get("preset"), "stream": onscreen.streamer(p), "source_least": __import__("quality_gate").least_lines(p), "layout": p.get("layout"), "caption_bottom": place["bottom"], "boxed": bool(box), **({"flash": round(P[1]["at"], 3)} if ahead is not None else {}), "spoken": bool(clean and said_), **({"acts": {"turn": round(D["turn"], 3), "still": still_at and round(still_at, 3), "cues": [c["text"] for c in D["cues"]], "washes": strong}} if D else {}), "film": natural and p.get("scene") != "couples", "music": Path(music[0]).resolve().relative_to(ROOT).as_posix() if music and Path(music[0]).resolve().is_relative_to(ROOT) else None, "peak": round(peak, 2), "title": clip_title, "series": part}, ensure_ascii=False), encoding="utf-8")
     cover = cover_maker.make(out, clip_title, clean=peak_img)
     print("cover made" if os.environ.get("GITHUB_ACTIONS") else f"title: {clip_title}\ncover: {cover}"); (work / f"{name}.wav").unlink(); print("sounds:", ", ".join(f"{t}s {n}" for t, n in log)); print(f"DONE {out} in {time.time() - t0:.0f}s ({(time.time() - t1) / total:.1f}s per second of video)")
     if not a.no_qa and not a.seconds:

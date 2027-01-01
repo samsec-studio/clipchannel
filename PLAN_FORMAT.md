@@ -89,7 +89,7 @@ Cuts, punches, shakes and flashes move to the nearest beat when one is within 0.
 8-18 seconds, 1080p source or better. A white bar only as tall as the caption, a hairline, then the clip with a 110% crop on the speaker and one 1.08x punch at `"punch"`.
 Caption: 4-7 words, written for this scene, no label before it, lowercase or a normal sentence, never in capitals, at most one emoji and only at the end, no filler (`caption_linter.py`).
 Quiet before the action (up to 0.4 s) and the tail of the shot before are trimmed, and the clip ends 0.3 s after the punch; `"auto_trim": false` keeps your times.
-Word captions come by themselves where English is really spoken; `"force_subtitles"` true or false decides it by hand. `"flash_first": false` leaves out the 0.75 s of the punch at the start. `"keep_whole": true` shows another person's post uncropped, so their mark stays.
+Word captions come by themselves where English is really spoken; `"force_subtitles"` true or false decides it by hand. `"flash_first": false` leaves out the 0.75 s of the punch at the start. Streamer clips on Doomroast are told in three acts (`"acts"`, see CLAUDE.md); `"acts": false` gives the older look with a line at the top. `"keep_whole": true` shows another person's post uncropped, so their mark stays.
 
 ## Extra keys
 - `"reaction_pip": true` — a small card with the coming reaction for the first 1.4 s (only when the climax is after 4 s).

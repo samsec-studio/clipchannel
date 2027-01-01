@@ -61,7 +61,7 @@ def ask_ai(picture):
 
 def review(f, quiet=False, ai=True):
     f = Path(f); F = frames(f); side = ROOT / f"work/{f.stem}.qa.json"; q = json.loads(side.read_text(encoding="utf-8")) if side.exists() else {}
-    ass = ROOT / f"work/{q['ass']}" if q.get("ass") else None; words = qa_check.caption_boxes(ass, len(F) * STEP) if ass and ass.exists() else []
+    ass = ROOT / f"work/{q['ass']}" if q.get("ass") else None; words = qa_check.caption_boxes(ass, len(F) * STEP) if ass and ass.exists() and not q.get("acts") else []      # a clip in three acts has its words in the middle, also over a face: wanted (user, 2027-01-01)
     seen_at = [(i * STEP, look.faces(img)) for i, img in enumerate(F)]; hit = clashes(seen_at, words or [], q.get("ui", [])); touch = clashes(seen_at, words or [], q.get("ui", []), True); near = tight(seen_at) if q.get("film") else 0
     flat = float(np.median([cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).std() for img in F])) if len(F) else 0
     bad = [f"{k} on a face from {v[0]:.1f}s ({len(v) * STEP:.1f}s in all)" for k, v in hit.items()] + ([f"flat picture (contrast {flat:.0f})"] if flat < 25 else []) + ([f"tight face close-ups in {near:.0%} of the clip"] if near > MOST_TIGHT else []) + stuck(f)

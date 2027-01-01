@@ -99,12 +99,12 @@ def hush(x, drop, before=.12, after=1.0):
     if drop is None: return x
     t = np.arange(len(x)) / SR - drop; return x * np.clip(np.maximum((-before - t) / .08, (t - after) / .35), 0, 1).astype(np.float32)[:, None]
 
-def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, music_db=(-26, -16), led=False, hit=None, loop=False):
-    """led: the song leads (Lumacue and NEARR): words stay clear over it, everything else of the footage (crowd, wind, applause) steps back to -24 LUFS and is silent on the drop (hit)."""
+def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, music_db=(-26, -16), led=False, hit=None, loop=False, bed=None):
+    """bed: a quiet layer of our own under the opening (tools/acts.py), lower still while somebody talks. led: the song leads (Lumacue and NEARR): words stay clear over it, everything else of the footage (crowd, wind, applause) steps back to -24 LUFS and is silent on the drop (hit)."""
     if not music: raise ClipRejectedError("Not rendered: no verified song, and no video goes out with its raw sound alone.")
     N = int(total * SR); voice = np.zeros((N, 2), np.float32); f = int(.006 * SR); r = np.linspace(0, 1, f)[:, None]; groups = {}
     for p in pieces:
-        if p["kind"] == "freeze" or p.get("mute"): continue
+        if p["kind"] in ("freeze", "stamp") or p.get("mute"): continue
         v = read(p["src"], p["a"] - p["offset"], p["b"] - p["a"], p["speed"]); i = int(p["at"] * SR); v = v[:max(0, min(N - i, int(p["n"] / p["fps"] * SR)))]
         if len(v) < 2 * f: continue
         v[:f] *= r; v[-f:] *= r[::-1]; groups.setdefault(p["seg"], []).append((i, v))
@@ -121,6 +121,7 @@ def mix(pieces, words, cues, total, music=None, cutout=None, music_drop=None, mu
     talk = np.interp(np.arange(N) / SR * 100, np.arange(n), envelope(act, .04, .22)) if not led else talking(words, N) if words else np.zeros(N); out = voice * db(-3 - 7 * (1 - talk))[:, None] if led else voice.copy()
     if led and hit is not None and not talk[int(max(0, hit - .1) * SR):int((hit + 1) * SR)].any(): out = hush(out, hit)
     out += song_layer(music, total, talk, music_db, cutout, music_drop, loop)
+    if bed is not None: k = min(N, len(bed)); out[:k] += bed[:k] * (db(np.clip(-20 - lufs(bed), -30, 20)) * db(-6 * talk[:k]))[:, None]
     lib = json.loads((AUDIO / "library.json").read_text(encoding="utf-8")); used = {}; log = []
     for at, name, level in sorted(cues, key=lambda q: q[0]):
         if isinstance(name, dict): o = name                                # one effect of dsp.snap, chosen already

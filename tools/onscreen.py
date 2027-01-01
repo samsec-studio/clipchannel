@@ -24,6 +24,8 @@ SHORT = {"I", "TV", "UK", "US", "USA", "EU", "UAE", "UFC", "MMA", "NBA", "NFL", 
 PLAIN = {"y": LOW_Y, "lowest": LOWEST, "bottom": BOTTOM, "handle": HANDLE_Y, "outline": 3, "step": .13}
 STREAM = {"y": .68, "lowest": .70, "bottom": .74, "handle": .78, "outline": 7, "step": .07, "accent": "#FFE600"}      # bottom: where a tilted line may end, still clear of the handle
 
+ACTS = {"y": .50, "lowest": .50, "bottom": .62, "handle": .78, "outline": 3, "step": .07, "accent": "#FFE600"}      # streamer and IRL clips told in three acts (tools/acts.py; user, 2027-01-01): every word in the middle of the picture
+
 BOX = (.341796875, .658203125)                                                # the whole 16:9 picture in the middle of black: 810 of 2560 lines (user, 2027-01-01)
 BOXED = {"y": .688, "lowest": .688, "bottom": .725, "handle": UNDER_Y, "outline": 3, "step": .13, "title": .265}      # words, line and handle stand on the black, never on the picture
 
@@ -32,11 +34,14 @@ def streamer(plan):
     """Is it a full-screen clip of a streamer or creator on Doomroast? Film scenes, memes and the two other accounts keep their own look."""
     import branding
     return plan.get("style") == "hype" and plan.get("preset") in (None, "streamer_hype") and plan.get("scene") in (None, "skit") and not plan.get("page") and branding.channel_of(plan) == "channel_doomroast"
+def three_acts(plan):
+    """Is it one of the clips that are told in three acts (tools/acts.py): a single moment of a streamer, not a ranking?"""
+    return streamer(plan) and plan.get("acts") is not False and not (plan.get("ranks") or plan.get("variant") or plan.get("hook_cold_open") or any("rank" in s for s in plan.get("segments") or []))
 def places(plan):
     """Where the words and the handle of this plan stand, and how the spoken word looks."""
     import branding, routing
     if routing.letterbox(plan): return {**BOXED, "accent": accent(branding.channel_of(plan))}
-    return STREAM if streamer(plan) else {**PLAIN, "accent": accent(branding.channel_of(plan))}
+    return ACTS if three_acts(plan) else STREAM if streamer(plan) else {**PLAIN, "accent": accent(branding.channel_of(plan))}
 
 # ---------------------------------------------------------------- letters
 def _bare(w): return re.sub(r"[^A-Za-z0-9]", "", w)

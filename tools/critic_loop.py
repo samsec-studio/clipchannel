@@ -16,6 +16,11 @@ CI = bool(os.environ.get("GITHUB_ACTIONS"))
 KNOWS = {"kdrama_velocity": "a fast two-act drama edit: a slow build-up with one line in the lower third for its first four seconds (4 to 7 words, a normal sentence; no line at all is fine), then hard cuts on the drop of the song. No speech is normal, and so are its dark colours, its small watermark, a white bloom of one picture and a sudden end in the middle of a movement, because the video plays in a loop. Its hard cuts land on the beat, often while somebody moves: that is the style and no fault",
          "scene": "one whole scene that fills the screen, with one line in the lower third for its first four seconds and a see-through name below it; nothing else is written on it, and a song plays under the voices", "talk": "a moment from a live stream with captions"}
 FLASHED = "Its first {:.2f} seconds are a flash of its own climax, cut to the real beginning by two white frames: that is on purpose, and so is that the same picture comes back later. "
+ACTS = ("It is told in three acts, and all of this is its wanted design and no fault: to second {turn:.1f} a darker, paler picture with slanted stage directions in capitals between asterisks in the middle of it ({cues}); then a white flash, and what is said stands in big capitals in the middle of the picture, one word of each phrase in green, yellow or red, also where it lies over a face; now and then the whole picture turns red, green or yellow for half a second; for the last 1.2 seconds the picture is frozen, blurred and clears again, with a white skull in its middle. "
+        "Text in the middle costs no points and is never listed in text_over_face; list a shot in bad_shots when a stage direction says something that is not seen. ")
+def story(q):
+    """What the judges are told about a clip in three acts (tools/acts.py), or ""."""
+    d = q.get("acts"); return ACTS.format(turn=d["turn"], cues=", ".join(f"*{c}*" for c in d["cues"]) or "none in this one") if d else ""
 SPOKEN = "When its title is gone, big captions of what is said stand in the same place: they are wanted. "
 
 def side(video): f = ROOT / f"work/{Path(video).stem}.qa.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
@@ -88,7 +93,7 @@ def audit(video, plan):
     q = side(video); total = visual_director.length(video); S = shots(q, total); at = moments(S, total); pic = sheet(video, at, Path(video).with_name(Path(video).stem + "_critic.jpg")); kind = kind_of(plan)
     if not pic: return None
     import branding, quality_gate, routing; rough = quality_gate.relaxed(plan); niche = routing.NICHE.get(branding.channel_of(plan)) if plan.get("channel") else None
-    got = visual_director.ask(f"You are the last editor who looks at a finished vertical video before it is posted. It is {KNOWS[kind].replace('in the lower third', 'above the picture').replace('that fills the screen', 'shown whole') if q.get('boxed') else KNOWS[kind]}. {BLACK if q.get('boxed') else ''}{FLASHED.format(q['flash']) if q.get('flash') else ''}{SPOKEN if q.get('spoken') else ''}It lasts {total:.1f} seconds and has {len(S)} shots. The picture shows, in order, the first and the last frame of every shot (long shots have more); the bar above each frame says which shot it is and at what time. "
+    got = visual_director.ask(f"You are the last editor who looks at a finished vertical video before it is posted. It is {KNOWS[kind].replace('in the lower third', 'above the picture').replace('that fills the screen', 'shown whole') if q.get('boxed') else KNOWS[kind]}. {BLACK if q.get('boxed') else ''}{FLASHED.format(q['flash']) if q.get('flash') else ''}{SPOKEN if q.get('spoken') else ''}{story(q)}It lasts {total:.1f} seconds and has {len(S)} shots. The picture shows, in order, the first and the last frame of every shot (long shots have more); the bar above each frame says which shot it is and at what time. "
         f"{visual_director.WORTH}{visual_director.PHONE if rough else ''}"
         "Judge the finished work, not the idea. Work in this order. text_seen: every line of text laid over the video, where it is and in which shots (the small watermark too). text_over_face: go through the shots one by one and list the number of EVERY shot in which a title, caption or hook line touches the forehead, eyes, nose or mouth of a person, even for one frame (over clothes, hair or a neck is fine; the small watermark does not count). text_move: up or down, where there is room for it. text_cut_off: true if a line of text runs out of the picture, so that letters are missing. "
         "bad_shots: numbers of shots that hurt the video: " + ("a picture in which one cannot see what happens, added subtitles or a logo, or the same picture as the shot before it. " if rough else "a tight face from chin to forehead, a smeared or out-of-focus picture, eyes shut on the main person, a head cut off, added subtitles or a logo, or the same picture as the shot before it. ") + "Dark light, a mood you do not like and a shot without a face are no reason. "
@@ -101,6 +106,7 @@ def audit(video, plan):
     seen = [v for v in (clean(g, len(S)) for g in got) if v]
     if not seen: return None
     v = {**together(seen), "shots": len(S), "total": round(total, 2)}; v["looks"] = [(s["score"], bool(s["text_over_face"])) for s in seen]
+    if q.get("acts"): v.update(text_on_face=False, text_over_face=[], text_move=None); v["looks"] = [(s, False) for s, _ in v["looks"]]
     twice = repeats(video, S, total) if kind == "kdrama_velocity" else []
     if twice: v["bad_shots"] = sorted({*v["bad_shots"], *twice}); v["score"] = min(v["score"], 84); v["notes"] = f"shot {twice[0]} is the same picture as an earlier one"
     return v
