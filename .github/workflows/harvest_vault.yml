@@ -8,9 +8,9 @@ on:
   workflow_dispatch:
     inputs:
       only:
-        description: "What to harvest. drops: only the links sent to the bot with /drop; memes: Reddit posts and the videos of Telegram meme channels; youtube redo: only the places of state/stream_redo.json once more; youtube test: one short part through the free tunnel; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips"
+        description: "What to harvest. drops: only the links sent to the bot with /drop; memes: Reddit posts and the videos of Telegram meme channels; youtube redo: only the places of state/stream_redo.json once more; youtube test: one short part through the free tunnel; link test: the files of state/link_test.json from Mega and Drive; both store nothing. mega check: reads the file lists of the user's Mega links; mega: only the packs behind those links; twitch: only Doomroast's Twitch clips; montage: one montage out of the clips that wait for Doomroast"
         type: choice
-        options: [all, mega, twitch, youtube, youtube redo, youtube test, link test, mega check, memes, drops]
+        options: [all, mega, twitch, youtube, youtube redo, youtube test, link test, mega check, memes, drops, montage]
         default: all
 permissions:
   contents: read
@@ -167,7 +167,7 @@ jobs:
         run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   youtube:                          # whole moments (about a minute round each place) from the user's streams for Doomroast, through a free Cloudflare WARP tunnel on the machine itself (user, 2027-01-01: nothing is paid any more). Without the tunnel nothing is asked
     name: YouTube
-    if: ${{ inputs.only != 'link test' && inputs.only != 'mega check' && inputs.only != 'mega' && inputs.only != 'twitch' && inputs.only != 'memes' }}
+    if: ${{ inputs.only != 'link test' && inputs.only != 'mega check' && inputs.only != 'mega' && inputs.only != 'twitch' && inputs.only != 'memes' && inputs.only != 'montage' }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
     concurrency:
@@ -216,9 +216,30 @@ jobs:
       - name: Wipe logins and temporary files
         if: always()
         run: docker rm -f bgutil-provider > /dev/null 2>&1; rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
+  montage:                          # four to eight short pieces from several waiting clips of one creator, one a day at most (tools/montage.py; user, 2027-01-02). It needs one question to the vision model and no download from outside
+    name: Montage
+    needs: [twitch, youtube]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.only == 'all' || inputs.only == 'montage') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - env:
+          AGAIN: ${{ inputs.only == 'montage' && '1' || '' }}
+        run: |
+          mkdir -p temp logs plans work state
+          python tools/montage.py > logs/montage.txt 2>&1 || python tools/outcome.py logs/montage.txt
+          grep -E "^montage: " logs/montage.txt | tee counts.txt || true      # numbers and general reasons only: this log is public
+          { echo "## Montage"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Wipe temporary files
+        if: always()
+        run: rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
   count:
     name: What lies in the vault
-    needs: [telegram, mega, twitch, reddit, youtube]
+    needs: [telegram, mega, twitch, reddit, youtube, montage]
     if: ${{ !cancelled() && inputs.only != 'youtube test' && inputs.only != 'link test' && inputs.only != 'mega check' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

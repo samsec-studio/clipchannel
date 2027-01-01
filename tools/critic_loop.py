@@ -22,9 +22,10 @@ WARM = ("It tells a moving or happy moment, and all of this is its wanted design
 CUTS = "It was cut together from a few pieces of one longer moment: the hard cuts inside it, where dull seconds were left out, are on purpose, and so are the closer looks at a face or a thing. "
 def story(q):
     """What the judges are told about a clip in three acts (tools/acts.py) or a warm one (tools/story_arc.py), or ""."""
-    cut = CUTS if q.get("arc") and q.get("cuts") else ""
+    cut = MONTAGE if q.get("montage") else CUTS if q.get("arc") and q.get("cuts") else ""
     if q.get("warm"): return WARM + cut
     d = q.get("acts"); return ACTS.format(end=d.get("hold") or 1.2, stamp="a green AURA counter that runs up, a joke number" if d.get("flex") else "a white skull", turn=d["turn"], cues=", ".join(f"*{c}*" for c in d["cues"]) or "none in this one") + cut if d else cut
+MONTAGE = "It is a fast montage: short pieces of several different clips of the SAME creator, hard cuts on the beat, other places and clothes from piece to piece. That is its wanted design and no fault; what counts is whether it builds up to one strong payoff. "
 SPOKEN = "When its title is gone, big captions of what is said stand in the same place: they are wanted. "
 
 def side(video): f = ROOT / f"work/{Path(video).stem}.qa.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}

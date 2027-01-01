@@ -174,7 +174,7 @@ def edited(got):
     try: return {"closed": {True: True, False: False}[got["closed"]], **{k: min(100.0, max(0.0, float(got[k]))) for k in ("clutter", "talk", "action")}}
     except (KeyError, TypeError, ValueError): return {}
 
-def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(), span=None, channel=None, easy=None, looks=None, edit=False, script=None):
+def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(), span=None, channel=None, easy=None, looks=None, edit=False, script=None, told=""):
     """What is on screen between start and end (seconds of this file), or None when no vision model can be asked. easy: footage of the streams the user picked, with their own marks (routing.picked; None: the name of the file tells). edit: the same answer also says whether the reaction is over and what covers the picture, so that cut_points and quality_gate.creator need no question of their own. script: the talk with its times and silences (story_arc.script), instead of said. span: (shortest, longest) when the model may choose the length."""
     if not ready(): return None
     easy = kind == "stream" and (routing.picked(video) if easy is None else easy)
@@ -189,7 +189,7 @@ def judge(video, said="", kind="kdrama", start=0.0, end=None, title="", hits=(),
     if account in scene_indexer.QUIET: basis = "counts only what you can SEE. This is a quiet scene of talk and feeling, and that is what is wanted: faces that can be seen well, two people in one frame who look at each other, a close view with a feeling one can read, a line that lands and the silent reaction to it. Never take points off because nobody moves or nothing is loud; faces without any feeling score under 50"
     listed = bool(span) and kind == "stream" and span[0] >= story_arc.LEAST      # a whole story: the same answer brings the edit list (tools/story_arc.py)
     more, sample = extras.question(account, kind in MEMES) if (looks or LOOKS) < 2 else ("", ""); long = story_arc.extent(*span) if listed else extent(span)      # while footage is chosen: lines, push-ins, faces and sound in the same answer (user, 2027-01-01)
-    before = ("The picture is a grid of frames from one video, in time order, left to right and top to bottom. Each frame has its time in its top-left corner. " + want +
+    before = ("The picture is a grid of frames from one video, in time order, left to right and top to bottom. Each frame has its time in its top-left corner. " + told + want +
                     f" visual_score is 0 to 100 and {basis}.{SCALE} {WORTH}{BRAND.get(account, '')}{PHONE if account == 'channel_doomroast' and kind in ROUGH else ''}"
                     "complete (true only if the action, stunt, fight move or punchline of the peak moment is shown to its end, with the reaction to it, inside these frames; false if the video stops first), ")
     after = (reference_learner.benchmarks(account, kind not in FILMED) +

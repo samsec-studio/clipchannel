@@ -153,7 +153,7 @@ def problems(plan_file, video, meta):
     if yts.length(video) > yts.MAX_SECONDS + .05: why.append(f"longer than {yts.MAX_SECONDS} seconds")
     if meta["kind"] == "streamers":
         import render_tournament, visual_director
-        plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); eye = visual_director.judge(video, render_tournament.words_in(plan), "stream", title=meta["title"], easy=routing.picked(plan))
+        plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); eye = visual_director.judge(video, render_tournament.words_in(plan), "stream", title=meta["title"], easy=routing.picked(plan), told=critic_loop.MONTAGE + "One event means here: one creator and one thread. " if plan.get("montage") else "")
         if not eye or not eye["passed"]: why.append(visual_director.verdict(eye) if eye else "no vision model answered, so nobody could look at it")
     return why
 

@@ -392,13 +392,14 @@ def effects(yes=True):
     store(d); return here()
 
 # ---------------------------------------------------------------- the same library in the private vault
+OURS = ("sfx_impacts/sub_bass_impact", "sfx_risers/tension_riser", "sfx_impacts/heartbeat_thump", "sfx_transitions/camera_flash_snap")      # home-made (tools/generate_core_sfx.py), in the repository; a copy lies in the vault under assets/sfx/ (user, 2027-01-02)
 def place(k, t): return "audio-library/sfx/tension_beds/" + Path(k).name if t.get("bed") else f"audio-library/songs/{Path(k).parent.name}/{Path(k).name}"
 
 def push():
     """Songs and effects this PC has and the vault does not. The sound files are private there; nothing of them is ever public."""
     import r2
     if not r2.ready(): print("vault: not set up here, so nothing was copied"); return 0
-    D = {k: t for k, t in manifest()["tracks"].items() if (ROOT / k).exists()}; there = {k for k, _, _ in r2.listing("audio-library/")}; todo = [(place(k, t), ROOT / k) for k, t in D.items()] + [(f"audio-library/sfx/{f.parent.name}/{f.name}", f) for f in sorted(EFFECTS.glob("*/*.wav"))]; todo = [q for q in todo if q[0] not in there]
+    D = {k: t for k, t in manifest()["tracks"].items() if (ROOT / k).exists()}; there = {k for k, _, _ in r2.listing("audio-library/")}; todo = [(place(k, t), ROOT / k) for k, t in D.items()] + [(f"audio-library/sfx/{f.parent.name}/{f.name}", f) for f in sorted(EFFECTS.glob("*/*.wav"))] + [(f"assets/sfx/{f.name}", f) for n in OURS if (f := ROOT / f"assets/audio/{n}.wav").exists() and f"assets/sfx/{f.name}" not in {k for k, _, _ in r2.listing("assets/sfx/")}]; todo = [q for q in todo if q[0] not in there]
     if r2.used() + sum(f.stat().st_size for _, f in todo) > r2.ROOM: print("vault: almost at its limit, so no songs were copied"); return 0
     def one(q):
         try: r2.put(*q); return 1
@@ -438,11 +439,11 @@ def verify():
             elif f"audio-library/sfx/{kind}/{q['file']}" not in there: bad.append(f"effect {kind}/{q['file']}: not in the vault")
     print(f"sounds: {n - len(bad)} of {n} are here and in the vault" + "".join(f"\n  {b}" for b in bad[:20])); return bad
 
-def auto(count=6, yes=True, mood=None):
-    """Everything at once: effects, songs with a licence, a few from the playlists without one, the vibes, the copy in the vault."""
+def auto(count=6, yes=True, mood=None, cleared=False):
+    """Everything at once: effects, songs with a licence, a few from the playlists without one (cleared: none of those), the vibes, the copy in the vault."""
     import vibe_matcher
     print(f"effects: {effects(yes)} sounds ready") if yes else effects(False)
-    safe(count, yes, mood); safe(max(1, count // 3), yes, mood, cleared=False)
+    safe(count, yes, mood); cleared or safe(max(1, count // 3), yes, mood, cleared=False)
     if yes: print(f"vibes: {vibe_matcher.fill()} songs measured"); push()
     return 0
 
@@ -452,6 +453,7 @@ def main():
     ap.add_argument("--url", help="take the sound of this one post"); ap.add_argument("--name", default="", help="its name: used for the file and as a fallback search"); ap.add_argument("--list", help="a JSON list of {url, mood, name}")
     ap.add_argument("--cookies-from-browser", default="", help="only if a link needs a login, e.g. chrome")
     ap.add_argument("--safe", action="store_true", help="only music that may be used with a credit, from config/sound_sources.json")
+    ap.add_argument("--cleared", action="store_true", help="only songs whose licence allows them in videos (the cloud job)")
     ap.add_argument("--process", action="store_true", help="apply the slowed+reverb+sub-bass DSP to your OWN tracks in assets/audio/trending/ (writes *_sr.mp3)")
     a = ap.parse_args()
     if a.process:
@@ -459,7 +461,7 @@ def main():
     if a.pull: pull(); return 0
     if a.push: push(); return 0
     if a.verify: return 1 if verify() else 0
-    if not (a.yes or a.safe or a.url or a.list) and a.mood not in ("sfx_pack", *PRESETS): return auto(a.count or 6, not a.dry_run, a.mood)
+    if not (a.yes or a.safe or a.url or a.list) and a.mood not in ("sfx_pack", *PRESETS): return auto(a.count or 6, not a.dry_run, a.mood, a.cleared)
     a.count = a.count or 10
     if a.safe: return safe(a.count, a.yes, a.mood)
     if a.url:

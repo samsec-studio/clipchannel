@@ -9,6 +9,8 @@
     "phonk",
     "brazilian funk",
     "dark trap",
+    "hardwave",
+    "future bass drop",
     "bass",
     "ambient"
    ],
@@ -30,6 +32,7 @@
    "rules": "description",
    "searches": [
     "dark",
+    "synthwave",
     "phonk",
     "trap",
     "emotional piano",
@@ -37,7 +40,7 @@
    ],
    "moods": [
     [
-     "phonk|trap|hip.?hop|drill|bass|cyberpunk|electronic|dubstep",
+     "phonk|trap|hip.?hop|drill|bass|cyberpunk|electronic|dubstep|synth ?wave",
      "phonk_hype"
     ],
     [
@@ -57,6 +60,8 @@
    "rules": "whitebat",
    "searches": [
     "darksynth",
+    "synthwave",
+    "retrowave night drive",
     "cyberpunk",
     "horror synth",
     "dark tension",
@@ -64,11 +69,11 @@
    ],
    "moods": [
     [
-     "dark|cyberpunk|industrial|horror|sci.?fi|metal|midtempo|noir|synthwave|tension|thriller",
+     "dark|cyberpunk|industrial|horror|sci.?fi|metal|midtempo|noir|synth ?wave|retro ?wave|outrun|tension|thriller",
      "high_tension"
     ]
    ],
-   "never": "playlist|\\bmix\\b|chill|80s"
+   "never": "playlist|\\bmix\\b|chill"
   },
   {
    "name": "Scott Buckley",
