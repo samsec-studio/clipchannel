@@ -54,6 +54,25 @@ def pullpush(**query):
             if i: raise
         time.sleep(10)
 
+LISTS, FRESH, OLD = "state/reddit_lists/", 20 * 3600, 14 * 86400              # the last list of each subreddit in the vault; how long it is as good as new, and how long it helps out when the archive says no
+WANTED = ("id", "subreddit", "title", "author", "permalink", "url", "created_utc", "score", "upvote_ratio", "num_comments", "num_crossposts", "is_video", "over_18", "removed_by_category", "thumbnail")
+def archive(sub):
+    """A subreddit's best posts of all time from Pullpush. They hardly change, so the archive, run by volunteers, is asked once a day at most; when it refuses or is slow, the last list is used (GitHub got HTTP 403 on 2027-01-01 and had no posts at all)."""
+    import r2; key = f"{LISTS}{sub.lower()}.json"; old = None
+    try: old = r2.get_json(key) if r2.ready() else None
+    except (r2.R2Error, ValueError): pass
+    age = time.time() - old["at"] if isinstance(old, dict) and isinstance(old.get("posts"), list) and isinstance(old.get("at"), (int, float)) else 1e12
+    if age < FRESH: return old["posts"]
+    try: P = pullpush(subreddit=sub, size=100, sort="desc", sort_type="score")
+    except (OSError, ValueError, KeyError) as x:
+        if age > OLD: raise
+        print(f"r/{sub}: the archive said no ({why(x)}), so its list of {age / 3600:.0f} hours ago is used", flush=True); return old["posts"]
+    keep = [{**{k: d[k] for k in WANTED if d.get(k) is not None}, "secure_media": {"reddit_video": v}} for d in P if isinstance(d, dict) and (v := video_of(d)[0])]
+    try:
+        if keep and r2.ready(): r2.put_json(key, {"at": int(time.time()), "posts": keep})
+    except r2.R2Error: pass
+    return P
+
 def why(x): return f"HTTP {x.code}" if getattr(x, "code", None) else type(x).__name__
 
 def video_of(d):
@@ -123,7 +142,7 @@ def listings(c, head, category="wasted_meme"):
     failed = 0
     for i, s in enumerate(subs[len(got):]):
         if i: time.sleep(5)
-        try: P = pullpush(subreddit=s, size=100, sort="desc", sort_type="score")
+        try: P = archive(s)
         except (OSError, ValueError, KeyError) as x:
             failed += 1; print(f"r/{s}: Pullpush gave no answer ({why(x)})", flush=True)
             if failed >= 3: print("Three in a row, so I stopped asking.", flush=True); return
