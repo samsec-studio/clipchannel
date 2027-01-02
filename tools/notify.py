@@ -130,10 +130,12 @@ def video(path, caption="", approve=None, skip=None):
     """caption: notify.note(). approve: an id from hold() (a NEARR Reddit clip), "one:<id>" for a held clip of any account, or "drip:<id>" for a clip in the vault, puts the Approve button under the video, "like:<id>" one that only says "good" (a clip that is never posted). skip: the id for the Reject button, which teaches the harvester (tools/patterns.py)."""
     if not ready() or not cleared(path): return False
     f = Path(path)
-    if f.stat().st_size > 49_000_000: f = fit(f)
-    if f.stat().st_size > 49_000_000: return _text(f"{caption}\n(the video is over Telegram's 50 MB limit for bots)")
+    for limit in (45_000_000, 36_000_000, 25_000_000):      # one pass can overshoot its size (2027-01-02: a clip came as text only)
+        if f.stat().st_size <= 49_000_000: break
+        f = fit(Path(path), limit)
     row = [{"text": "✅ Approve", "callback_data": approve if ":" in approve else f"approve:{approve}"}] if approve else []
     if skip: row.append({"text": "❌ Reject", "callback_data": f"reject:{skip}"})
+    if f.stat().st_size > 49_000_000: return ready() and _json({"text": f"{caption}\nToo big for Telegram: watch it in Studio, Vault.", **({"reply_markup": {"inline_keyboard": [row]}} if row else {})})
     markup = [("reply_markup", json.dumps({"inline_keyboard": [row]}, ensure_ascii=False))] if row else []
     vid = (skip or (approve or "").split(":")[-1]) if row else ""
     return _upload("sendVideo", "video", f, "clip.mp4", [("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1440"), ("height", "2560"), *markup], vid)
