@@ -166,7 +166,7 @@ const STUDIO = (over = {}) => { const e = ENV({ TELEGRAM_BOT_TOKEN: BOT, TELEGRA
 const data = (e, raw, o = {}) => worker.fetch(new Request("https://x.example/studio/api/data", { headers: raw ? { Authorization: `tma ${raw}` } : {}, ...o }), e);
 
 test("the Mini App's numbers: only for the owner", async () => {
-  const e = STUDIO(), r = await data(e, initData()); assert.equal(r.status, 200); assert.equal(r.headers.get("cache-control"), "no-store"); assert.deepEqual(await r.json(), { version: 1, live: { preview_only: true, publish: false }, guest: false });
+  const e = STUDIO(), r = await data(e, initData()); assert.equal(r.status, 200); assert.equal(r.headers.get("cache-control"), "no-store"); assert.deepEqual(await r.json(), { version: 1, live: { preview_only: true, publish: false }, guest: false, owner: true });
   assert.equal((await data(e, initData({ user: JSON.stringify({ id: 778 }) }))).status, 403);                       // a real user, but another one
   const now = Math.floor(Date.now() / 1000), good = initData(), bad = [undefined, "", "x", "hash=", initData({}, "123:OTHER"), good.replace("777", "778"), good + "&user=%7B%22id%22%3A777%7D", good.replace(/hash=[^&]+/, "hash=" + "0".repeat(64)), good.replace(/&?hash=[^&]+/, ""), initData({ auth_date: String(now - 13 * 3600) }), initData({ auth_date: String(now + 3600) }), initData({ auth_date: "" }), initData({ user: "no json" }), good + "&hash=" + "0".repeat(64)];
   for (const raw of bad) { const x = await data(e, raw); assert.equal(x.status, 401, String(raw).slice(0, 60)); assert.ok(!(await x.text()).includes("version")); }

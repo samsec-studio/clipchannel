@@ -2,9 +2,10 @@
 // Approve reads the finished clip from the vault (clips/<id>.mp4 and .json), never from Telegram, so it makes no difference whether the preview was played or downloaded.
 // It writes the records of the three lanes (tiktok/, queue/, youtube/), the same ones as queue() in tools/approvals.py. test/parity.json holds the texts both have to make: change both together.
 // What needs Python (teaching the harvester, /learn, older clips in the GitHub release) goes into inbox/, which tools/approvals.py reads. An update that fails here goes there too, so no tap is lost.
-// Only the owner's chat counts, and only requests that carry the secret this Worker gave Telegram. Logs hold ids only.
+// Only the owner's chat and the chats of the owner's helpers (helpers.js) count, and only requests that carry the secret this Worker gave Telegram. Logs hold ids only.
 import { CHANNELS, TIKTOK, mac, memory, same } from "./lib.js";
 import { ready } from "./guest.js";
+import { WELCOME, claim, isHelper, team } from "./helpers.js";
 import { drop, films, paste, pasted } from "./drop.js";
 import SERIES from "../../../config/series_state.json" with { type: "json" };
 import RULES from "../../../config/negative_patterns.json" with { type: "json" };
@@ -94,7 +95,17 @@ export async function bot(env, method, body) {
 const short = (s, n) => s.slice(0, n).replace(/[\uD800-\uDBFF]$/, "");
 /** The caption without what an earlier tap wrote on top, as plain() in tools/approvals.py. */
 const plain = (m) => String(m.caption || "").replace(/^(?:[✅❌⏳][^\n]*\n)+\n/u, "");
-const edit = (env, m, head, markup, text = plain(m)) => bot(env, "editMessageCaption", { chat_id: m.chat.id, message_id: m.message_id, caption: short(`${head}\n\n${text}`, 1024), reply_markup: markup });
+/** The other people's copies of the same preview (tools/notify.py notes them), so that nobody sees stale buttons. */
+async function others(env, vid, chat, how) {
+  if (!vid) return;
+  try { const o = await env.VAULT.get(`state/sent/${vid}.json`), L = o ? (await o.json()).copies || [] : [], now = new Set(await team(env));
+    await Promise.all(L.filter(([c]) => String(c) !== String(chat) && now.has(String(c))).map(([chat_id, message_id]) => how({ chat_id, message_id })));
+  } catch (x) { console.log(`the other copies keep their buttons (${x.name})`); }
+}
+const edit = async (env, m, head, markup, text = plain(m), vid = "") => {
+  const caption = short(`${head}\n\n${text}`, 1024), put = (at) => bot(env, "editMessageCaption", { ...at, caption, reply_markup: markup });
+  await put({ chat_id: m.chat.id, message_id: m.message_id }); await others(env, vid, m.chat.id, put);
+};
 const hand = (env, u, what) => env.VAULT.put(`inbox/${String(u.update_id).padStart(12, "0")}.json`, JSON.stringify(what));      // the same update twice is the same file
 const secret = (env) => mac(env.TELEGRAM_BOT_TOKEN, "clip-drip taps");
 
@@ -127,19 +138,19 @@ async function tapped(env, u, q, now) {
     const R = RULES.reasons, why = what === "why" && R[reason] ? reason : null, r = await stop(env, vid, now), B = Object.entries(R).filter(([k]) => k !== "unsaid").map(([k, v]) => ({ text: v.label, callback_data: `why:${vid}:${k}` }));
     await hand(env, u, { note: "reject", vid, reason: why });
     const tail = r.live ? " It is public already on at least one platform: delete it there by hand." : r.out ? " It is out of the queue." : "", rows = []; for (let i = 0; i < B.length; i += 2) rows.push(B.slice(i, i + 2));
-    return edit(env, m, why ? `❌ Rejected: ${R[why].label}.${tail}` : `❌ Rejected.${tail} Tap the reason below.`, { inline_keyboard: why ? [] : rows });
+    return edit(env, m, why ? `❌ Rejected: ${R[why].label}.${tail}` : `❌ Rejected.${tail} Tap the reason below.`, { inline_keyboard: why ? [] : rows }, plain(m), vid);
   }
   if (what === "like" || preview) {
     await hand(env, u, { note: "like", vid });
-    return edit(env, m, `✅ Approved. ${preview ? "Preview mode: nothing is posted." : "This kind of clip is never posted by the engine."} I look for more like it.`, { inline_keyboard: [[{ text: "❌ Reject after all", callback_data: `reject:${vid}` }]] });
+    return edit(env, m, `✅ Approved. ${preview ? "Preview mode: nothing is posted." : "This kind of clip is never posted by the engine."} I look for more like it.`, { inline_keyboard: [[{ text: "❌ Reject after all", callback_data: `reject:${vid}` }]] }, plain(m), vid);
   }
   const r = await approve(env, vid, now); console.log(`${vid}: ${r.said}`);
   if (r.said === "gone" && what !== "drip") { await hand(env, u, { update: u }); return edit(env, m, "⏳ Approved. This is an older clip: GitHub schedules it at its next look, within about an hour.", { inline_keyboard: [] }); }
   if (r.said === "gone") return edit(env, m, "⏳ Not in the vault any more: it was posted already, or it is older than 14 days.", { inline_keyboard: [] });
   if (r.said === "foreign") return edit(env, m, "⏳ This clip belongs to no app channel, so it is never posted.", { inline_keyboard: [] });
-  if (r.said === "already") return edit(env, m, "✅ Scheduled already.", DONE(vid));
+  if (r.said === "already") return edit(env, m, "✅ Scheduled already.", DONE(vid), plain(m), vid);
   await hand(env, u, { note: "like", vid });
-  return edit(env, m, `✅ Scheduled: ${r.tiktok ? "TikTok in the next free slot, Instagram 2 hours later" : "Instagram in the next free slot"}${r.youtube ? `, YouTube ${r.tiktok ? "4 hours after TikTok" : "2 hours after Instagram"}` : ""}.`, DONE(vid), plain(m).replace("FOR REVIEW, not posted", "approved"));
+  return edit(env, m, `✅ Scheduled: ${r.tiktok ? "TikTok in the next free slot, Instagram 2 hours later" : "Instagram in the next free slot"}${r.youtube ? `, YouTube ${r.tiktok ? "4 hours after TikTok" : "2 hours after Instagram"}` : ""}.`, DONE(vid), plain(m).replace("FOR REVIEW, not posted", "approved"), vid);
 }
 
 /** The same two buttons on a clip's page in the Mini App (user, 2027-01-02): POST { clip, do: "approve" | "reject", reason? }. Only the owner, proved by Telegram's signature in a header. It does what a tap in the chat does, and nothing is ever deleted from the vault's videos. */
@@ -153,11 +164,11 @@ export async function choose(request, env, visitor, now) {
   try {
     if (what === "reject") {
       if (!(await env.VAULT.head(`clips/${vid}.json`))) return say(200, { said: "gone" });
-      const reason = typeof q.reason === "string" && Object.hasOwn(R, q.reason) ? q.reason : null, r = await stop(env, vid, now); await teach({ note: "reject", vid, reason }); console.log(`${vid}: rejected in the app`);
+      const reason = typeof q.reason === "string" && Object.hasOwn(R, q.reason) ? q.reason : null, r = await stop(env, vid, now); await teach({ note: "reject", vid, reason }); console.log(`${vid}: rejected in the app`); await others(env, vid, "", (at) => bot(env, "editMessageReplyMarkup", { ...at, reply_markup: { inline_keyboard: [[{ text: "❌ Rejected", callback_data: `reject:${vid}` }]] } }));
       return say(200, { said: "rejected", live: r.live, reasons: reason ? [] : Object.entries(R).filter(([k]) => k !== "unsaid").map(([id, v]) => ({ id, label: v.label })) });
     }
     if (env.PREVIEW_ONLY !== "false") { await teach({ note: "like", vid }); return say(200, { said: "preview" }); }
-    const r = await approve(env, vid, now); console.log(`${vid}: ${r.said} in the app`); if (r.said === "queued") await teach({ note: "like", vid }).catch(() => console.log("the lesson was not kept"));
+    const r = await approve(env, vid, now); console.log(`${vid}: ${r.said} in the app`); if (["queued", "already"].includes(r.said)) await others(env, vid, "", (at) => bot(env, "editMessageReplyMarkup", { ...at, reply_markup: DONE(vid) })); if (r.said === "queued") await teach({ note: "like", vid }).catch(() => console.log("the lesson was not kept"));
     return say(200, { said: r.said });
   } catch (x) { console.log(`a choice in the app failed (${x.name})`); return say(503, { error: "the vault did not answer" }); }
 }
@@ -175,17 +186,25 @@ export async function telegram(request, env, now) {
   if (request.method !== "POST" || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || !same(await secret(env), request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "")) return no();
   let u; try { u = await request.json(); } catch { return new Response("ok"); }
   const q = u?.callback_query, m = q ? q.message : u?.message, ok = () => new Response("ok");
-  if (Number.isInteger(u?.update_id) && !q && m && String(m.chat?.id) !== String(env.TELEGRAM_CHAT_ID)) { try { await stranger(env, m); } catch (x) { console.log(`a stranger got no answer (${x.name})`); } return ok(); }
-  if (!Number.isInteger(u?.update_id) || String(m?.chat?.id) !== String(env.TELEGRAM_CHAT_ID)) return ok();      // only your own chat can approve
+  if (!Number.isInteger(u?.update_id) || !m?.chat) return ok();
+  const mine = String(m.chat.id) === String(env.TELEGRAM_CHAT_ID), own = !q && m.chat.type === "private";
+  const helping = !mine && (q || own) && await isHelper(env, m.chat.id);
+  if (!mine && !helping) {
+    if (q) return ok();      // only you and your helpers can approve
+    try { if (own && await claim(env, m.from)) await bot(env, "sendMessage", { chat_id: m.chat.id, text: WELCOME }); else await stranger(env, m); } catch (x) { console.log(`a stranger got no answer (${x.name})`); }
+    return ok();
+  }
+  const from = mine ? undefined : m.chat.id;
   const hi = q ? bot(env, "answerCallbackQuery", { callback_query_id: q.id, text: String(q.data).startsWith("done:") ? "Already scheduled ✅" : "Got it ✅" }) : null;      // the button stops spinning at once, whatever follows
   try {
     if (q) await tapped(env, u, q, now);
+    else if (!mine && /^\/start(?:@\w+)?(?:\s|$)/i.test(m.text || "")) await bot(env, "sendMessage", { chat_id: m.chat.id, text: WELCOME });
     else if (/^\/studio(?:@\w+)?\s*$/i.test(m.text || "") && env.PUBLIC_URL) await bot(env, "sendMessage", { chat_id: m.chat.id, text: "📊 ClipChannel Studio: views, footage and the queue of all nine accounts.", reply_to_message_id: m.message_id, reply_markup: { inline_keyboard: [[{ text: "Open Studio", web_app: { url: `${env.PUBLIC_URL.replace(/\/+$/, "")}/studio` } }]] } });
     else if (/^\/vault(?:@\w+)?\s*$/i.test(m.text || "") && env.PUBLIC_URL) await bot(env, "sendMessage", { chat_id: m.chat.id, text: "🎬 Your vault: finished clips, raw footage, scene packs and songs. Watch, approve or reject. Nothing can be deleted there.", reply_to_message_id: m.message_id, reply_markup: { inline_keyboard: [[{ text: "Open my vault", web_app: { url: `${env.PUBLIC_URL.replace(/\/+$/, "")}/vault` } }]] } });
-    else if (/^\/drop(?:@\w+)?(?:\s|$)/i.test(m.text || "")) await bot(env, "sendMessage", { chat_id: m.chat.id, text: await drop(env, m.text, now, m.message_id), reply_to_message_id: m.message_id, disable_web_page_preview: true });
+    else if (/^\/drop(?:@\w+)?(?:\s|$)/i.test(m.text || "")) await bot(env, "sendMessage", { chat_id: m.chat.id, text: await drop(env, m.text, now, m.message_id, from), reply_to_message_id: m.message_id, disable_web_page_preview: true });
     else {
       const f = films(m.text), p = f || pasted(m.text), plain = p && !m.text.trim().startsWith("/"), learn = plain ? await env.VAULT.get("state/learn.json") : null;      // within half an hour after /learn a link is a lesson (tools/approvals.py)
-      if (p && !(learn && m.date <= ((await learn.json()).until || 0))) await bot(env, "sendMessage", { chat_id: m.chat.id, text: f ? await drop(env, f, now, m.message_id) : await paste(env, p, now, m.message_id), reply_to_message_id: m.message_id, disable_web_page_preview: true }); else await hand(env, u, { update: u });
+      if (p && !(learn && m.date <= ((await learn.json()).until || 0))) await bot(env, "sendMessage", { chat_id: m.chat.id, text: f ? await drop(env, f, now, m.message_id, from) : await paste(env, p, now, m.message_id, from), reply_to_message_id: m.message_id, disable_web_page_preview: true }); else await hand(env, u, { update: u });
     }
   } catch (x) {
     if (!q && (/^\/drop/i.test(m.text || "") || films(m.text) || pasted(m.text))) { console.log(`a dropped link was not kept (${x.name})`); await bot(env, "sendMessage", { chat_id: m.chat.id, text: "The vault did not answer, so this link was NOT saved. Please send it again in a minute." }); return ok(); }

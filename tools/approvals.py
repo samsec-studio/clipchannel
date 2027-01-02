@@ -327,13 +327,13 @@ def poll():
     taps = 0; lessons = False
     for u, answered in updates():
         said = u.get("message") or {}
-        if str(said.get("chat", {}).get("id")) == notify.setting("TELEGRAM_CHAT_ID"):
+        if str(said.get("chat", {}).get("id")) in notify.team():
             if re.fullmatch(r"/studio(?:@\w+)?\s*", said.get("text") or "", re.I): studio(said); print("studio"); continue
             try: lessons = lesson(said) or lessons
             except (r2.R2Error, KeyError, ValueError) as x: api("sendMessage", chat_id=said["chat"]["id"], text="The vault did not answer. Send it again in a few minutes."); print(f"learn: {type(x).__name__}")
             continue
         q = u.get("callback_query") or {}; m = re.fullmatch(r"(approve|drip|skip|one|like|reject|why):([0-9a-f]{16})(?::([a-z]{1,12}))?|(approve_all):(\w{1,32})", q.get("data", "")); message = q.get("message") or {}
-        if not m or str(message.get("chat", {}).get("id")) != notify.setting("TELEGRAM_CHAT_ID"): continue      # only your own chat can approve
+        if not m or str(message.get("chat", {}).get("id")) not in notify.team(): continue      # only you and your helpers can approve
         if not answered: api("answerCallbackQuery", callback_query_id=q["id"], text="Received")
         do, vid = m[1] or m[4], m[2]
         if do in ("skip", "reject", "why"): said = reject(vid, message, m[3] if do == "why" and m[3] in patterns.rules()["reasons"] else None)      # "skip": the button of older messages

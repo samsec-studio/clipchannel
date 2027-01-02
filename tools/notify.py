@@ -25,11 +25,26 @@ def _post(method, data, kind):
     """Sent in pieces (BytesIO): the time limit is for each piece, so slow internet can finish a big video."""
     url = f"https://api.telegram.org/bot{setting("TELEGRAM_BOT_TOKEN")}/{method}"
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, io.BytesIO(data), {"Content-Type": kind, "Content-Length": str(len(data))}), timeout=300) as r: return bool(json.loads(r.read()).get("ok"))
+        with urllib.request.urlopen(urllib.request.Request(url, io.BytesIO(data), {"Content-Type": kind, "Content-Length": str(len(data))}), timeout=300) as r:
+            got = json.loads(r.read()); return (got.get("result") or True) if got.get("ok") else False
     except Exception as x: print(f"Telegram: could not send ({type(x).__name__})"); return False      # the address holds the token, so the error text is not shown
 
+def _json(body):
+    """The same message to everyone in the team. Whether the owner got it."""
+    sent = [_post("sendMessage", json.dumps({**body, "chat_id": chat}, ensure_ascii=False).encode(), "application/json") for chat in team()]
+    return bool(sent[0])
+
 def _text(text, silent=True):
-    return ready() and _post("sendMessage", json.dumps({"chat_id": setting("TELEGRAM_CHAT_ID"), "text": text[:4000], "disable_web_page_preview": True, "disable_notification": silent}).encode(), "application/json")
+    return ready() and _json({"text": text[:4000], "disable_web_page_preview": True, "disable_notification": silent})
+
+def team():
+    """The owner's chat, then the owner's helpers (state/helpers.json, added in the Mini App)."""
+    mine = setting("TELEGRAM_CHAT_ID")
+    try:
+        import r2
+        L = ((r2.get_json("state/helpers.json") if r2.ready() else None) or {}).get("list") or []
+    except Exception: L = []                                 # noqa: BLE001  the owner is told even when the vault is silent
+    return [mine] + [str(h["id"]) for h in L if h.get("id") and str(h["id"]) != mine]
 
 def message(text):
     """Routine news: only into the log, never to Telegram. The build log of GitHub is public, so there it is only the first line, without links and names."""
@@ -119,24 +134,39 @@ def video(path, caption="", approve=None, skip=None):
     if f.stat().st_size > 49_000_000: return _text(f"{caption}\n(the video is over Telegram's 50 MB limit for bots)")
     row = [{"text": "✅ Approve", "callback_data": approve if ":" in approve else f"approve:{approve}"}] if approve else []
     if skip: row.append({"text": "❌ Reject", "callback_data": f"reject:{skip}"})
-    b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1440"), ("height", "2560"),
-        *([("reply_markup", json.dumps({"inline_keyboard": [row]}, ensure_ascii=False))] if row else [])))
-    body += f'--{b}\r\nContent-Disposition: form-data; name="video"; filename="clip.mp4"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
-    return _post("sendVideo", body, f"multipart/form-data; boundary={b}")
+    markup = [("reply_markup", json.dumps({"inline_keyboard": [row]}, ensure_ascii=False))] if row else []
+    vid = (skip or (approve or "").split(":")[-1]) if row else ""
+    return _upload("sendVideo", "video", f, "clip.mp4", [("caption", caption[:1000]), ("supports_streaming", "true"), ("width", "1440"), ("height", "2560"), *markup], vid)
+
+def _upload(method, field, f, name, fields, vid=""):
+    """The file goes up once, to the owner; the others get it by its file_id. Where each copy lies is noted (state/sent/<id>.json), so the Worker can settle them all on one tap."""
+    everyone = team(); b = uuid.uuid4().hex
+    body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in [("chat_id", everyone[0]), *fields])
+    body += f'--{b}\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
+    first = _post(method, body, f"multipart/form-data; boundary={b}")
+    if not first or len(everyone) < 2 or not isinstance(first, dict): return bool(first)
+    held = (first.get(field) or first.get("document") or first.get("video") or {}).get("file_id"); copies = [[everyone[0], first.get("message_id")]]
+    for chat in everyone[1:]:
+        got = held and _post(method, json.dumps({**dict(fields), "chat_id": chat, field: held}, ensure_ascii=False).encode(), "application/json")
+        if isinstance(got, dict): copies.append([chat, got.get("message_id")])
+    if vid and len(copies) > 1:
+        try:
+            import r2
+            r2.put_json(f"state/sent/{vid}.json", {"copies": copies})
+        except Exception as x: print(f"the copies were not noted ({type(x).__name__})")      # noqa: BLE001
+    return True
 
 def document(path, caption="", rate=None):
     """rate: an id for the buttons Approve and Reject, which here only teach (tools/patterns.py). The untouched file (Telegram shows it as a file, not as a compressed preview). Bots may send 50 MB."""
     if not ready() or not cleared(path): return False
     f = Path(path)
     if f.stat().st_size > 49_000_000: f = fit(f)
-    b = uuid.uuid4().hex; body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in (("chat_id", setting("TELEGRAM_CHAT_ID")), ("caption", caption[:1000]), ("disable_content_type_detection", "true"),
-        *([("reply_markup", json.dumps({"inline_keyboard": [[{"text": "✅ Approve", "callback_data": f"like:{rate}"}, {"text": "❌ Reject", "callback_data": f"reject:{rate}"}]]}, ensure_ascii=False))] if rate else [])))
-    body += f'--{b}\r\nContent-Disposition: form-data; name="document"; filename="{Path(path).name}"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
-    return _post("sendDocument", body, f"multipart/form-data; boundary={b}")
+    markup = [("reply_markup", json.dumps({"inline_keyboard": [[{"text": "✅ Approve", "callback_data": f"like:{rate}"}, {"text": "❌ Reject", "callback_data": f"reject:{rate}"}]]}, ensure_ascii=False))] if rate else []
+    return _upload("sendDocument", "document", f, Path(path).name, [("caption", caption[:1000]), ("disable_content_type_detection", "true"), *markup], rate or "")
 
 def summary(text, batch_id):
     """One card for the whole day's batch, with a single "Approve & Schedule All" button (callback approve_all:<batch_id>)."""
     if not ready() or preview_only(): return False
-    body = {"chat_id": setting("TELEGRAM_CHAT_ID"), "text": text[:4000], "disable_web_page_preview": True, "disable_notification": True,
+    body = {"text": text[:4000], "disable_web_page_preview": True, "disable_notification": True,
             "reply_markup": {"inline_keyboard": [[{"text": "✅ Approve & Schedule All", "callback_data": f"approve_all:{batch_id}"}]]}}
-    return _post("sendMessage", json.dumps(body, ensure_ascii=False).encode(), "application/json")
+    return _json(body)

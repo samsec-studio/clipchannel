@@ -5,6 +5,7 @@
 // One clip, three times (user, 2026-12-31): TikTok in its slot, Instagram two hours after it (after()), YouTube four hours after it (tools/approvals.py youtube_lane, from youtube/).
 // Once 14 posts of an account have numbers, its clips wait for its strongest hours (held(); state/slot_plan.json from tools/analytics_loop.py). Replies to viewers: engage.js.
 // A clip is never tried twice once Instagram or TikTok may have published it. Logs hold ids and reasons only, never a login or a caption.
+import { isHelper, manage, team } from "./helpers.js";
 import { PAGE } from "./studio.js";
 import { vault } from "./vault.js";
 import { CHANNELS, TIKTOK, graph, mac, memory, same, sign, zernio } from "./lib.js";
@@ -87,7 +88,9 @@ export async function visitor(env, raw, now) {
 }
 
 /** Who may use the app: the owner, or another account that the owner opened with the password (guest.js). */
-const enter = async (env, raw, now) => { const who = await visitor(env, raw, now); return who === "stranger" && await until(env, raw, now) ? "owner" : who; };
+const enter = async (env, raw, now) => { const who = await visitor(env, raw, now); return who === "stranger" && (await helper(env, raw) || await until(env, raw, now)) ? "owner" : who; };
+/** Only asked after visitor() has proved the signature. */
+const helper = (env, raw) => { let id; try { id = JSON.parse(new URLSearchParams(raw).get("user")).id; } catch { return false; } return isHelper(env, id); };
 
 async function studio(request, env, path, now) {
   if (request.method !== "GET") return new Response("Not found", { status: 404 });
@@ -100,7 +103,7 @@ async function studio(request, env, path, now) {
   const raw = (request.headers.get("Authorization") || "").match(/^tma (.+)$/)?.[1], who = await enter(env, raw, now);
   if (who !== "owner") return who ? say(403, { error: "not yours" }) : say(401, { error: "open it from the bot" });
   const got = await env.VAULT.get(DASHBOARD); if (!got) return say(404, { error: "no dashboard yet" });
-  return say(200, { ...(await got.json()), live: { preview_only: env.PREVIEW_ONLY !== "false", publish: env.PUBLISH === "on" }, guest: await visitor(env, raw, now) === "stranger" });
+  return say(200, { ...(await got.json()), live: { preview_only: env.PREVIEW_ONLY !== "false", publish: env.PUBLISH === "on" }, guest: await visitor(env, raw, now) === "stranger" && !(await helper(env, raw)), owner: await visitor(env, raw, now) === "owner" });
 }
 
 /** A link to one clip that stops working after an hour (life: seconds). */
@@ -113,7 +116,7 @@ export async function link(env, id, now, life = LINK_LIFE) {
 async function tell(env, text, login = false) {
   if (!login) return;
   if (!env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID) return;
-  try { await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: env.TELEGRAM_CHAT_ID, text }) }); }
+  for (const chat_id of await team(env)) try { await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id, text }) }); }
   catch { console.log("Telegram did not answer"); }
 }
 
@@ -260,7 +263,11 @@ export async function step(env, channel, account, now) {
 export default {
   async scheduled(event, env) {
     try { await listen(env, Date.now()); } catch (x) { console.log(`taps: ${x.name}`); }                      // first, and in preview too: a tap always gets its answer
-    try { await report(env, Date.now(), (text, reply) => bot(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text, ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) })); } catch (x) { console.log(`links: ${x.name}`); }
+    try { await report(env, Date.now(), async (text, reply, from) => {      // to everyone; under the link itself only in the chat it came from
+      const home = String(from || env.TELEGRAM_CHAT_ID); let ok = false;
+      for (const chat_id of await team(env)) { const done = await bot(env, "sendMessage", { chat_id, text, ...(reply && chat_id === home ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) }); ok ||= Boolean(done); }
+      return ok;
+    }); } catch (x) { console.log(`links: ${x.name}`); }
     if (env.PREVIEW_ONLY !== "false") { console.log("preview only: nothing is posted"); return; }      // the big lock (user, 2026-12-31), beside PUBLISH
     let accounts = {}; try { accounts = JSON.parse(env.IG_ACCOUNTS_JSON || "{}"); } catch { console.log("IG_ACCOUNTS_JSON is not in the right format"); }
     const now = event.scheduledTime ?? Date.now();
@@ -284,6 +291,7 @@ export default {
     }
     if (path === "/add" || path === "/add/api") return add(request, env, enter, Date.now());
     if (path === "/login" || path === "/login/api") return login(request, env, { visitor, ring: (text) => bot(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text }) }, Date.now());
+    if (path === "/helpers" || path === "/helpers/api") return manage(request, env, { visitor, tell: async (chat_id, text) => Boolean(await bot(env, "sendMessage", { chat_id, text })) }, Date.now());
     if (path === "/telegram") return telegram(request, env, Date.now());
     const url = new URL(request.url), m = url.pathname.match(/^\/v\/([0-9a-f]{16})\.mp4$/), e = Number(url.searchParams.get("e")), no = () => new Response("Not found", { status: 404 });
     if (!m || !env.LINK_KEY || !["GET", "HEAD"].includes(request.method) || !(e > Date.now() / 1000) || !same(await mac(env.LINK_KEY, `${m[1]}|${e}`), url.searchParams.get("s") || "")) return no();
