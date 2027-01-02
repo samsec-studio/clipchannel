@@ -8,7 +8,8 @@
 import { PAGE } from "./studio.js";
 import { vault } from "./vault.js";
 import { CHANNELS, TIKTOK, graph, mac, memory, same, sign, zernio } from "./lib.js";
-import { choose, listen, telegram } from "./taps.js";
+import { bot, choose, listen, telegram } from "./taps.js";
+import { login, until } from "./guest.js";
 import { engage } from "./engage.js";
 import WAVES from "../../../config/waves.json" with { type: "json" };
 const LATE = 60;          // minutes a slot stays open when the publisher was late
@@ -83,6 +84,9 @@ export async function visitor(env, raw, now) {
   return env.TELEGRAM_CHAT_ID && String(user?.id) === String(env.TELEGRAM_CHAT_ID) ? "owner" : "stranger";      // in a private chat the number of the chat is the number of the person
 }
 
+/** Who may use the app: the owner, or another account that the owner opened with the password (guest.js). */
+const enter = async (env, raw, now) => { const who = await visitor(env, raw, now); return who === "stranger" && await until(env, raw, now) ? "owner" : who; };
+
 async function studio(request, env, path, now) {
   if (request.method !== "GET") return new Response("Not found", { status: 404 });
   const safe = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" };
@@ -91,10 +95,10 @@ async function studio(request, env, path, now) {
     return new Response(PAGE.replaceAll("__NONCE__", nonce), { headers: { ...safe, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org` } });
   }
   const say = (status, body) => new Response(JSON.stringify(body), { status, headers: { ...safe, "Content-Type": "application/json; charset=utf-8" } });
-  const who = await visitor(env, (request.headers.get("Authorization") || "").match(/^tma (.+)$/)?.[1], now);
+  const raw = (request.headers.get("Authorization") || "").match(/^tma (.+)$/)?.[1], who = await enter(env, raw, now);
   if (who !== "owner") return who ? say(403, { error: "not yours" }) : say(401, { error: "open it from the bot" });
   const got = await env.VAULT.get(DASHBOARD); if (!got) return say(404, { error: "no dashboard yet" });
-  return say(200, { ...(await got.json()), live: { preview_only: env.PREVIEW_ONLY !== "false", publish: env.PUBLISH === "on" } });
+  return say(200, { ...(await got.json()), live: { preview_only: env.PREVIEW_ONLY !== "false", publish: env.PUBLISH === "on" }, guest: await visitor(env, raw, now) === "stranger" });
 }
 
 /** A link to one clip that stops working after an hour (life: seconds). */
@@ -270,8 +274,12 @@ export default {
   // /studio is for the owner. The rest is only for Instagram and Zernio: one clip, for a few hours at most, with a signed link.
   async fetch(request, env) {
     const path = new URL(request.url).pathname; if (path === "/studio" || path === "/studio/api/data") return studio(request, env, path, Date.now());
-    if (path === "/vault/api/tap") return choose(request, env, visitor, Date.now());
-    if (path === "/vault" || path.startsWith("/vault/")) return vault(request, env, { visitor, ahead }, Date.now());
+    if (path === "/vault/api/tap") return choose(request, env, enter, Date.now());
+    if (path === "/vault" || path.startsWith("/vault/")) {
+      const now = Date.now(), raw = path.startsWith("/vault/api/") && (request.headers.get("Authorization") || "").match(/^tma (.+)$/)?.[1], t = raw && await visitor(env, raw, now) === "stranger" ? await until(env, raw, now) : 0;
+      return vault(request, t ? Object.assign(Object.create(env), { LINKS_UNTIL: Math.floor(t / 1000) }) : env, { visitor: enter, ahead }, now);
+    }
+    if (path === "/login" || path === "/login/api") return login(request, env, { visitor, ring: (text) => bot(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text }) }, Date.now());
     if (path === "/telegram") return telegram(request, env, Date.now());
     const url = new URL(request.url), m = url.pathname.match(/^\/v\/([0-9a-f]{16})\.mp4$/), e = Number(url.searchParams.get("e")), no = () => new Response("Not found", { status: 404 });
     if (!m || !env.LINK_KEY || !["GET", "HEAD"].includes(request.method) || !(e > Date.now() / 1000) || !same(await mac(env.LINK_KEY, `${m[1]}|${e}`), url.searchParams.get("s") || "")) return no();

@@ -62,7 +62,7 @@ ${NAV}
   "use strict";
   var tg = window.Telegram && window.Telegram.WebApp, D = null, chart = null, table = false, open = "", live = null;
   ${NAV_JS}
-  var DRAW = { folder: ["M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3c.5 0 .9.2 1.2.5L11.5 7h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"], back: ["M15 5l-7 7 7 7"], next: ["M9 5l7 7-7 7"], again: ["M20 12a8 8 0 1 1-2.5-5.8", "M20 4v4h-4"], user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20a7.5 7.5 0 0 1 15 0"], sift: ["M4 7h16", "M7 12h10", "M10 17h4"], clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"] };
+  var DRAW = { folder: ["M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3c.5 0 .9.2 1.2.5L11.5 7h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"], back: ["M15 5l-7 7 7 7"], next: ["M9 5l7 7-7 7"], again: ["M20 12a8 8 0 1 1-2.5-5.8", "M20 4v4h-4"], user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20a7.5 7.5 0 0 1 15 0"], sift: ["M4 7h16", "M7 12h10", "M10 17h4"], lock: ["M6 11h12v9H6z", "M8.5 11V8a3.5 3.5 0 0 1 7 0v3"], clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"] };
   var FOLDERS = { slots: "Next posts", clips: "Best videos", accounts: "Accounts", vault: "Footage", combos: "Hooks and songs" };
   var BRANDS = { doomroast: "Doomroast", lumacue: "Lumacue", nearr: "NEARR" }, PLATFORMS = { youtube: "YouTube", instagram: "Instagram", tiktok: "TikTok" }, RANGES = { "24h": 1, "7d": 7, "30d": 30 }, SAY = { "24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days" };
   var pick = { brand: "all", platform: "all", range: "7d" };
@@ -102,7 +102,7 @@ ${NAV}
     $("views-sub").textContent = ["Views, " + SAY[pick.range], pick.brand === "all" ? "" : BRANDS[pick.brand], pick.platform === "all" ? "" : PLATFORMS[pick.platform]].filter(Boolean).join(" · "); $("views").textContent = n(add(A.map(function (a) { return a.windows[pick.range].views; }))); $("trend").className = "soft " + (t === null ? "" : trendClass(t));
     $("trend").textContent = n(add(A.map(function (a) { return a.total.views; }))) + " in all" + (t === null ? "" : " · " + trendText(t) + " against the week before");
     var SUB = { accounts: busy + " of " + A.length + " with posts", clips: B.length ? "Top: " + n(B[0].gained[pick.range]) + " views" : "No views in this time yet", combos: "What works best", vault: n(add(brands().map(footage))) + " ready to edit", slots: live ? (live.length ? live.length + (live.length === 1 ? " post" : " posts") + " to come" + (live[0].at ? " · next " + clock(live[0].at) : "") : "No approved clip waits") : waiting ? waiting + " waiting · next " + clock(W[0][0]) : "No approved clip waits" };
-    fill("folders", Object.keys(FOLDERS).filter(function (k) { return k !== "combos" || D.combos.some(mine); }).map(function (k) { return line(el("div", "pic folder", null, icon("folder", true)), FOLDERS[k], SUB[k], "", el("span", "go", null, icon("next")), function () { if (k === "slots") to("/vault?go=next&from=studio"); else go(k); }); }));
+    fill("folders", Object.keys(FOLDERS).filter(function (k) { return k !== "combos" || D.combos.some(mine); }).map(function (k) { return line(el("div", "pic folder", null, icon("folder", true)), FOLDERS[k], SUB[k], "", el("span", "go", null, icon("next")), function () { if (k === "slots") to("/vault?go=next&from=studio"); else go(k); }); }).concat([line(el("div", "pic", null, icon("lock")), D.guest ? "Lock this phone" : "Use another phone", D.guest ? "Tap when you are done here" : "Your password for a lost or dead phone", "", el("span", "go", null, icon("next")), function () { to("/login"); })]));
   }
 
   function lines(A, days) { return brands().map(function (b) { var L = A.filter(function (a) { return a.brand === b; }); return { brand: b, data: days.map(function (_, i) { return add(L.map(function (a) { return a.series.views[a.series.views.length - days.length + i]; })) || 0; }) }; }); }
@@ -159,7 +159,7 @@ ${NAV}
     if (!tg || !tg.initData) return gate("Open this in Telegram", "Send /studio to your bot, then tap Open Studio.");
     $("app").classList.add("busy");
     fetch("/studio/api/data", { headers: { Authorization: "tma " + tg.initData }, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (d) { D = d; $("gate").hidden = true; $("app").hidden = false; draw(); soon(); }, function (why) {
-      if (why === 401) gate("This session has ended", "Close this window and open Studio again from your bot."); else if (why === 403) gate("This dashboard is private", "Only the owner of the bot can open it.");
+      if (why === 401) gate("This session has ended", "Close this window and open Studio again from your bot."); else if (why === 403) location.replace("/login" + location.hash);
       else if (!D) gate("The numbers did not load", why === 404 ? "No dashboard has been made yet. It is made every morning." : "Check your connection, close this window and open it again."); else $("path").textContent = "Refresh did not work. Older numbers are shown.";
     }).then(function () { $("app").classList.remove("busy"); });
   }

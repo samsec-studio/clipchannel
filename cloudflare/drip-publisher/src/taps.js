@@ -4,6 +4,7 @@
 // What needs Python (teaching the harvester, /learn, older clips in the GitHub release) goes into inbox/, which tools/approvals.py reads. An update that fails here goes there too, so no tap is lost.
 // Only the owner's chat counts, and only requests that carry the secret this Worker gave Telegram. Logs hold ids only.
 import { CHANNELS, TIKTOK, mac, memory, same } from "./lib.js";
+import { ready } from "./guest.js";
 import { drop } from "./drop.js";
 import SERIES from "../../../config/series_state.json" with { type: "json" };
 import RULES from "../../../config/negative_patterns.json" with { type: "json" };
@@ -84,7 +85,7 @@ async function stop(env, vid, now) {
 }
 
 /** One call to the bot. Its answer, or null: an edit that fails (the message is gone) changes nothing about the queue. */
-async function bot(env, method, body) {
+export async function bot(env, method, body) {
   try { const r = await fetch(`https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }); if (r.ok) return (await r.json()).result ?? null; console.log(`Telegram: ${method} said ${r.status}`); }
   catch { console.log(`Telegram: ${method} did not answer`); }
   return null;
@@ -160,12 +161,20 @@ export async function choose(request, env, visitor, now) {
   } catch (x) { console.log(`a choice in the app failed (${x.name})`); return say(503, { error: "the vault did not answer" }); }
 }
 
+/** Another Telegram account, perhaps the owner's on a borrowed phone: it is sent to the password page, once one is set. Whatever is typed here is taken out of the chat unread: it could be the password. */
+async function stranger(env, m) {
+  if (m?.chat?.type !== "private" || !m.text || !env.PUBLIC_URL || !(await ready(env))) return;
+  if (!m.text.startsWith("/")) await bot(env, "deleteMessage", { chat_id: m.chat.id, message_id: m.message_id });
+  await bot(env, "sendMessage", { chat_id: m.chat.id, text: "🔒 This bot is private. Tap the button and type your password there, not in this chat.", reply_markup: { inline_keyboard: [[{ text: "Enter password", web_app: { url: `${env.PUBLIC_URL.replace(/\/+$/, "")}/login` } }]] } });
+}
+
 /** What Telegram sends. Answers 200 as soon as it is done or safely put aside; only when even that fails does Telegram send it again. */
 export async function telegram(request, env, now) {
   const no = () => new Response("Not found", { status: 404 });
   if (request.method !== "POST" || !env.TELEGRAM_BOT_TOKEN || !env.TELEGRAM_CHAT_ID || !same(await secret(env), request.headers.get("X-Telegram-Bot-Api-Secret-Token") || "")) return no();
   let u; try { u = await request.json(); } catch { return new Response("ok"); }
   const q = u?.callback_query, m = q ? q.message : u?.message, ok = () => new Response("ok");
+  if (Number.isInteger(u?.update_id) && !q && m && String(m.chat?.id) !== String(env.TELEGRAM_CHAT_ID)) { try { await stranger(env, m); } catch (x) { console.log(`a stranger got no answer (${x.name})`); } return ok(); }
   if (!Number.isInteger(u?.update_id) || String(m?.chat?.id) !== String(env.TELEGRAM_CHAT_ID)) return ok();      // only your own chat can approve
   const hi = q ? bot(env, "answerCallbackQuery", { callback_query_id: q.id, text: String(q.data).startsWith("done:") ? "Already scheduled ✅" : "Got it ✅" }) : null;      // the button stops spinning at once, whatever follows
   try {

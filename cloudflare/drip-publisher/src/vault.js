@@ -17,7 +17,7 @@ async function all(V, prefix, delimiter) {
 const json = async (V, key) => { const o = await V.get(key); if (!o) return {}; try { return await o.json(); } catch { return {}; } };
 const sum = (env, key, from, size, e) => mac(env.LINK_KEY, `vault|${key}|${from}|${size}|${e}`);
 async function play(env, now, key, from, size) {
-  const e = Math.floor(now / 1000) + LIFE; return `/vault/file?${new URLSearchParams({ k: key, o: from, n: size, e, s: await sum(env, key, from, size, e) })}`;
+  const e = Math.min(Math.floor(now / 1000) + LIFE, env.LINKS_UNTIL || Infinity); return `/vault/file?${new URLSearchParams({ k: key, o: from, n: size, e, s: await sum(env, key, from, size, e) })}`;
 }
 
 /** The files inside a .tar without fetching it: only its 512-byte headers are read. [{ name, from, size }] */
@@ -132,7 +132,7 @@ async function file(request, env, V, url, now) {
   const o = await V.get(key, { range: { offset: base + a, length: b - a + 1 } }).catch(() => null); return o ? new Response(o.body, { status: part ? 206 : 200, headers: head }) : no();
 }
 
-/** visitor: who asks; ahead: the next posting times (both in index.js). */
+/** env.LINKS_UNTIL: on a borrowed phone no link lives longer than the hour there. visitor: who asks; ahead: the next posting times (both in index.js). */
 export async function vault(request, env, { visitor, ahead }, now) {
   const url = new URL(request.url), path = url.pathname, V = readOnly(env.VAULT); if (!["GET", "HEAD"].includes(request.method)) return new Response("Not found", { status: 404 });
   if (path === "/vault/file") return file(request, env, V, url, now);
@@ -233,7 +233,7 @@ ${NAV}
   function put(id, name) { $(id).replaceChildren(icon(name)); }
   function ask(path) { return fetch(path, { headers: { Authorization: "tma " + tg.initData }, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }); }
   function say(t) { $("say").textContent = t || ""; $("say").hidden = !t; }
-  function wrong(why) { say(why === 401 ? "This session has ended. Close this window and open it again from your bot." : why === 403 ? "This vault is private. Only the owner of the bot can open it." : "This folder did not load. Check your connection and tap Refresh."); }
+  function wrong(why) { if (why === 403) return location.replace("/login" + location.hash); say(why === 401 ? "This session has ended. Close this window and open it again from your bot." : "This folder did not load. Check your connection and tap Refresh."); }
   function big(n) { return !n ? "" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(.1, n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB"; }
   function date(s) { return s ? new Date(s).toLocaleString("en", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : ""; }
   function near(s) { if (!s) return "After TikTok"; var d = new Date(s), a = new Date(), k = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5); return (k === 0 ? "Today" : k === 1 ? "Tomorrow" : k === -1 ? "Yesterday" : d.toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" })) + ", " + hour(s); }
@@ -319,7 +319,7 @@ ${NAV}
       asked = r.reasons && r.reasons.length ? { clip: d.clip, reasons: r.reasons } : null; if (mine !== turn) return;
       if (r.said === "gone" || r.said === "foreign") return tell("This clip can't be posted any more."); if (r.said === "preview") return tell("Preview mode: nothing is posted.");
       if (r.live) return tell("Stopped, but it is already public somewhere. Delete it there by hand."); load();
-    }).catch(function (why) { tell(why === 401 ? "This session has ended. Close this window and open it again from your bot." : "No clear answer came back. Tap Refresh to see where this clip stands."); });
+    }).catch(function (why) { if (why === 403) return wrong(why); tell(why === 401 ? "This session has ended. Close this window and open it again from your bot." : "No clear answer came back. Tap Refresh to see where this clip stands."); });
   }
 
   // ---- the player

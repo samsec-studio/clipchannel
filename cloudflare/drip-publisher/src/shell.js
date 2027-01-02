@@ -7,5 +7,12 @@ export const NAV_CSS = `@media (prefers-reduced-motion: no-preference) { @view-t
 #nav button { min-height: 56px; display: grid; justify-items: center; align-content: center; gap: 3px; font-size: 11px; color: var(--soft); } #nav svg { width: 23px; height: 23px; } #nav [aria-current="page"] { color: var(--ink); font-weight: 600; }
 body { padding-bottom: calc(84px + var(--low)) !important; }`;
 /** In each page's own script. to(): the login of Telegram stands after the #, so it travels along. */
-export const NAV_JS = `function to(path) { location.href = path + location.hash; }
+export const NAV_JS = `(function () {      // on a borrowed phone the page closes itself when the hour is over (guest.js), also when it slept in between
+    var w = window.Telegram && window.Telegram.WebApp; if (!w || !w.initData) return;
+    fetch("/login/api", { headers: { Authorization: "tma " + w.initData }, cache: "no-store" }).then(function (r) { return r.ok ? r.json() : {}; }).then(function (d) {
+      if (d.who !== "guest") return; function shut() { if (Date.now() < d.until) return; try { sessionStorage.clear(); } catch (x) {} location.replace("/login" + location.hash); }
+      setInterval(shut, 5000); document.addEventListener("visibilitychange", shut);
+    }, function () {});
+  })();
+  function to(path) { location.href = path + location.hash; }
   function mark(id) { document.querySelectorAll("#nav button").forEach(function (b) { if (b.dataset.id === id) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); }); }`;
