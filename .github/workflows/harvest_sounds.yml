@@ -3,6 +3,10 @@ on:
   schedule:
     - cron: "17 5 * * 1"      # Mondays, but it does nothing until the repository variable SOUND_HARVEST is "on"
   workflow_dispatch:
+    inputs:
+      source:
+        description: "Only from this licensed list of config/sound_sources.json (empty: all)"
+        default: ""
 permissions:
   contents: write                  # for the list of songs with their licences and beat maps (config/sounds.json)
 concurrency:
@@ -28,6 +32,7 @@ jobs:
         run: python tools/ci_secrets.py
       - name: New music that may be used with a credit (drop found, slowed version where the licence allows it)
         env:
+          SOURCE: ${{ inputs.source }}
           JAMENDO_CLIENT_ID: ${{ secrets.JAMENDO_CLIENT_ID }}
           R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
           R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
@@ -37,7 +42,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: |                                   # only songs whose licence allows it
           python sound_harvester.py --pull
-          timeout 20m python sound_harvester.py --cleared --count 10 || true
+          timeout 20m python sound_harvester.py --cleared --count 10 ${SOURCE:+--source "$SOURCE"} || true
           python sound_harvester.py --relist
           python sound_harvester.py --verify > verify.txt || true; head -1 verify.txt; rm -f verify.txt
       - name: Keep the list of songs

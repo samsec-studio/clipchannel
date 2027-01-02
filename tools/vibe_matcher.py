@@ -117,6 +117,12 @@ def cleared():
     except (OSError, ValueError): return set()
     return {i for i, q in T.items() if q.get("licence")}
 
+def liked():
+    """The ids of the songs the user likes ("liked" in config/sound_sources.json)."""
+    import sound_harvester
+    try: return set(sound_harvester.sources().get("liked", []))
+    except (OSError, ValueError): return set()
+
 NO_SONG = "no verified song of the right feeling is here, and no video goes out without one (python sound_harvester.py)"
 def fits(t, allowed):
     """How well a song fits the allowed vibes: the first one counts in full. 0 when it is another vibe."""
@@ -126,10 +132,10 @@ def match(kind, vibe=None, anchor=None, total=None, energy=None, only=None):
     """The path (in the project) of the song for a video, or None: then no song of the right vibe is here. anchor: when its peak comes; energy: 0 calm to 1 wild; only: a test a song must pass.
     Only verified songs (cleared()); the good ones take turns."""
     import mood_matcher
-    ok_ = cleared(); A = wanted(kind, vibe); T = {k: t for k, t in songs().items() if A and t.get("licence") and t.get("id") in ok_ and fits(t, A) and (not only or only(k, t))}
+    ok_ = cleared(); love = liked(); A = wanted(kind, vibe); T = {k: t for k, t in songs().items() if A and t.get("licence") and t.get("id") in ok_ and fits(t, A) and (not only or only(k, t))}
     if not T: return None
     def points(k):
-        t = T[k]; d = t["drop_timestamp"]; r = 3 * fits(t, A) + (.6 if (t.get("version") == "slowed") == (A[0] in (SAD, LOVE)) else 0) * bool(t.get("licence"))
+        t = T[k]; d = t["drop_timestamp"]; r = 3 * fits(t, A) + (.6 if (t.get("version") == "slowed") == (A[0] in (SAD, LOVE)) else 0) * bool(t.get("licence")) + .5 * (t.get("id") in love)      # it already fits: a favourite comes first, never into a video of another feeling
         if anchor is not None: r -= (0 if d >= anchor else min(2, (anchor - d) / 10)) + (2 if total and t["duration"] - d < total - anchor else 0)
         if energy is not None and t.get("print"): r -= abs(energy - drive(t))
         return r

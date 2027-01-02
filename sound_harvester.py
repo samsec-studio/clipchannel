@@ -277,14 +277,17 @@ def store(d):
         out.append(f" {line(k)}: {body}")
     SOUNDS.write_text("{\n" + ",\n".join(out) + "\n}\n", encoding="utf-8")
 
-def safe(count=4, yes=False, mood=None, cleared=True):
-    """New songs that may be used with a credit, the mood with the fewest first. cleared=False: from the playlists that nobody cleared."""
+def safe(count=4, yes=False, mood=None, cleared=True, source=None):
+    """New songs that may be used with a credit, the mood with the fewest first. cleared=False: from the playlists that nobody cleared. source: only from the list or channel of this name."""
     D = manifest(); D["tracks"] = {f: t for f, t in D["tracks"].items() if (ROOT / f).exists()}; cfg = sounds(); have = {t["id"] for t in D["tracks"].values()} | set(cfg["tracks"]); seen_file = ROOT / "state/sounds_seen.json"; passed = json.loads(seen_file.read_text(encoding="utf-8")) if seen_file.exists() else []; have |= set(passed); waiting = {}
     def add(song, feed):
         if song.get("about") and not song.get("licence") and feed["rules"] not in ("jamendo", "none") and ("/shorts/" in song.get("link", "") or not licence(feed["rules"], song["title"], song["about"])): return      # a talking Short, or no licence in its text: not worth a download
         m = feed["mood"] if "mood" in feed else mood_of(feed, song["title"] + (" " + re.sub(r"https?://\S+|#\w+", " ", song.get("about") or "")[:160] if feed["rules"] == "cc-by" else ""))
         if m and song["id"] not in have and (not mood or m == mood): waiting.setdefault(m, {}).setdefault(feed["name"], []).append((song, feed)); have.add(song["id"])
     src = sources(); lists = [q for q in src["playlists"] if (q["rules"] != "none") == cleared]; feeds = src["feeds"] if cleared else []
+    if source:
+        lists, feeds = ([q for q in L if q["name"] == source] for L in (lists, feeds)); src = {}
+        if not lists + feeds: print("No licensed source has that name."); return 1
     with cf.ThreadPoolExecutor(4) as pool: found_ = list(pool.map(lambda f: playlist(f, have) if "url" in f else newest(f) + older(f, have), feeds + lists))
     for feed, songs in zip(feeds + lists, found_):
         for song in songs: add(song, feed)
@@ -449,11 +452,11 @@ def verify():
             elif f"audio-library/sfx/{kind}/{q['file']}" not in there: bad.append(f"effect {kind}/{q['file']}: not in the vault")
     print(f"sounds: {n - len(bad)} of {n} are here and in the vault" + "".join(f"\n  {b}" for b in bad[:20])); return bad
 
-def auto(count=6, yes=True, mood=None, cleared=False):
+def auto(count=6, yes=True, mood=None, cleared=False, source=None):
     """Everything at once: effects, songs with a licence, a few from the playlists without one (cleared: none of those), the vibes, the copy in the vault."""
     import vibe_matcher
     print(f"effects: {effects(yes)} sounds ready") if yes else effects(False)
-    safe(count, yes, mood); cleared or safe(max(1, count // 3), yes, mood, cleared=False)
+    safe(count, yes, mood, source=source); cleared or source or safe(max(1, count // 3), yes, mood, cleared=False)
     if yes: print(f"vibes: {vibe_matcher.fill()} songs measured"); push()
     return 0
 
@@ -465,6 +468,7 @@ def main():
     ap.add_argument("--safe", action="store_true", help="only music that may be used with a credit, from config/sound_sources.json")
     ap.add_argument("--relist", action="store_true", help="writes licensed songs of the vault that are missing in config/sounds.json into it again")
     ap.add_argument("--cleared", action="store_true", help="only songs whose licence allows them in videos (the cloud job)")
+    ap.add_argument("--source", help="only songs of this licensed list or channel of config/sound_sources.json")
     ap.add_argument("--process", action="store_true", help="apply the slowed+reverb+sub-bass DSP to your OWN tracks in assets/audio/trending/ (writes *_sr.mp3)")
     a = ap.parse_args()
     if a.process:
@@ -473,9 +477,9 @@ def main():
     if a.push: push(); return 0
     if a.relist: relist(); return 0
     if a.verify: return 1 if verify() else 0
-    if not (a.yes or a.safe or a.url or a.list) and a.mood not in ("sfx_pack", *PRESETS): return auto(a.count or 6, not a.dry_run, a.mood, a.cleared)
+    if not (a.yes or a.safe or a.url or a.list) and a.mood not in ("sfx_pack", *PRESETS): return auto(a.count or 6, not a.dry_run, a.mood, a.cleared, a.source)
     a.count = a.count or 10
-    if a.safe: return safe(a.count, a.yes, a.mood)
+    if a.safe: return safe(a.count, a.yes, a.mood, source=a.source)
     if a.url:
         if not a.mood: ap.error("--url needs --mood")
         return linked([{"url": a.url, "mood": a.mood, "name": a.name}], a.cookies_from_browser)
