@@ -19,7 +19,7 @@ Studio, then **Helpers**. Type their @username, then they press **Start** in the
 | What you see | What to do |
 |---|---|
 | "A login has stopped working" | Renew the one it names. YouTube: `GITHUB_CLOUD_SETUP.md`. TikTok: reconnect it in Zernio. Instagram: `CLOUDFLARE_SETUP.md`. |
-| No clips by noon | github.com, your repository, **Actions**, **Daily Shorts**, **Run workflow** (once). |
+| "No new clips today" (14:00), or no clips by then | github.com, your repository, **Actions**, **Daily Shorts**, **Run workflow** (once). |
 | "Not this time" after a link | Nothing. It tries again at the next harvest. |
 | Red run on GitHub | One is fine. The same one three days in a row needs fixing. |
 | The AI answers are used up | Nothing. They come back at 09:00. |
@@ -35,9 +35,6 @@ Studio, then **Helpers**. Type their @username, then they press **Start** in the
 | YouTube's daily upload limit | The clip waits and goes the next day. |
 | YouTube's free tunnel is down | No YouTube footage. Telegram, Mega, Drive and Reddit carry on. |
 | Telegram login expires | You get a message. Mega and Drive links still work. |
-
-## Check once
-Google Cloud, **OAuth consent screen**: it must say **In production**. In "Testing", YouTube uploads stop after 7 days.
 
 ## To pause
 - **No new clips:** GitHub, Actions, Daily Shorts, the "..." menu, **Disable workflow**.

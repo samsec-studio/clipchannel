@@ -6,7 +6,7 @@
 // Once 14 posts of an account have numbers, its clips wait for its strongest hours (held(); state/slot_plan.json from tools/analytics_loop.py). Replies to viewers: engage.js.
 // A clip is never tried twice once Instagram or TikTok may have published it. Logs hold ids and reasons only, never a login or a caption.
 import { isHelper, manage, team } from "./helpers.js";
-import { kick } from "./kick.js";
+import { kick, quiet } from "./kick.js";
 import { PAGE } from "./studio.js";
 import { vault } from "./vault.js";
 import { CHANNELS, TIKTOK, graph, mac, memory, same, sign, zernio } from "./lib.js";
@@ -270,6 +270,7 @@ export default {
       return ok;
     }); } catch (x) { console.log(`links: ${x.name}`); }
     try { const said = await kick(env, Date.now()); if (said !== "not now" && said !== "done today") console.log(`daily batch: ${said}`); } catch (x) { console.log(`daily batch: ${x.name}`); }
+    try { const said = await quiet(env, Date.now(), async (text) => { let ok = false; for (const chat_id of await team(env)) ok = Boolean(await bot(env, "sendMessage", { chat_id, text })) || ok; return ok; }); if (said === "told") console.log("no clip today: told"); } catch (x) { console.log(`quiet day: ${x.name}`); }
     if (env.PREVIEW_ONLY !== "false") { console.log("preview only: nothing is posted"); return; }      // the big lock (user, 2026-12-31), beside PUBLISH
     let accounts = {}; try { accounts = JSON.parse(env.IG_ACCOUNTS_JSON || "{}"); } catch { console.log("IG_ACCOUNTS_JSON is not in the right format"); }
     const now = event.scheduledTime ?? Date.now();
