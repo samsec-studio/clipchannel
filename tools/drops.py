@@ -87,12 +87,12 @@ def twitch(q):
     import fetch_vault as F
     m = F.one_clip(q["url"], streamer(q)); F.twitch([m]); return said(F)
 def couple(q, F):
-    """A YouTube link for NEARR (user, 2027-01-02): one couple edit from it. Through the free tunnel that is 720 lines, which is enough for this account here."""
+    """A YouTube link for NEARR or Lumacue (user, 2027-01-02): one short edit from it. Through the free tunnel that is 720 lines, which is enough here."""
     import kdrama, outcome, quality_gate as G
     cfg = json.loads((Path(__file__).resolve().parents[1] / "config/sources.json").read_text(encoding="utf-8"))["kdrama_velocity"]; usual = G.rules
     G.rules = lambda: {**usual(), "min_height": 720, "min_kbps": usual()["chaos_kbps"]}
     try:
-        plan, why = kdrama.plan(q["url"], cfg, "nearr", world="nearr")
+        brand = q["channel"].removeprefix("channel_"); plan, why = kdrama.plan(q["url"], cfg, brand, world=brand)
         if plan:
             p = Path(plan); p.write_text(json.dumps({**json.loads(p.read_text(encoding="utf-8")), "low": True}, ensure_ascii=False), encoding="utf-8")
             if F.send(p): F.stored(p); return "1 edit stored"
@@ -104,7 +104,7 @@ def youtube(q):
     import fetch_vault as F, tube_proxy
     if not tube_proxy.on(): raise Wait("the free tunnel to YouTube is not up")
     if tube_proxy.full(1.0, 40e6): raise Wait("the data limit of today is reached")
-    if q["channel"] == "channel_nearr": return couple(q, F)
+    if q["channel"] != "channel_doomroast": return couple(q, F)
     F.TAKEN = F.PLACES = 0; F.WHY.clear(); F.diary()
     try: bad = F.streams([q["url"]], True, 3, who=streamer(q))
     finally: F.diary(save=True)

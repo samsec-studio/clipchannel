@@ -20,7 +20,7 @@ def relaxed(plan):
     """Is it one of Doomroast's memes, fails or streamer clips? There the joke counts, not the camera (user, 2027-01-01). "reddit": a meme from a Reddit post, 240 lines, 180 kbit/s, however soft ("meme_..." in the config).
     "stream": a streamer's or another clip, 720 lines, 650 kbit/s and a soft phone picture ("chaos_..."). "": its film scenes, and everything on Lumacue and NEARR, which need 1080 lines as before."""
     import branding, onscreen
-    if plan.get("low") and branding.channel_of(plan) == "channel_nearr": return "stream"      # a YouTube link the owner sent for NEARR: 720 lines are enough (user, 2027-01-02)
+    if plan.get("low") and plan.get("style") != "cinema_landscape_90" and branding.channel_of(plan) in ("channel_nearr", "channel_lumacue"): return "stream"      # a YouTube link the owner sent for a short: 720 lines are enough (user, 2027-01-02)
     if branding.channel_of(plan) != "channel_doomroast" or not (plan.get("style") in ("wasted_meme", "wasted_trilogy") or onscreen.streamer(plan)): return ""
     files = [Path(str(q.get("source"))).name for q in [plan, *plan.get("segments", [])] if q.get("source")]
     return "reddit" if plan.get("style") == "wasted_meme" and files and all(re.fullmatch(r"reddit_\w+\.mp4", f) for f in files) else "stream"

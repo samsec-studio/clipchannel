@@ -16,7 +16,7 @@ test("which links are read, and as what", () => {
 test("brand and now in any order, the usual brand without one", () => {
   const p = (t) => { const q = parse(t); return [q.brand, q.now]; };
   assert.deepEqual(p(`/drop ${YT}`), ["doomroast", false]); assert.deepEqual(p(`/drop ${MEGA}`), ["lumacue", false]); assert.deepEqual(p(`/drop nearr ${MEGA}`), ["nearr", false]); assert.deepEqual(p(`/drop now ${YT}`), ["doomroast", true]); assert.deepEqual(p(`/drop@samsec_bot NOW Nearr ${MEGA}`), ["nearr", true]); assert.deepEqual(p(`/drop doomroast ${MEGA}`), ["doomroast", false]);
-  assert.equal(parse("/dropped x"), null); assert.equal(parse(`/drop nearr ${YT}`).channel, "channel_nearr"); assert.ok(parse(`/drop lumacue ${YT}`).no); assert.ok(parse(`/drop ${YT} ${MEGA}`).no); assert.ok(parse("/drop now").no); assert.ok(parse("/drop").list);
+  assert.equal(parse("/dropped x"), null); assert.equal(parse(`/drop nearr ${YT}`).channel, "channel_nearr"); assert.equal(parse(`/drop lumacue ${YT}`).channel, "channel_lumacue"); assert.ok(parse(`/drop ${YT} ${MEGA}`).no); assert.ok(parse("/drop now").no); assert.ok(parse("/drop").list);
 });
 test("saved once, answered as the owner asked", async () => {
   net(); const e = env(); assert.equal(await drop(e, `/drop ${MEGA}`, NOW), "Queued for LUMACUE — will harvest next run"); assert.match(await drop(e, `/drop ${MEGA}`, NOW + 5000), /^Already queued/);
