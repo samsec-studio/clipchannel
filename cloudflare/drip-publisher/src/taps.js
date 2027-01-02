@@ -153,12 +153,28 @@ async function tapped(env, u, q, now) {
   return edit(env, m, `✅ Scheduled: ${r.tiktok ? "TikTok in the next free slot, Instagram 2 hours later" : "Instagram in the next free slot"}${r.youtube ? `, YouTube ${r.tiktok ? "4 hours after TikTok" : "2 hours after Instagram"}` : ""}.`, DONE(vid), plain(m).replace("FOR REVIEW, not posted", "approved"), vid);
 }
 
+/** "Approve all" in the Mini App (user, 2027-01-02): every clip nobody has said yes or no to. A few at a time, as one request may only ask Telegram so often: "left" says how many wait, and the app asks again. */
+async function every(env, now) {
+  if (env.PREVIEW_ONLY !== "false") return { said: "preview", n: 0, left: 0 };
+  const [clips, tapped] = await Promise.all(["clips/", "taps/"].map((p) => keys(env, p))), gone = new Set(tapped.map((o) => o.key.slice(5, -5)));
+  const wait = clips.map((o) => o.key.match(/^clips\/([0-9a-f]{16})\.json$/)?.[1]).filter((v) => v && !gone.has(v)); let n = 0, done = 0;
+  for (const vid of wait.slice(0, 10)) {
+    try {
+      const r = await approve(env, vid, now + n * 1000); done++; if (r.said !== "queued" && r.said !== "already") continue;
+      if (r.said === "queued") { n++; await hand(env, { update_id: `all_${now}_${vid}` }, { note: "like", vid }); }
+      await others(env, vid, "", (at) => bot(env, "editMessageReplyMarkup", { ...at, reply_markup: DONE(vid) }));
+    } catch (x) { console.log(`${vid}: not scheduled (${x.name})`); }
+  }
+  console.log(`approve all in the app: ${n}`); return { said: "all", n, left: done === Math.min(10, wait.length) ? wait.length - done : 0, skipped: Math.min(10, wait.length) - n };
+}
+
 /** The same two buttons on a clip's page in the Mini App (user, 2027-01-02): POST { clip, do: "approve" | "reject", reason? }. Only the owner, proved by Telegram's signature in a header. It does what a tap in the chat does, and nothing is ever deleted from the vault's videos. */
 export async function choose(request, env, visitor, now) {
   const say = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
   if (request.method !== "POST") return say(404, { error: "not there" });
   const who = await visitor(env, (request.headers.get("Authorization") || "").match(/^tma (.+)$/)?.[1], now); if (who !== "owner") return who ? say(403, { error: "not yours" }) : say(401, { error: "open it from the bot" });
   let q; try { q = await request.json(); } catch { q = null; }
+  if (q?.do === "all") { try { return say(200, await every(env, now)); } catch (x) { console.log(`approve all in the app failed (${x.name})`); return say(503, { error: "the vault did not answer" }); } }
   const vid = String(q?.clip || ""), what = q?.do, R = RULES.reasons; if (!/^[0-9a-f]{16}$/.test(vid) || !["approve", "reject"].includes(what)) return say(400, { error: "not understood" });
   const teach = (note) => hand(env, { update_id: `app_${now}_${vid}` }, note);
   try {

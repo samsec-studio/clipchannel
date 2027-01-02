@@ -146,12 +146,12 @@ def _upload(method, field, f, name, fields, vid=""):
     body = b"".join(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode() for k, v in [("chat_id", everyone[0]), *fields])
     body += f'--{b}\r\nContent-Disposition: form-data; name="{field}"; filename="{name}"\r\nContent-Type: video/mp4\r\n\r\n'.encode() + f.read_bytes() + f"\r\n--{b}--\r\n".encode()
     first = _post(method, body, f"multipart/form-data; boundary={b}")
-    if not first or len(everyone) < 2 or not isinstance(first, dict): return bool(first)
+    if not first or not isinstance(first, dict): return bool(first)
     held = (first.get(field) or first.get("document") or first.get("video") or {}).get("file_id"); copies = [[everyone[0], first.get("message_id")]]
     for chat in everyone[1:]:
         got = held and _post(method, json.dumps({**dict(fields), "chat_id": chat, field: held}, ensure_ascii=False).encode(), "application/json")
         if isinstance(got, dict): copies.append([chat, got.get("message_id")])
-    if vid and len(copies) > 1:
+    if vid:
         try:
             import r2
             r2.put_json(f"state/sent/{vid}.json", {"copies": copies})

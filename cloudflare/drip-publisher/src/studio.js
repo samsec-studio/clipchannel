@@ -100,9 +100,24 @@ ${NAV}
     var t = trend(week(A), add(A.map(function (a) { return a.week_before; })) || 0), W = waits(), B = best(), busy = A.filter(function (a) { return a.posts; }).length, waiting = 0;
     brands().forEach(function (b) { Object.keys(PLATFORMS).forEach(function (p) { if (pick.platform === "all" || p === pick.platform) waiting += ((D.queue[b] || {})[p] || {}).waiting || 0; }); });
     $("views-sub").textContent = ["Views, " + SAY[pick.range], pick.brand === "all" ? "" : BRANDS[pick.brand], pick.platform === "all" ? "" : PLATFORMS[pick.platform]].filter(Boolean).join(" · "); $("views").textContent = n(add(A.map(function (a) { return a.windows[pick.range].views; }))); $("trend").className = "soft " + (t === null ? "" : trendClass(t));
+  function approveAll() {
+    var sure = false, total = 0, row = line(el("div", "pic", null, icon("lock")), "Approve all", "", "", el("span", "go", null, icon("next")), function () {
+      var name = function (t) { row.querySelectorAll("*").forEach(function (n) { if (!n.children.length && n.textContent === label) n.textContent = t; }); label = t; };
+      if (label !== "Approve all" && !sure) return;
+      if (!sure) { sure = true; name("Tap again to post all"); return; }
+      sure = false; name("Approving...");
+      (function go() {
+        fetch("/vault/api/tap", { method: "POST", headers: { Authorization: "tma " + window.Telegram.WebApp.initData, "Content-Type": "application/json" }, body: JSON.stringify({ do: "all" }) })
+          .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+          .then(function (d) { total += d.n; if (d.said === "preview") name("Preview mode: nothing posts"); else if (d.left) go(); else name(total + " approved"); })
+          .catch(function () { name("Failed, reopen and try again"); });
+      })();
+    }), label = "Approve all";
+    return row;
+  }
     $("trend").textContent = n(add(A.map(function (a) { return a.total.views; }))) + " total" + (t === null ? "" : " · " + trendText(t) + " week");
     var SUB = { accounts: busy + "/" + A.length + " active", clips: B.length ? "Top: " + n(B[0].gained[pick.range]) + " views" : "No views yet", combos: "Top performers", vault: n(add(brands().map(footage))) + " ready", slots: live ? (live.length ? live.length + (live.length === 1 ? " post" : " posts") +  "" + (live[0].at ? " · next " + clock(live[0].at) : "") : "Empty") : waiting ? waiting + " waiting · next " + clock(W[0][0]) : "Empty" };
-    fill("folders", Object.keys(FOLDERS).filter(function (k) { return k !== "combos" || D.combos.some(mine); }).map(function (k) { return line(el("div", "pic folder", null, icon("folder", true)), FOLDERS[k], SUB[k], "", el("span", "go", null, icon("next")), function () { if (k === "slots") to("/vault?go=next&from=studio"); else go(k); }); }).concat([line(el("div", "pic", null, icon("lock")), D.guest ? "Lock this phone" : "Other phone", "", "", el("span", "go", null, icon("next")), function () { to("/login"); })]).concat(D.owner ? [line(el("div", "pic", null, icon("lock")), "Helpers", "", "", el("span", "go", null, icon("next")), function () { to("/helpers"); })] : []));
+    fill("folders", Object.keys(FOLDERS).filter(function (k) { return k !== "combos" || D.combos.some(mine); }).map(function (k) { return line(el("div", "pic folder", null, icon("folder", true)), FOLDERS[k], SUB[k], "", el("span", "go", null, icon("next")), function () { if (k === "slots") to("/vault?go=next&from=studio"); else go(k); }); }).concat([approveAll(), line(el("div", "pic", null, icon("lock")), D.guest ? "Lock this phone" : "Other phone", "", "", el("span", "go", null, icon("next")), function () { to("/login"); })]).concat(D.owner ? [line(el("div", "pic", null, icon("lock")), "Helpers", "", "", el("span", "go", null, icon("next")), function () { to("/helpers"); })] : []));
   }
 
   function lines(A, days) { return brands().map(function (b) { var L = A.filter(function (a) { return a.brand === b; }); return { brand: b, data: days.map(function (_, i) { return add(L.map(function (a) { return a.series.views[a.series.views.length - days.length + i]; })) || 0; }) }; }); }
