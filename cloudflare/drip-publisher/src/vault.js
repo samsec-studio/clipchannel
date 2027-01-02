@@ -151,7 +151,7 @@ ul.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 
 </head>
 <body>
 <header>
-  <div class="bar"><button class="tool" id="up" type="button" aria-label="Back" hidden></button><h1 id="title">My vault</h1><button class="tool" id="look" type="button"></button><button class="tool" id="again" type="button" aria-label="Refresh"></button></div>
+  <div class="bar"><button class="tool" id="up" type="button" aria-label="Back" hidden></button><h1 id="title">My vault</h1><button class="tool" id="studio" type="button" aria-label="Open Studio, the numbers"></button><button class="tool" id="look" type="button"></button><button class="tool" id="again" type="button" aria-label="Refresh"></button></div>
   <nav id="path" aria-label="Folder path"></nav>
   <div class="find" id="find" hidden><input id="word" type="search" placeholder="Search this folder" aria-label="Search this folder" autocomplete="off"><select id="sort" aria-label="Sort by"><option value="">Default</option><option value="new">Newest</option><option value="name">Name</option><option value="size">Largest</option></select></div>
 </header>
@@ -172,7 +172,7 @@ ul.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 
   var NS = "http://www.w3.org/2000/svg", tg = window.Telegram && window.Telegram.WebApp, video, turn = 0, names = null, sight = null, grid = false, playing = null, AT_ONCE = 15;
   var DRAW = {
     folder: ["M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3c.5 0 .9.2 1.2.5L11.5 7h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"], video: ["M4 5h16v14H4z", "M10 9l5 3-5 3z"], song: ["M9 18V6l10-2v12", "M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z", "M19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"], pack: ["M4 8l8-4 8 4v8l-8 4-8-4z", "M4 8l8 4 8-4", "M12 12v8"],
-    back: ["M15 5l-7 7 7 7"], next: ["M9 5l7 7-7 7"], close: ["M6 6l12 12", "M18 6L6 18"], again: ["M20 12a8 8 0 1 1-2.5-5.8", "M20 4v4h-4"], grid: ["M4 4h6v6H4z", "M14 4h6v6h-6z", "M4 14h6v6H4z", "M14 14h6v6h-6z"], rows: ["M4 6h16", "M4 12h16", "M4 18h16"] };
+    chart: ["M5 20V11", "M12 20V4", "M19 20v-6"], back: ["M15 5l-7 7 7 7"], next: ["M9 5l7 7-7 7"], close: ["M6 6l12 12", "M18 6L6 18"], again: ["M20 12a8 8 0 1 1-2.5-5.8", "M20 4v4h-4"], grid: ["M4 4h6v6H4z", "M14 4h6v6h-6z", "M4 14h6v6H4z", "M14 14h6v6h-6z"], rows: ["M4 6h16", "M4 12h16", "M4 18h16"] };
   var TOP = { clips: "Finished clips", raw: "Raw footage", scenes: "Scene packs", masters: "Clean copies", songs: "Songs", posted: "Posted" }, SAY = { clips: "Ready videos, scheduled or waiting", raw: "Not edited yet", scenes: "Films, drama and sport, cut in scenes", masters: "Kept to edit again", songs: "Music for the edits", posted: "Already on your pages" };
   var NAMES = { doomroast: "Doomroast", lumacue: "Lumacue", nearr: "NEARR" }, where = [], rows = [], next = null;
   function $(id) { return document.getElementById(id); }
@@ -206,7 +206,7 @@ ul.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 
     if (sight) sight.disconnect(); var L = seen(); $("list").className = grid ? "grid" : ""; $("list").replaceChildren.apply($("list"), L.map(row)); $("list").hidden = !L.length; if (!L.length) say(rows.length ? "Nothing with that name here." : "This folder is empty."); else say("");
   }
   function frame() {
-    var here = where[where.length - 1]; $("title").textContent = here ? here.title : "My vault"; $("up").hidden = !here; $("space").hidden = true; $("find").hidden = true; $("more").hidden = true; put("look", grid ? "rows" : "grid"); $("look").setAttribute("aria-label", grid ? "Show as a list" : "Show as pictures");
+    var here = where[where.length - 1]; $("title").textContent = here ? here.title : "My vault"; $("up").hidden = !here; $("studio").hidden = Boolean(here); $("space").hidden = true; $("find").hidden = true; $("more").hidden = true; put("look", grid ? "rows" : "grid"); $("look").setAttribute("aria-label", grid ? "Show as a list" : "Show as pictures");
     var P = []; [{ title: "My vault" }].concat(where).forEach(function (q, i) { if (i) P.push(el("i", "", "›")); var b = el("button", "", q.title); b.type = "button"; b.onclick = function () { if (i < where.length) { where = where.slice(0, i); load(); } }; P.push(b); }); $("path").replaceChildren.apply($("path"), P); $("path").scrollLeft = 1e5; $("path").hidden = !here;
     if (tg.BackButton && tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { if (here) tg.BackButton.show(); else tg.BackButton.hide(); }
   }
@@ -242,8 +242,8 @@ ul.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 
     [["before", i - 1], ["after", i + 1]].forEach(function (p) { $(p[0]).style.visibility = L[p[1]] ? "visible" : "hidden"; $(p[0]).onclick = function () { if (L[p[1]]) play(L[p[1]]); }; }); video.src = q.url; video.play().catch(function () {}); $("close").focus();
   }
   function begin() {
-    video = $("video"); put("up", "back"); put("close", "close"); put("before", "back"); put("after", "next"); put("again", "again"); put("look", "grid"); $("art").appendChild(icon("song"));
-    if (!tg || !tg.initData) { $("look").hidden = $("again").hidden = true; return say("Open this in Telegram: send /vault to your bot, then tap Open my vault."); }
+    video = $("video"); put("up", "back"); put("close", "close"); put("before", "back"); put("after", "next"); put("again", "again"); put("studio", "chart"); $("studio").onclick = function () { location.href = "/studio" + location.hash; }; put("look", "grid"); $("art").appendChild(icon("song"));
+    if (!tg || !tg.initData) { $("look").hidden = $("again").hidden = $("studio").hidden = true; return say("Open this in Telegram: send /vault to your bot, then tap Open my vault."); }
     try { grid = localStorage.getItem("vault-look") === "grid"; } catch (x) {}
     tg.ready(); tg.expand(); if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { tg.setHeaderColor("#0b0b0b"); tg.setBackgroundColor("#0b0b0b"); tg.BackButton.onClick(up); }
     if (window.IntersectionObserver) sight = new IntersectionObserver(function (E) { E.forEach(function (e) { var b = e.target, v = b.querySelector("video"); if (e.isIntersecting && !v) { v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "metadata"; v.tabIndex = -1; v.src = b.film + "#t=1"; b.appendChild(v); } else if (!e.isIntersecting && v) { v.removeAttribute("src"); v.load(); v.remove(); } }); }, { rootMargin: "80px" });
