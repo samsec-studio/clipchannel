@@ -1,5 +1,6 @@
 {
- "liked": ["1-vDn8TGDUI", "KxxoT59_PKM", "Gyp57E-7Bzc", "hRJ7WY5q4MQ"],
+ "liked": ["1-vDn8TGDUI", "KxxoT59_PKM", "Gyp57E-7Bzc", "hRJ7WY5q4MQ",
+  "n5E9sYSLg2Q", "LapGk4LDCrc", "AJqsBGhy8tw", "5pQgRmelHmU", "Whcd8IQ5id8", "5Bx1fEy90tM", "H_OC-vjT-Kg", "529b2bMIniA", "ALz0bn4aTqk", "0AdGQiAc9Yk"],
  "_help": "liked: ids of songs the user likes, they come first wherever they fit. Where sound_harvester.py gets its sounds by itself. feeds: channels whose new uploads are read every day. playlists: rules \"ncmfyt\" = free to use with the credit in the video's text; rules \"none\" = other people's songs put up again by somebody else, without a licence: they are only used when no song with a licence fits, and can be muted or claimed. vibes: what the list is for (the sound itself is still measured). picks: single videos you chose, {\"url\": link, \"mood\": ..., \"vibes\": [...]}. repositories: collections on GitHub whose licence file says CC0 1.0 (take: which of their sounds; beds: tense music beds, used like songs). effects: packs on YouTube whose own text says CC0, cut into single sounds once. off: true skips one.",
  "feeds": [
   {
