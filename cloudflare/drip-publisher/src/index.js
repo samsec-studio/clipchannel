@@ -8,7 +8,7 @@
 import { PAGE } from "./studio.js";
 import { vault } from "./vault.js";
 import { CHANNELS, TIKTOK, graph, mac, memory, same, sign, zernio } from "./lib.js";
-import { listen, telegram } from "./taps.js";
+import { choose, listen, telegram } from "./taps.js";
 import { engage } from "./engage.js";
 import WAVES from "../../../config/waves.json" with { type: "json" };
 const LATE = 60;          // minutes a slot stays open when the publisher was late
@@ -270,6 +270,7 @@ export default {
   // /studio is for the owner. The rest is only for Instagram and Zernio: one clip, for a few hours at most, with a signed link.
   async fetch(request, env) {
     const path = new URL(request.url).pathname; if (path === "/studio" || path === "/studio/api/data") return studio(request, env, path, Date.now());
+    if (path === "/vault/api/tap") return choose(request, env, visitor, Date.now());
     if (path === "/vault" || path.startsWith("/vault/")) return vault(request, env, { visitor, ahead }, Date.now());
     if (path === "/telegram") return telegram(request, env, Date.now());
     const url = new URL(request.url), m = url.pathname.match(/^\/v\/([0-9a-f]{16})\.mp4$/), e = Number(url.searchParams.get("e")), no = () => new Response("Not found", { status: 404 });

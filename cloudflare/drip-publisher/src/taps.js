@@ -140,6 +140,26 @@ async function tapped(env, u, q, now) {
   return edit(env, m, `✅ Scheduled: ${r.tiktok ? "TikTok in the next free slot, Instagram 2 hours later" : "Instagram in the next free slot"}${r.youtube ? `, YouTube ${r.tiktok ? "4 hours after TikTok" : "2 hours after Instagram"}` : ""}.`, DONE(vid), plain(m).replace("FOR REVIEW, not posted", "approved"));
 }
 
+/** The same two buttons on a clip's page in the Mini App (user, 2027-01-02): POST { clip, do: "approve" | "reject", reason? }. Only the owner, proved by Telegram's signature in a header. It does what a tap in the chat does, and nothing is ever deleted from the vault's videos. */
+export async function choose(request, env, visitor, now) {
+  const say = (status, body) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" } });
+  if (request.method !== "POST") return say(404, { error: "not there" });
+  const who = await visitor(env, (request.headers.get("Authorization") || "").match(/^tma (.+)$/)?.[1], now); if (who !== "owner") return who ? say(403, { error: "not yours" }) : say(401, { error: "open it from the bot" });
+  let q; try { q = await request.json(); } catch { q = null; }
+  const vid = String(q?.clip || ""), what = q?.do, R = RULES.reasons; if (!/^[0-9a-f]{16}$/.test(vid) || !["approve", "reject"].includes(what)) return say(400, { error: "not understood" });
+  const teach = (note) => hand(env, { update_id: `app_${now}_${vid}` }, note);
+  try {
+    if (what === "reject") {
+      if (!(await env.VAULT.head(`clips/${vid}.json`))) return say(200, { said: "gone" });
+      const reason = typeof q.reason === "string" && Object.hasOwn(R, q.reason) ? q.reason : null, r = await stop(env, vid, now); await teach({ note: "reject", vid, reason }); console.log(`${vid}: rejected in the app`);
+      return say(200, { said: "rejected", live: r.live, reasons: reason ? [] : Object.entries(R).filter(([k]) => k !== "unsaid").map(([id, v]) => ({ id, label: v.label })) });
+    }
+    if (env.PREVIEW_ONLY !== "false") { await teach({ note: "like", vid }); return say(200, { said: "preview" }); }
+    const r = await approve(env, vid, now); console.log(`${vid}: ${r.said} in the app`); if (r.said === "queued") await teach({ note: "like", vid }).catch(() => console.log("the lesson was not kept"));
+    return say(200, { said: r.said });
+  } catch (x) { console.log(`a choice in the app failed (${x.name})`); return say(503, { error: "the vault did not answer" }); }
+}
+
 /** What Telegram sends. Answers 200 as soon as it is done or safely put aside; only when even that fails does Telegram send it again. */
 export async function telegram(request, env, now) {
   const no = () => new Response("Not found", { status: 404 });
@@ -151,7 +171,7 @@ export async function telegram(request, env, now) {
   try {
     if (q) await tapped(env, u, q, now);
     else if (/^\/studio(?:@\w+)?\s*$/i.test(m.text || "") && env.PUBLIC_URL) await bot(env, "sendMessage", { chat_id: m.chat.id, text: "📊 ClipChannel Studio: views, footage and the queue of all nine accounts.", reply_to_message_id: m.message_id, reply_markup: { inline_keyboard: [[{ text: "Open Studio", web_app: { url: `${env.PUBLIC_URL.replace(/\/+$/, "")}/studio` } }]] } });
-    else if (/^\/vault(?:@\w+)?\s*$/i.test(m.text || "") && env.PUBLIC_URL) await bot(env, "sendMessage", { chat_id: m.chat.id, text: "🎬 Your vault: finished clips, raw footage, scene packs and songs. Only for watching, nothing can be deleted there.", reply_to_message_id: m.message_id, reply_markup: { inline_keyboard: [[{ text: "Open my vault", web_app: { url: `${env.PUBLIC_URL.replace(/\/+$/, "")}/vault` } }]] } });
+    else if (/^\/vault(?:@\w+)?\s*$/i.test(m.text || "") && env.PUBLIC_URL) await bot(env, "sendMessage", { chat_id: m.chat.id, text: "🎬 Your vault: finished clips, raw footage, scene packs and songs. Watch, approve or reject. Nothing can be deleted there.", reply_to_message_id: m.message_id, reply_markup: { inline_keyboard: [[{ text: "Open my vault", web_app: { url: `${env.PUBLIC_URL.replace(/\/+$/, "")}/vault` } }]] } });
     else if (/^\/drop(?:@\w+)?(?:\s|$)/i.test(m.text || "")) await bot(env, "sendMessage", { chat_id: m.chat.id, text: await drop(env, m.text, now), reply_to_message_id: m.message_id, disable_web_page_preview: true });
     else await hand(env, u, { update: u });
   } catch (x) {

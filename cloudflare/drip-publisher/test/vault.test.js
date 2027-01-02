@@ -62,6 +62,11 @@ test("one clip ties it all together: video, times, views, song, footage", async 
   const N_ = (await get("/vault/api/next"))[1].items, b = N_.filter((q) => q.clip === B); assert.deepEqual(b.map((q) => q.where), ["TikTok", "Instagram"]); assert.match(b[0].at, /T(11|18):30:00/); assert.equal(Date.parse(b[1].at) - Date.parse(b[0].at), 2 * 36e5); assert.deepEqual(N_.map((q) => q.at), N_.map((q) => q.at).sort());
   assert.equal((await get(`/vault/api/clip?id=${A}`))[1].state, "posted"); assert.equal((await get(`/vault/api/clip?id=${"e".repeat(16)}`))[0], 404); assert.equal((await get("/vault/api/clip?id=../x"))[0], 404); for (const p of ["next", `clip?id=${K}`, "find?brand=doomroast", "used?file=s"]) assert.equal((await ask(e, `/vault/api/${p}`, "")).status, 401);
 });
+test("the vault's own addresses still write nothing; the tap address takes only the owner's POST", async () => {
+  const e = ENV({ PREVIEW_ONLY: "false" }), go = (raw, body, method = "POST") => ask(e, "/vault/api/tap", raw, { method, ...(method === "POST" ? { body: JSON.stringify(body) } : {}) }), ok = { clip: A, do: "approve" };      // this bucket throws on every write, so a request that got through would answer 503
+  assert.equal((await go("", ok)).status, 401); assert.equal((await go("x", ok)).status, 401); assert.equal((await go(signed(778), ok)).status, 403); assert.equal((await go(signed(), ok, "GET")).status, 404); for (const b of [null, {}, { clip: "../x", do: "approve" }, { clip: A, do: "delete" }]) assert.equal((await go(signed(), b)).status, 400); assert.equal((await go(signed(), { clip: A, do: "reject" })).status, 503);
+  assert.equal((await (await ask(e, "/vault/api/next")).json()).tap, 1);
+});
 test("the page holds no data, and its script is sound", async () => {
   const r = await ask(ENV(), "/vault", ""), html = await r.text(), csp = r.headers.get("content-security-policy"); assert.equal(r.status, 200); assert.match(csp, /media-src 'self'/); assert.ok(html.includes(csp.match(/nonce-(\w+)/)[1]) && !html.includes("__NONCE__") && !html.includes(OWNER)); assert.ok(!/innerHTML|insertAdjacentHTML|document\.write/.test(VAULT_PAGE)); new Function(VAULT_PAGE.split('<script nonce="__NONCE__">')[1].split("</script>")[0]);
 });

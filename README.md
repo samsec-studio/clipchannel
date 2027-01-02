@@ -29,7 +29,7 @@ On Saturdays at 09:10 WAT there is also a 4K widescreen edit. GitHub often start
    - `/drop lumacue LINK` chooses the channel
    - `/drop now LINK` starts at once
    - `/drop` alone shows what is waiting
-4. Want to see what is stored? Send `/vault`. You can watch clips, raw footage, scene packs and songs there. Nothing can be deleted there. Studio and the vault are one app: the menu at the bottom goes to Home, Schedule, Vault and Songs, and every clip has its own page with its video, posting times, views and song.
+4. Want to see what is stored? Send `/vault`. You can watch clips, raw footage, scene packs and songs there. Nothing can be deleted there. Studio and the vault are one app: the menu at the bottom goes to Home, Schedule, Vault and Songs, and every clip has its own page with its video, posting times, views and song, and with Approve and Reject (Approve posts for real, as in the chat).
 
 ## Start a job by hand
 On GitHub: **Actions**, choose the job, **Run workflow**. Or in a terminal:

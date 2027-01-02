@@ -1,4 +1,4 @@
-// The Mini App page "Vault" (user, 2027-01-02): the owner watches what lies in the private storage. READ ONLY: this file gets list, get and head of the bucket and nothing else, and every address answers GET and HEAD only.
+// The Mini App page "Vault" (user, 2027-01-02): the owner watches what lies in the private storage. READ ONLY: this file gets list, get and head of the bucket and nothing else, and every address answers GET and HEAD only. (Approve and Reject on a clip's page go to /vault/api/tap, which is choose() in taps.js.)
 // /vault is the page without data; /vault/api/… answers only the owner (Telegram's own signature, as in /studio); /vault/file plays one file, or one video inside a package, with a signed link of two hours, because a video player cannot send the login.
 import { CHANNELS, mac, same } from "./lib.js";
 import { NAV, NAV_CSS, NAV_JS } from "./shell.js";
@@ -86,11 +86,11 @@ const newest = async (V, prefix, n) => Promise.all((await all(V, prefix)).object
 /** Everything about one clip: its video, where it goes or went, its views, its song, its footage. */
 async function clip(env, V, ahead, now, id) {
   const d = await json(V, `clips/${id}.json`), C = d.channel && CHANNELS.includes(d.channel) ? [d.channel] : CHANNELS, past = (await Promise.all(C.map(async (c) => ({ c, tk: await json(V, `published/tiktok/${c}/${id}.json`), ig: await json(V, `posted/${c}/${id}.json`) })))).find((q) => d.channel || q.tk.id || q.ig.id); if (!past) return null;
-  const c = past.c, [film, tap, songs, dash, todo, tubes, master, raw] = await Promise.all([V.head(`clips/${id}.mp4`), V.head(`taps/${id}.json`), all(V, "audio-library/songs/"), json(V, "analytics/dashboard.json"), next(env, V, ahead, now), newest(V, `published/youtube/${c}/`, 60), V.head(`masters/${c}/${id}.tar`), V.head(`raw/${c}/${id}.tar`)]);
+  const c = past.c, [film, tap, songs, dash, todo, tubes, master, raw] = await Promise.all([V.head(`clips/${id}.mp4`), json(V, `taps/${id}.json`), all(V, "audio-library/songs/"), json(V, "analytics/dashboard.json"), next(env, V, ahead, now), newest(V, `published/youtube/${c}/`, 60), V.head(`masters/${c}/${id}.tar`), V.head(`raw/${c}/${id}.tar`)]);
   const yt = tubes.find((q) => q.clip === id && Date.parse(q.posted) <= now) || {}, f = d.features || past.tk.features || past.ig.features || {}, hook = text(d.title) || text(f.hook) || "Clip", seen = (dash.clips || []).filter((q) => q.brand === brand(c));
   const posted = [["TikTok", past.tk, past.tk.url, (q) => past.tk.video && q.url.includes(past.tk.video)], ["Instagram", past.ig, "", (q) => q.hook && q.hook === f.hook], ["YouTube", yt, yt.id && `https://www.youtube.com/shorts/${yt.id}`, (q) => yt.id && q.url.includes(yt.id)]].filter(([, r]) => r.posted).map(([where, r, link, fits]) => { const q = seen.find((x) => x.platform === where.toLowerCase() && fits(x)); return { where, at: r.posted, link: link || q?.url || "", views: q ? q.views : null }; });
   const waits = todo.filter((q) => q.clip === id).map(({ where, at }) => ({ where, at })), stem = String(f.song || f.audio_track || ""), song = stem && songs.objects.find((o) => o.key.split("/").pop().replace(/\.\w+$/, "") === stem), pack = master ? `masters/${c}/${id}.tar` : raw ? `raw/${c}/${id}.tar` : "";
-  return { clip: id, title: hook, brand: brand(c), by: text(f.source_channel, 60), caption: String(d.caption || "").slice(0, 2200), length: f.length || null, score: f.vision_score || null, at: d.made || null, url: film ? await play(env, now, `clips/${id}.mp4`, 0, film.size) : null, posted, waits, state: waits.length ? "scheduled" : posted.length ? "posted" : tap ? "off" : "tap",
+  return { clip: id, title: hook, brand: brand(c), by: text(f.source_channel, 60), caption: String(d.caption || "").slice(0, 2200), length: f.length || null, score: f.vision_score || null, at: d.made || null, url: film ? await play(env, now, `clips/${id}.mp4`, 0, film.size) : null, posted, waits, state: waits.length ? "scheduled" : posted.length ? "posted" : tap.no || tap.done ? "off" : "tap", no: Boolean(tap.no),
     song: song ? { file: song.key.split("/").pop(), title: text(String(d.caption || "").match(/^(?:Track|Song|Music): *(.+)$/m)?.[1]) || "Its song", url: await play(env, now, song.key, 0, song.size) } : null, pack };
 }
 /** Which of our clips a public video is. */
@@ -146,7 +146,7 @@ export async function vault(request, env, { visitor, ahead }, now) {
   if (path === "/vault/api/songs") { const o = await V.get("audio-library/library.json"); return o ? new Response(o.body, { headers: { ...SAFE, "Content-Type": "application/json; charset=utf-8" } }) : say(404, {}); }      // the page finds the names itself: two megabytes are too much work here
   if (path === "/vault/api/open") { const L = await opened(env, V, url.searchParams.get("key") || "", now); return L ? say(200, { items: L }) : say(404, { error: "not there" }); }
   const ask = (k) => url.searchParams.get(k) || "";
-  if (path === "/vault/api/next") return say(200, { items: await next(env, V, ahead, now) });
+  if (path === "/vault/api/next") { const [items, clips, taps] = await Promise.all([next(env, V, ahead, now), all(V, "clips/"), all(V, "taps/")]), gone = new Set([...items.map((q) => q.clip), ...taps.objects.map((o) => o.key.slice(5, 21))]); return say(200, { items, tap: clips.objects.filter((o) => o.key.endsWith(".mp4") && !gone.has(o.key.slice(6, -4))).length }); }
   if (path === "/vault/api/clip") { const q = IDS.test(ask("id")) ? await clip(env, V, ahead, now, ask("id")) : null; return q ? say(200, q) : say(404, { error: "not there" }); }
   if (path === "/vault/api/find") { const id = await found(V, ask("url").slice(0, 400), ask("hook").slice(0, 200), ask("brand")); return id ? say(200, { clip: id }) : say(404, { error: "not ours" }); }
   if (path === "/vault/api/used") return say(200, { items: await used(V, ask("file").slice(0, 120)) });
@@ -191,6 +191,8 @@ ul.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 
 #say { padding: 34px 12px; text-align: center; color: var(--soft); } #words { padding: 14px 4px; border-top: 1px solid var(--line); margin-top: 8px; } #words summary { min-height: 32px; cursor: pointer; font-weight: 550; } #uses { align-self: center; min-height: 44px; padding: 0 18px; border-radius: 10px; background: var(--raised); margin-bottom: 10px; } #more { display: block; margin: 12px auto 0; min-height: 44px; padding: 0 18px; border-radius: 10px; background: var(--raised); }
 #clip video { display: block; width: 100%; max-height: 52vh; background: #000; border-radius: 14px; } #clip h2 { font-size: 22px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; margin: 14px 4px 4px; overflow-wrap: anywhere; } #clip-say { padding: 0 4px 10px; } #clip-words { white-space: pre-wrap; overflow-wrap: anywhere; padding-top: 6px; }
 .end { text-align: right; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; } .end .soft { font-weight: 400; } li > button.wide { grid-template-columns: 44px minmax(0, 1fr) auto; } .clock, .done { background: var(--card); color: var(--soft); } .done { color: var(--pack); } .grid .end { display: none; }
+#choice { display: flex; gap: 10px; padding: 0 4px 12px; } #choice button { flex: 1; min-height: 48px; border-radius: 12px; font-weight: 600; background: var(--raised); } #choice #yes { background: var(--ink); color: var(--page); } #choice button:disabled { opacity: .45; }
+#why { padding: 0 4px 12px; } #reasons { display: flex; flex-wrap: wrap; gap: 8px; padding-top: 8px; } #reasons button { min-height: 44px; padding: 0 14px; border-radius: 10px; background: var(--card); }
 ${NAV_CSS}
 #view { position: fixed; inset: 0; z-index: 3; view-transition-name: none; background: #000; display: flex; flex-direction: column; padding: var(--top) 0 var(--low); } #view .bar { padding: 4px 8px; } #view h2 { flex: 1; min-width: 0; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #view .stage { flex: 1; min-height: 0; display: grid; place-items: center; position: relative; } #view video { width: 100%; height: 100%; object-fit: contain; } #view .art { position: absolute; pointer-events: none; color: var(--song); } #view .art svg { width: 110px; height: 110px; } #view p { padding: 8px 14px; text-align: center; }
 </style>
@@ -203,7 +205,7 @@ ${NAV_CSS}
 </header>
 <main>
   <section id="space" hidden><div><span>Storage</span><span class="soft" id="used"></span></div><div class="meter"><i id="fill"></i></div></section>
-  <section id="clip" hidden><video id="film" controls playsinline preload="metadata"></video><h2 id="clip-title"></h2><p class="soft" id="clip-say"></p></section>
+  <section id="clip" hidden><video id="film" controls playsinline preload="metadata"></video><h2 id="clip-title"></h2><p class="soft" id="clip-say"></p><div id="choice" hidden><button id="yes" type="button">Approve</button><button id="no" type="button">Reject</button></div><div id="why" hidden><p class="soft">Why? This teaches the next search.</p><div id="reasons"></div></div></section>
   <p id="say" role="status">Loading</p>
   <ul id="list" hidden></ul>
   <button id="more" type="button" hidden>Show more</button>
@@ -223,7 +225,7 @@ ${NAV}
     folder: ["M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3c.5 0 .9.2 1.2.5L11.5 7h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"], video: ["M4 5h16v14H4z", "M10 9l5 3-5 3z"], song: ["M9 18V6l10-2v12", "M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z", "M19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"], pack: ["M4 8l8-4 8 4v8l-8 4-8-4z", "M4 8l8 4 8-4", "M12 12v8"],
     clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"], done: ["M5 12.5l4.5 4.5L19 7.5"], chart: ["M5 20V11", "M12 20V4", "M19 20v-6"], back: ["M15 5l-7 7 7 7"], next: ["M9 5l7 7-7 7"], close: ["M6 6l12 12", "M18 6L6 18"], again: ["M20 12a8 8 0 1 1-2.5-5.8", "M20 4v4h-4"], grid: ["M4 4h6v6H4z", "M14 4h6v6h-6z", "M4 14h6v6H4z", "M14 14h6v6h-6z"], rows: ["M4 6h16", "M4 12h16", "M4 18h16"] };
   var TOP = { clips: "Finished clips", raw: "Raw footage", scenes: "Scene packs", masters: "Clean copies", songs: "Songs", posted: "Posted" }, SAY = { clips: "Ready videos, scheduled or waiting", raw: "Not edited yet", scenes: "Films, drama and sport, cut in scenes", masters: "Kept to edit again", songs: "Music for the edits", posted: "Already on your pages" };
-  var NAMES = { doomroast: "Doomroast", lumacue: "Lumacue", nearr: "NEARR" }, where = [], rows = [], next = null, deep = false, film;
+  var NAMES = { doomroast: "Doomroast", lumacue: "Lumacue", nearr: "NEARR" }, where = [], rows = [], next = null, deep = false, asked = null, film;
   ${NAV_JS}
   function $(id) { return document.getElementById(id); }
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; for (var i = 3; i < arguments.length; i++) if (arguments[i]) e.appendChild(arguments[i]); return e; }
@@ -278,8 +280,8 @@ ${NAV}
   }
   function load() {
     var mine = ++turn, here = where[where.length - 1], job; frame(); rows = []; next = null; $("word").value = ""; $("list").hidden = true; say("Loading"); window.scrollTo(0, 0);
-    if (here && here.next) job = ask("/vault/api/next").then(function (d) { if (mine !== turn) return; var by = {}, order = []; d.items.forEach(function (q) { if (!by[q.clip]) order.push(by[q.clip] = { clip: q.clip, title: q.title, icon: "clock", at: q.at, brand: q.brand, times: [] }); var o = by[q.clip], day = near(q.at).split(",")[0]; o.times.push(q.where + " " + (q.at ? (day === near(o.at).split(",")[0] ? "" : day + " ") + hour(q.at) : "later")); });
-      rows = order.map(function (o) { return { clip: o.clip, title: o.title, icon: "clock", note: NAMES[o.brand] + " · " + o.times.join(", "), end: o.at ? hour(o.at) : "–", small: near(o.at).split(",")[0] }; }); draw(); if (!rows.length) say("No approved clip waits. Tap Approve on a preview in Telegram and it shows up here."); });
+    if (here && here.next) job = ask("/vault/api/next").then(function (d) { if (mine !== turn) return; var by = {}, order = [], tap = d.tap ? [{ folder: true, tab: "clips", group: "waiting_for_your_tap", title: "Waiting for your tap", note: d.tap + (d.tap === 1 ? " clip" : " clips") + " to approve or reject" }] : []; d.items.forEach(function (q) { if (!by[q.clip]) order.push(by[q.clip] = { clip: q.clip, title: q.title, icon: "clock", at: q.at, brand: q.brand, times: [] }); var o = by[q.clip], day = near(q.at).split(",")[0]; o.times.push(q.where + " " + (q.at ? (day === near(o.at).split(",")[0] ? "" : day + " ") + hour(q.at) : "later")); });
+      rows = tap.concat(order.map(function (o) { return { clip: o.clip, title: o.title, icon: "clock", note: NAMES[o.brand] + " · " + o.times.join(", "), end: o.at ? hour(o.at) : "–", small: near(o.at).split(",")[0] }; })); draw(); if (!rows.length) say("No approved clip waits. Approve one and it shows up here."); });
     else if (here && here.clip) job = ask("/vault/api/clip?id=" + here.clip).then(function (d) { if (mine === turn) one(d, here); });
     else if (here && here.used) job = ask("/vault/api/used?file=" + encodeURIComponent(here.used)).then(function (d) { if (mine !== turn) return; rows = d.items.map(function (q) { q.note = NAMES[q.brand]; return q; }); draw(); if (!rows.length) say("No clip has this song yet."); });
     else if (!here) job = ask("/vault/api/home").then(function (d) {
@@ -295,12 +297,29 @@ ${NAV}
   // ---- one clip, and everything that belongs to it
   function one(d, here) {
     here.title = d.title; $("title").textContent = "Clip"; if ($("path").lastChild) $("path").lastChild.textContent = d.title; $("clip").hidden = false; $("clip-title").textContent = d.title; film.hidden = !d.url; if (d.url) film.src = d.url;
-    var soon = d.waits[0]; $("clip-say").textContent = [d.state === "scheduled" ? "Next: " + soon.where + ", " + near(soon.at) : d.state === "posted" ? "Posted" : d.state === "tap" ? "Waiting for your tap. Approve or reject it on its message in Telegram." : "Not scheduled", d.by, d.length ? Math.round(d.length) + " s" : ""].filter(Boolean).join(" · ");
+    var soon = d.waits[0]; $("clip-say").textContent = [d.state === "scheduled" ? "Next: " + soon.where + ", " + near(soon.at) : d.state === "posted" ? "Posted" : d.state === "tap" ? "Waiting for your tap" : d.no ? "Rejected" : "Not scheduled", d.by, d.length ? Math.round(d.length) + " s" : ""].filter(Boolean).join(" · "); buttons(d);
     rows = d.posted.map(function (p) { return { title: p.where, note: near(p.at), icon: "done", link: p.link, end: p.views === null ? "" : String(p.views), small: p.views === 1 ? "view" : "views" }; }).concat(d.waits.map(function (p) { return { title: p.where, note: near(p.at), icon: "clock" }; }));
     if (d.song) rows.push({ title: d.song.title, note: "Song", sound: true, url: d.song.url, file: d.song.file });
     if (d.pack) rows.push({ title: "Its footage", note: "The video before the edit", open: d.pack });
     rows.push({ title: NAMES[d.brand] + " numbers", note: "Views of this brand", icon: "chart", act: function () { to("/studio?brand=" + d.brand); } });
     $("list").className = ""; $("list").replaceChildren.apply($("list"), rows.map(row)); $("list").hidden = false; $("words").hidden = !d.caption; $("words").open = false; $("clip-words").textContent = d.caption; say("");
+  }
+
+  // ---- Approve and Reject: the same as the buttons in the chat
+  function buttons(d) {
+    var can = Boolean(d.url), yes = can && (d.state === "tap" || d.no && d.state === "off"), no = can && (d.state === "tap" || d.state === "scheduled" && !d.posted.length);
+    $("choice").hidden = !yes && !no; $("yes").hidden = !yes; $("no").hidden = !no; $("yes").disabled = $("no").disabled = false; $("yes").textContent = d.no ? "Approve after all" : "Approve"; $("no").textContent = d.state === "scheduled" ? "Reject after all" : "Reject";
+    $("yes").onclick = function () { sure("Post this clip for real? It goes to TikTok in the next free slot, then Instagram and YouTube.", function () { choose(d, "approve"); }); }; $("no").onclick = function () { choose(d, "reject"); };
+    var L = d.no && asked && asked.clip === d.clip ? asked.reasons : []; $("why").hidden = !L.length; $("reasons").replaceChildren.apply($("reasons"), L.map(function (r) { var b = el("button", "", r.label); b.type = "button"; b.onclick = function () { choose(d, "reject", r.id); }; return b; }));
+  }
+  function sure(text, go) { if (tg.showConfirm && tg.isVersionAtLeast && tg.isVersionAtLeast("6.2")) tg.showConfirm(text, function (ok) { if (ok) go(); }); else if (window.confirm(text)) go(); }
+  function choose(d, what, reason) {
+    var mine = turn, tell = function (t) { if (mine === turn) $("clip-say").textContent = t; }; $("yes").disabled = $("no").disabled = true; $("reasons").querySelectorAll("button").forEach(function (b) { b.disabled = true; }); tell("One moment");
+    fetch("/vault/api/tap", { method: "POST", headers: { Authorization: "tma " + tg.initData, "Content-Type": "application/json" }, body: JSON.stringify({ clip: d.clip, do: what, reason: reason }) }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (r) {
+      asked = r.reasons && r.reasons.length ? { clip: d.clip, reasons: r.reasons } : null; if (mine !== turn) return;
+      if (r.said === "gone" || r.said === "foreign") return tell("This clip can't be posted any more."); if (r.said === "preview") return tell("Preview mode: nothing is posted.");
+      if (r.live) return tell("Stopped, but it is already public somewhere. Delete it there by hand."); load();
+    }).catch(function (why) { tell(why === 401 ? "This session has ended. Close this window and open it again from your bot." : "No clear answer came back. Tap Refresh to see where this clip stands."); });
   }
 
   // ---- the player

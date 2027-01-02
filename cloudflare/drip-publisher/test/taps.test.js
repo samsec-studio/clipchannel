@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import worker, { step, tiktokStep } from "../src/index.js";
-import { approve, listen, telegram } from "../src/taps.js";
+import { approve, choose, listen, telegram } from "../src/taps.js";
 import { mac } from "../src/lib.js";
 
 const PARITY = JSON.parse(readFileSync(new URL("./parity.json", import.meta.url), "utf8")), A = PARITY[0].clip, ID = A.id, C = A.channel, NOW = Date.parse("2027-01-10T10:00:00Z"), BOT = "1:SECRETBOT", ME = "77";
@@ -91,4 +91,11 @@ test("the Worker signs up with Telegram by itself, and TAPS=off signs off", asyn
   let url = ""; const calls = net((c) => { if (c.how === "setWebhook") url = c.body.url; if (c.how === "deleteWebhook") url = ""; return { ok: true, result: c.how === "getWebhookInfo" ? { url, pending_update_count: 0 } : true }; }), e = ENV();
   await listen(e, NOW); await listen(e, NOW); assert.deepEqual(calls.map((c) => c.how), ["getWebhookInfo", "setWebhook", "getWebhookInfo"]); assert.equal(calls[1].body.secret_token, await mac(BOT, "clip-drip taps")); assert.ok(!JSON.stringify(calls).includes(BOT)); assert.ok(!("drop_pending_updates" in calls[1].body));
   e.TAPS = "off"; await listen(e, NOW); assert.equal(url, ""); await listen(e, NOW); assert.equal(calls.length, 6);
+});
+test("the buttons in the app do what the buttons in the chat do", async () => {
+  const calls = net(), e = ENV(clip(A)), owner = async () => "owner", go = async (body, at = NOW) => (await choose(new Request("https://x.example/vault/api/tap", { method: "POST", body: JSON.stringify({ clip: ID, ...body }) }), e, owner, at)).json(), lanes = () => ["tiktok", "youtube", "queue"].map((l) => lane(e, l).length);
+  assert.deepEqual(await go({ do: "approve" }), { said: "queued" }); assert.deepEqual(lanes(), [1, 1, 1]); assert.equal((await go({ do: "approve" }, NOW + 1)).said, "already"); assert.deepEqual(lanes(), [1, 1, 1]);
+  const no = await go({ do: "reject" }, NOW + 2); assert.equal(no.said, "rejected"); assert.ok(no.reasons.length > 1 && !no.live); assert.deepEqual(lanes(), [0, 0, 0]); assert.ok(e.VAULT.f.has(`clips/${ID}.mp4`)); assert.deepEqual((await go({ do: "reject", reason: no.reasons[0].id }, NOW + 3)).reasons, []);
+  assert.deepEqual(lane(e, "inbox").map((k) => [read(e, k).note, read(e, k).reason]), [["like", undefined], ["reject", null], ["reject", no.reasons[0].id]]); assert.equal((await go({ do: "approve" }, NOW + 4)).said, "queued"); assert.deepEqual(lanes(), [1, 1, 1]);
+  e.PREVIEW_ONLY = "true"; await go({ do: "reject" }, NOW + 5); assert.equal((await go({ do: "approve" }, NOW + 6)).said, "preview"); assert.deepEqual(lanes(), [0, 0, 0]); assert.equal((await go({ clip: "f".repeat(16), do: "reject" })).said, "gone"); assert.equal(calls.length, 0);
 });
