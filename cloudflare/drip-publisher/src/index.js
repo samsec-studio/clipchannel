@@ -29,6 +29,16 @@ export const warming = (env, day) => !env.FULL_FROM || day < env.FULL_FROM;
 const slotsOf = (env, day, channel) => (warming(env, day) ? env.WARM_SLOTS || "12:30,19:30" : env[`SLOTS_${String(channel).replace("channel_", "").toUpperCase()}`] || env.SLOTS).split(",").map((s) => s.trim());
 const most = (env, day, channel) => slotsOf(env, day, channel).length;
 
+/** The next n times of an account on TikTok, as due() will count them: for the Mini App. used: the memory of the lane. */
+export function ahead(env, channel, state, n, now) {
+  const shift = Number(env.UTC_OFFSET || 0) * 3600e3, out = [];
+  for (let d = 0; d < 60 && out.length < n; d++) {
+    const day = new Date(now + shift + d * 864e5).toISOString().slice(0, 10), used = state?.day === day ? state.used || [] : [];
+    for (const s of slotsOf(env, day, channel)) { const t = Date.parse(`${day}T${s}:00Z`) - shift; if (out.length < n && !used.includes(s) && t + LATE * 60e3 > now) out.push(Math.max(t, now)); }
+  }
+  return out;
+}
+
 /** The slot that is due now and not used yet: { day, slot } or null. */
 export function due(now, env, state, channel) {
   const local = new Date(now + Number(env.UTC_OFFSET || 0) * 3600e3), day = local.toISOString().slice(0, 10), at = local.getUTCHours() * 60 + local.getUTCMinutes();
@@ -260,7 +270,7 @@ export default {
   // /studio is for the owner. The rest is only for Instagram and Zernio: one clip, for a few hours at most, with a signed link.
   async fetch(request, env) {
     const path = new URL(request.url).pathname; if (path === "/studio" || path === "/studio/api/data") return studio(request, env, path, Date.now());
-    if (path === "/vault" || path.startsWith("/vault/")) return vault(request, env, visitor, Date.now());
+    if (path === "/vault" || path.startsWith("/vault/")) return vault(request, env, { visitor, ahead }, Date.now());
     if (path === "/telegram") return telegram(request, env, Date.now());
     const url = new URL(request.url), m = url.pathname.match(/^\/v\/([0-9a-f]{16})\.mp4$/), e = Number(url.searchParams.get("e")), no = () => new Response("Not found", { status: 404 });
     if (!m || !env.LINK_KEY || !["GET", "HEAD"].includes(request.method) || !(e > Date.now() / 1000) || !same(await mac(env.LINK_KEY, `${m[1]}|${e}`), url.searchParams.get("s") || "")) return no();

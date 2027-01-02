@@ -1,6 +1,7 @@
 // The Telegram Mini App "ClipChannel Studio" (user, 2026-12-31): one page, dark, for a phone. It holds no numbers and no secrets: those come from /studio/api/data, which only answers the owner.
 // Everything that comes from outside (hooks, song names, titles) is written with textContent, never as HTML. __NONCE__ is filled in for every request (src/index.js).
 // The colour of a brand never changes with a filter. The three were checked for colour-blind readers on this background.
+import { NAV, NAV_CSS, NAV_JS } from "./shell.js";
 export const PAGE = String.raw`<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -19,7 +20,7 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
 h2 { font-size: 15px; font-weight: 600; } .soft { color: var(--soft); font-size: 13px; } [hidden] { display: none !important; } .busy { opacity: .55; }
 header { position: sticky; top: 0; z-index: 2; background: var(--page); padding: calc(8px + var(--top)) 12px 8px; border-bottom: 1px solid var(--line); }
 .bar { display: flex; align-items: center; gap: 4px; min-height: 44px; } .bar h1 { flex: 1; min-width: 0; font-size: 18px; font-weight: 650; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tool { width: 44px; height: 44px; display: grid; place-content: center; border-radius: 12px; flex: none; } .tool:active { background: var(--raised); } .tool svg { width: 22px; height: 22px; } #watch { color: var(--folder); } #sift[aria-expanded="true"] { background: var(--raised); }
+.tool { width: 44px; height: 44px; display: grid; place-content: center; border-radius: 12px; flex: none; } .tool:active { background: var(--raised); } .tool svg { width: 22px; height: 22px; } #sift[aria-expanded="true"] { background: var(--raised); }
 #path { display: flex; align-items: center; min-height: 32px; white-space: nowrap; font-size: 13px; color: var(--soft); } #path i { font-style: normal; } #path button { min-height: 32px; padding: 0 6px 0 0; } #path span { color: var(--ink); padding-left: 6px; }
 .find { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 4px; } .find select { height: 40px; width: 100%; border: 0; border-radius: 10px; background: var(--card); padding: 0 10px; }
 main { padding: 12px 12px 0; }
@@ -34,6 +35,7 @@ ul { list-style: none; padding: 0; } .row { display: grid; grid-template-columns
 .pic { width: 44px; height: 44px; display: grid; place-content: center; border-radius: 10px; background: var(--card); color: var(--soft); font-weight: 600; } .pic svg { width: 24px; height: 24px; } .pic.folder { background: none; color: var(--folder); } .pic.folder .solid { width: 42px; height: 42px; }
 .name { font-weight: 550; overflow-wrap: anywhere; } .meta { color: var(--soft); font-size: 13px; overflow-wrap: anywhere; } .num { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; } .num .soft { font-weight: 400; } .num.none { color: var(--soft); font-weight: 400; } #inside-sub { padding: 0 4px 6px; } .go { color: #5c5c5c; } .go svg { width: 18px; height: 18px; }
 .meter { height: 6px; border-radius: 3px; background: var(--raised); overflow: hidden; margin-top: 8px; } .meter i { display: block; height: 100%; border-radius: 3px; } .meter .store { background: var(--folder); min-width: 4px; }
+${NAV_CSS}
 .empty { color: var(--soft); text-align: center; padding: 34px 12px; } .gate { min-height: 70vh; display: grid; place-content: center; text-align: center; gap: 8px; padding: 0 24px; } .gate h1 { font-size: 19px; }
 </style>
 </head>
@@ -41,7 +43,7 @@ ul { list-style: none; padding: 0; } .row { display: grid; grid-template-columns
 <div class="gate" id="gate"><h1 id="gate-title">Loading your numbers</h1><p class="soft" id="gate-text">One moment.</p></div>
 <div id="app" hidden>
 <header>
-  <div class="bar"><button class="tool" id="up" type="button" aria-label="Back" hidden></button><h1 id="title">Studio</h1><button class="tool" id="sift" type="button" aria-label="Filters" aria-expanded="false"></button><button class="tool" id="watch" type="button" aria-label="Open my vault"></button><button class="tool" id="again" type="button" aria-label="Refresh"></button></div>
+  <div class="bar"><button class="tool" id="up" type="button" aria-label="Back" hidden></button><h1 id="title">Studio</h1><button class="tool" id="sift" type="button" aria-label="Filters" aria-expanded="false"></button><button class="tool" id="again" type="button" aria-label="Refresh"></button></div>
   <nav id="path" aria-label="Path"></nav>
   <div class="find" id="find" hidden><select id="brand" aria-label="Brand"></select><select id="platform" aria-label="App"></select><select id="range" aria-label="Time"></select></div>
 </header>
@@ -54,10 +56,12 @@ ul { list-style: none; padding: 0; } .row { display: grid; grid-template-columns
   <section id="inside" hidden><p class="soft" id="inside-sub"></p><ul id="list"></ul></section>
 </main>
 </div>
+${NAV}
 <script nonce="__NONCE__">
 (function () {
   "use strict";
-  var tg = window.Telegram && window.Telegram.WebApp, D = null, chart = null, table = false, open = "";
+  var tg = window.Telegram && window.Telegram.WebApp, D = null, chart = null, table = false, open = "", live = null;
+  ${NAV_JS}
   var DRAW = { folder: ["M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3c.5 0 .9.2 1.2.5L11.5 7h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"], back: ["M15 5l-7 7 7 7"], next: ["M9 5l7 7-7 7"], again: ["M20 12a8 8 0 1 1-2.5-5.8", "M20 4v4h-4"], user: ["M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z", "M4.5 20a7.5 7.5 0 0 1 15 0"], sift: ["M4 7h16", "M7 12h10", "M10 17h4"], clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"] };
   var FOLDERS = { slots: "Next posts", clips: "Best videos", accounts: "Accounts", vault: "Footage", combos: "Hooks and songs" };
   var BRANDS = { doomroast: "Doomroast", lumacue: "Lumacue", nearr: "NEARR" }, PLATFORMS = { youtube: "YouTube", instagram: "Instagram", tiktok: "TikTok" }, RANGES = { "24h": 1, "7d": 7, "30d": 30 }, SAY = { "24h": "last 24 hours", "7d": "last 7 days", "30d": "last 30 days" };
@@ -93,12 +97,12 @@ ul { list-style: none; padding: 0; } .row { display: grid; grid-template-columns
   function space() { return (D.vault.bytes / 1e9).toFixed(1) + " of " + Math.round(D.vault.limit / 1e9) + " GB used"; }
 
   function kpis(A) {
-    var t = trend(week(A), add(A.map(function (a) { return a.week_before; })) || 0), W = waits(), B = best(), live = A.filter(function (a) { return a.posts; }).length, waiting = 0;
+    var t = trend(week(A), add(A.map(function (a) { return a.week_before; })) || 0), W = waits(), B = best(), busy = A.filter(function (a) { return a.posts; }).length, waiting = 0;
     brands().forEach(function (b) { Object.keys(PLATFORMS).forEach(function (p) { if (pick.platform === "all" || p === pick.platform) waiting += ((D.queue[b] || {})[p] || {}).waiting || 0; }); });
     $("views-sub").textContent = ["Views, " + SAY[pick.range], pick.brand === "all" ? "" : BRANDS[pick.brand], pick.platform === "all" ? "" : PLATFORMS[pick.platform]].filter(Boolean).join(" · "); $("views").textContent = n(add(A.map(function (a) { return a.windows[pick.range].views; }))); $("trend").className = "soft " + (t === null ? "" : trendClass(t));
     $("trend").textContent = n(add(A.map(function (a) { return a.total.views; }))) + " in all" + (t === null ? "" : " · " + trendText(t) + " against the week before");
-    var SUB = { accounts: live + " of " + A.length + " with posts", clips: B.length ? "Top: " + n(B[0].gained[pick.range]) + " views" : "No views in this time yet", combos: "What works best", vault: n(add(brands().map(footage))) + " ready to edit", slots: waiting ? waiting + " waiting · next " + clock(W[0][0]) : "No approved clip waits" };
-    fill("folders", Object.keys(FOLDERS).filter(function (k) { return k !== "combos" || D.combos.some(mine); }).map(function (k) { return line(el("div", "pic folder", null, icon("folder", true)), FOLDERS[k], SUB[k], "", el("span", "go", null, icon("next")), function () { go(k); }); }));
+    var SUB = { accounts: busy + " of " + A.length + " with posts", clips: B.length ? "Top: " + n(B[0].gained[pick.range]) + " views" : "No views in this time yet", combos: "What works best", vault: n(add(brands().map(footage))) + " ready to edit", slots: live ? (live.length ? live.length + (live.length === 1 ? " post" : " posts") + " to come" + (live[0].at ? " · next " + clock(live[0].at) : "") : "No approved clip waits") : waiting ? waiting + " waiting · next " + clock(W[0][0]) : "No approved clip waits" };
+    fill("folders", Object.keys(FOLDERS).filter(function (k) { return k !== "combos" || D.combos.some(mine); }).map(function (k) { return line(el("div", "pic folder", null, icon("folder", true)), FOLDERS[k], SUB[k], "", el("span", "go", null, icon("next")), function () { if (k === "slots") to("/vault?go=next&from=studio"); else go(k); }); }));
   }
 
   function lines(A, days) { return brands().map(function (b) { var L = A.filter(function (a) { return a.brand === b; }); return { brand: b, data: days.map(function (_, i) { return add(L.map(function (a) { return a.series.views[a.series.views.length - days.length + i]; })) || 0; }) }; }); }
@@ -120,29 +124,33 @@ ul { list-style: none; padding: 0; } .row { display: grid; grid-template-columns
       scales: { x: { grid: { display: false }, border: { color: "#474747" }, ticks: { color: "#9c9c9c", maxRotation: 0, autoSkipPadding: 14 } }, y: { beginAtZero: true, suggestedMax: 4, grid: { color: "#303030" }, border: { display: false }, ticks: { color: "#9c9c9c", maxTicksLimit: 3, precision: 0, callback: function (v) { return short_.format(v); } } } } } });
   }
 
-  function link(url) { return /^https:\/\/(www\.)?(youtube\.com|instagram\.com|tiktok\.com)\//.test(url || "") ? function () { if (tg && tg.openLink) tg.openLink(url); else window.open(url, "_blank", "noopener"); } : null; }
   function num(big, small) { return el("div", "num" + (big === "0" ? " none" : ""), big, small ? el("div", "soft", small) : null); }
   var SHOW = {
-    accounts: function (A) { inside("Views, " + SAY[pick.range], A.slice().sort(function (a, b) { return (b.windows[pick.range].views || 0) - (a.windows[pick.range].views || 0) || b.posts - a.posts; }).map(function (a) { var w = a.windows[pick.range], good = a.status === "ok"; return line(el("div", "pic", null, icon("user")), BRANDS[a.brand] + " on " + PLATFORMS[a.platform], good ? a.posts + (a.posts === 1 ? " post" : " posts") + (!w.shares ? "" : " · " + n(w.shares) + " shares") + (a.trend_7d === null ? "" : " · " + trendText(a.trend_7d) + " in 7 days") : a.status, a.brand, good || a.posts ? num(n(w.views), "") : null); }), "No account fits these filters."); },
-    clips: function () { inside("Most views, " + SAY[pick.range] + ". Tap one to watch it.", best().map(function (c, i) { return line(el("div", "pic", String(i + 1)), c.hook || "No hook on screen", [BRANDS[c.brand], PLATFORMS[c.platform], c.audio].filter(Boolean).join(" · "), c.brand, num(n(c.gained[pick.range]), !c.share_rate ? "views" : c.share_rate.toFixed(1) + "% shared"), link(c.url)); }), "No views in this time yet. The first videos show up here the morning after they are posted."); },
+    accounts: function (A) { inside("Views, " + SAY[pick.range], A.slice().sort(function (a, b) { return (b.windows[pick.range].views || 0) - (a.windows[pick.range].views || 0) || b.posts - a.posts; }).map(function (a) { var w = a.windows[pick.range], good = a.status === "ok"; return line(el("div", "pic", null, icon("user")), BRANDS[a.brand] + " on " + PLATFORMS[a.platform], good ? a.posts + (a.posts === 1 ? " post" : " posts") + (!w.shares ? "" : " · " + n(w.shares) + " shares") + (a.trend_7d === null ? "" : " · " + trendText(a.trend_7d) + " in 7 days") : a.status, a.brand, good || a.posts ? num(n(w.views), "") : null, function () { pick.brand = a.brand; pick.platform = a.platform; go(""); }); }), "No account fits these filters."); },
+    clips: function () { inside("Most views, " + SAY[pick.range] + ". Tap one for its page.", best().map(function (c, i) { return line(el("div", "pic", String(i + 1)), c.hook || "No hook on screen", [BRANDS[c.brand], PLATFORMS[c.platform], c.audio].filter(Boolean).join(" · "), c.brand, num(n(c.gained[pick.range]), !c.share_rate ? "views" : c.share_rate.toFixed(1) + "% shared"), function () { to("/vault?" + new URLSearchParams({ from: "studio", post: c.url, hook: c.hook || "", brand: c.brand })); }); }), "No views in this time yet. The first videos show up here the morning after they are posted."); },
     combos: function () {
       var C = {}; D.combos.filter(mine).forEach(function (c) { var k = c.brand + "|" + c.line + "|" + c.audio, q = C[k] = C[k] || { brand: c.brand, line: c.line, audio: c.audio, clips: 0, views: 0, shares: 0, base: 0 }; ["clips", "views", "shares", "base"].forEach(function (x) { q[x] += c[x]; }); });
       var L = Object.keys(C).map(function (k) { return C[k]; }).sort(function (a, b) { return b.views / b.clips - a.views / a.clips; }).slice(0, 8);
       inside("Views per clip", L.map(function (c, i) { return line(el("div", "pic", String(i + 1)), c.line === "no line" ? "No hook on screen" : c.line.charAt(0).toUpperCase() + c.line.slice(1) + " hook", c.audio, c.brand, num(n(Math.round(c.views / c.clips)), c.clips + (c.clips === 1 ? " clip" : " clips") + (c.base ? ", " + (100 * c.shares / c.base).toFixed(1) + "% shared" : ""))); }), "Nothing to compare yet. This fills up once clips made by the engine are posted.");
     },
     vault: function () {
-      var bar = function (part, cls) { var i = el("i", cls); i.style.width = Math.min(100, 100 * part) + "%"; return el("div", "meter", null, i); }, out = brands().map(function (b) { var v = footage(b), li = line(el("div", "pic folder", null, icon("folder", true)), BRANDS[b], n(v) + " ready, goal " + D.vault.goal + (b === "doomroast" && D.vault.reddit_posts ? ", " + n(D.vault.reddit_posts) + " Reddit posts" : ""), b, el("span", "go", null, icon("next")), watch); li.querySelector(".meta").appendChild(bar(v / D.vault.goal, b)); return li; });
-      var s = el("li", "card", null, el("div", "top", null, el("span", "", "Storage"), el("span", "soft", space())), bar(D.vault.bytes / D.vault.limit, "store")); s.style.marginTop = "10px"; inside("Counted " + ago(D.vault_at) + ". Tap one to open your vault.", [s].concat(out), "");
+      var bar = function (part, cls) { var i = el("i", cls); i.style.width = Math.min(100, 100 * part) + "%"; return el("div", "meter", null, i); }, out = brands().map(function (b) { var v = footage(b), li = line(el("div", "pic folder", null, icon("folder", true)), BRANDS[b], n(v) + " ready, goal " + D.vault.goal + (b === "doomroast" && D.vault.reddit_posts ? ", " + n(D.vault.reddit_posts) + " Reddit posts" : ""), b, el("span", "go", null, icon("next")), function () { to("/vault?from=studio&go=" + (b === "doomroast" ? "raw/" : "scenes/") + b); }); li.querySelector(".meta").appendChild(bar(v / D.vault.goal, b)); return li; });
+      var s = el("li", "card", null, el("div", "top", null, el("span", "", "Storage"), el("span", "soft", space())), bar(D.vault.bytes / D.vault.limit, "store")); s.style.marginTop = "10px"; inside("Counted " + ago(D.vault_at) + ". Tap one to see the footage.", [s].concat(out), "");
     },
-    slots: function () { inside("Approved clips, in your time", waits().slice(0, 20).map(function (q) { return line(el("div", "pic", null, icon("clock")), clock(q[0]), BRANDS[q[1]] + " on " + PLATFORMS[q[2]], q[1]); }), "No approved clip waits for a slot."); }
   };
-  function watch() { location.href = "/vault" + location.hash; }
+  function keep() { try { sessionStorage.setItem("studio", JSON.stringify({ pick: pick, open: open })); } catch (x) {} }
+  function restore() {
+    try { var s = JSON.parse(sessionStorage.getItem("studio") || "{}"); if (FOLDERS[s.open] && s.open !== "slots") open = s.open; if (s.pick) { if (BRANDS[s.pick.brand]) pick.brand = s.pick.brand; if (PLATFORMS[s.pick.platform]) pick.platform = s.pick.platform; if (RANGES[s.pick.range]) pick.range = s.pick.range; } } catch (x) {}
+    var b = new URLSearchParams(location.search).get("brand"); if (BRANDS[b]) { pick.brand = b; pick.platform = "all"; open = ""; }
+  }
+  function soon() { fetch("/vault/api/next", { headers: { Authorization: "tma " + tg.initData }, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (d) { soon.all = d.items; draw(); }, function () {}); }
+  function up() { if (!open) pick.brand = pick.platform = "all"; go(""); }
   function go(k) { open = k; draw(); window.scrollTo(0, 0); }
   function draw() {
     tabs("brand", { all: "All brands", doomroast: BRANDS.doomroast, lumacue: BRANDS.lumacue, nearr: BRANDS.nearr }); tabs("platform", { all: "All apps", youtube: PLATFORMS.youtube, instagram: PLATFORMS.instagram, tiktok: PLATFORMS.tiktok }); tabs("range", { "24h": "24 hours", "7d": "7 days", "30d": "30 days" });
-    var A = D.accounts.filter(mine), locked = D.live && (D.live.preview_only || !D.live.publish), home = el("button", "", "Studio"); home.type = "button"; home.onclick = function () { go(""); };
-    $("title").textContent = open ? FOLDERS[open] : "Studio"; $("up").hidden = !open; fill("path", open ? [home, el("i", "", "›"), el("span", "", FOLDERS[open])] : [el("i", "", D.generated ? "Numbers from " + ago(D.generated) : "No numbers collected yet")]);
-    if (tg.BackButton && tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { if (open) tg.BackButton.show(); else tg.BackButton.hide(); }
+    keep(); live = soon.all ? soon.all.filter(function (q) { return mine({ brand: q.brand, platform: q.where.toLowerCase() }); }) : null; var A = D.accounts.filter(mine), locked = D.live && (D.live.preview_only || !D.live.publish), home = el("button", "", "Studio"); home.type = "button"; home.onclick = function () { go(""); };
+    $("title").textContent = open ? FOLDERS[open] : [BRANDS[pick.brand], PLATFORMS[pick.platform]].filter(Boolean).join(" on ") || "Studio"; var narrow = pick.brand !== "all" || pick.platform !== "all"; $("up").hidden = !open && !narrow; fill("path", open ? [home, el("i", "", "›"), el("span", "", FOLDERS[open])] : [el("i", "", D.generated ? "Numbers from " + ago(D.generated) : "No numbers collected yet")]);
+    if (tg.BackButton && tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { if (open || narrow) tg.BackButton.show(); else tg.BackButton.hide(); }
     $("note").hidden = !locked; $("note").textContent = "Posting is locked. Clips only go to Telegram for review, so new views come from videos posted by hand.";
     $("home").hidden = Boolean(open); $("inside").hidden = !open; if (open) SHOW[open](A); else { kpis(A); plot(A); }
   }
@@ -150,14 +158,14 @@ ul { list-style: none; padding: 0; } .row { display: grid; grid-template-columns
   function load() {
     if (!tg || !tg.initData) return gate("Open this in Telegram", "Send /studio to your bot, then tap Open Studio.");
     $("app").classList.add("busy");
-    fetch("/studio/api/data", { headers: { Authorization: "tma " + tg.initData }, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (d) { D = d; $("gate").hidden = true; $("app").hidden = false; draw(); }, function (why) {
+    fetch("/studio/api/data", { headers: { Authorization: "tma " + tg.initData }, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (d) { D = d; $("gate").hidden = true; $("app").hidden = false; draw(); soon(); }, function (why) {
       if (why === 401) gate("This session has ended", "Close this window and open Studio again from your bot."); else if (why === 403) gate("This dashboard is private", "Only the owner of the bot can open it.");
       else if (!D) gate("The numbers did not load", why === 404 ? "No dashboard has been made yet. It is made every morning." : "Check your connection, close this window and open it again."); else $("path").textContent = "Refresh did not work. Older numbers are shown.";
     }).then(function () { $("app").classList.remove("busy"); });
   }
-  $("sift").appendChild(icon("sift")); $("sift").onclick = function () { var on = $("find").hidden; $("find").hidden = !on; $("sift").setAttribute("aria-expanded", String(on)); }; $("up").onclick = function () { go(""); }; $("up").appendChild(icon("back")); $("watch").appendChild(icon("folder", true)); $("again").appendChild(icon("again")); $("watch").onclick = watch;
+  $("sift").appendChild(icon("sift")); $("sift").onclick = function () { var on = $("find").hidden; $("find").hidden = !on; $("sift").setAttribute("aria-expanded", String(on)); }; $("up").onclick = up; $("up").appendChild(icon("back")); $("again").appendChild(icon("again")); document.querySelectorAll("#nav button").forEach(function (b) { b.onclick = function () { if (b.dataset.id === "home" && D) { pick.brand = pick.platform = "all"; go(""); } else to(b.dataset.to); }; }); mark("home"); restore();
   $("again").onclick = load; $("as-table").onclick = function () { table = !table; plot(D.accounts.filter(mine)); };
-  if (tg) { tg.ready(); tg.expand(); if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { tg.setHeaderColor("#0b0b0b"); tg.setBackgroundColor("#0b0b0b"); tg.BackButton.onClick(function () { go(""); }); } }
+  if (tg) { tg.ready(); tg.expand(); if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { tg.setHeaderColor("#0b0b0b"); tg.setBackgroundColor("#0b0b0b"); tg.BackButton.onClick(up); } }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load); else load();
 })();
 </script>
