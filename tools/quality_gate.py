@@ -49,7 +49,7 @@ def cap(height=None):
 
 def source(info, wide=False, easy=False):
     """Why this video is not sharp enough at its source, or "". Only versions that may be downloaded count (cap). wide: it is shown as a wide frame on black, so a cinema picture of 1920x800 is enough. easy: a clip of Doomroast's own kind (relaxed)."""
-    r = {**rules()}; easy and r.update(min_height=r["chaos_lines"], min_kbps=r["chaos_kbps"]); big = lambda f: (f.get("height") or 0) >= r["min_height"] or wide and (f.get("width") or 0) >= 1900; V = [f for f in info.get("formats") or [] if f.get("vcodec") not in (None, "none") and big(f) and (f.get("height") or 0) <= cap() and (f.get("dynamic_range") or "SDR") == "SDR"]
+    r = {**rules()}; easy and r.update(min_height=r["chaos_lines"], min_kbps=r["chaos_kbps"], low_kbps=r["chaos_kbps"]); big = lambda f: (f.get("height") or 0) >= r["min_height"] or wide and (f.get("width") or 0) >= 1900; V = [f for f in info.get("formats") or [] if f.get("vcodec") not in (None, "none") and big(f) and (f.get("height") or 0) <= cap() and (f.get("dynamic_range") or "SDR") == "SDR"]
     if info.get("formats") is None and big(info): V = [info]
     if not V: return f"no version with {r['min_height']} lines (offered: {max((f.get('height') or 0 for f in info.get('formats') or [info]), default=0)})"
     rate = lambda f: float(f.get("tbr") or f.get("vbr") or 0); ok = [f for f in V if rate(f) >= (r["min_kbps_4k"] if f["height"] >= 2000 else r["min_kbps"] if f["height"] >= 1000 else r["low_kbps"])]
