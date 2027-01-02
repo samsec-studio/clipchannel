@@ -71,7 +71,9 @@ def route(plan):
 
 def source_id(path):
     """Which video a piece of footage comes from, by its file name."""
-    s = Path(str(path)).stem; m = re.match(r"(?:lib_)?([\w-]{11})_\d+(?:_|$)", s) or re.match(r"([0-9a-f]{16})_[sb]\d*$", s); return m[1] if m else s
+    s = Path(str(path)).stem
+    if m := re.fullmatch(r"lib_([\w-]{4,40})_\d\d", s): return m[1]      # the single shots of one stored arc are one video (until 2027-01-02 each counted as its own, and no edit from the library was ever stored)
+    m = re.match(r"(?:lib_)?([\w-]{11})_\d+(?:_|$)", s) or re.match(r"([0-9a-f]{16})_[sb]\d*$", s); return m[1] if m else s
 
 def footage(plan): return [str(q.get("source") or plan.get("source")) for k in ("segments", "setup", "shots") for q in (plan.get(k) if isinstance(plan.get(k), list) else []) if isinstance(q, dict) and (q.get("source") or plan.get("source"))]
 
@@ -87,5 +89,5 @@ def banned(plan):
         if style == WIDE and channel != "channel_lumacue": return "the widescreen edit belongs to Lumacue"
         if plan.get("captions") and not (channel == "channel_nearr" and plan.get("spoken") is True) or any(plan.get(k) for k in WORDY if k != "music_cutout"): return f"{name} has no captions, banners or stickers on the picture"
         many = {source_id(f) for f in footage(plan)}
-        if len(many) > 1 and not (plan.get("one_show") or plan.get("subject")): return f"shots from {len(many)} different videos: one edit is one scene, one show or one athlete"      # the shots themselves are checked by visual_director.protagonist()
+        if len(many) > 1 and not (plan.get("one_show") or plan.get("subject") or plan.get("ends")): return f"shots from {len(many)} different videos: one edit is one scene, one show or one athlete"      # the shots themselves are checked by visual_director.protagonist()
     return None

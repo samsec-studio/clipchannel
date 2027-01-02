@@ -69,6 +69,8 @@ def packs(files, entry, gone=()):
     if entry["channel"] == "channel_nearr": rows.sort(key=lambda r: not couple(r[0] or " ".join(f["path"] for q in r[1] for f in q)))
     return [L[i] for i in range(max((len(L) for _, L in rows), default=0)) for _, L in rows if i < len(L)]
 
+def number(files): return "mg_" + hashlib.sha1("".join(tg_links.mark(f["link"]) for f in files).encode()).hexdigest()[:14]      # the name of a pack in the vault
+
 def maker(files):
     """Who made the pack, as it stands in its names ("@okhyvcks"), for the credit."""
     L = [q for f in files for q in re.findall(r"@[\w.]{3,30}", f["path"])]; return max(set(L), key=L.count).rstrip(".").removesuffix(".mp4").removesuffix(".mov") if L else ""
@@ -171,6 +173,7 @@ def run(minutes=90, only=None):
     if not brain.awake(): print("mega: " + brain.ASLEEP); return 0
     only or posted(); E = only or [e for e in [*(r2.get_json(LIST) or []), *hubs(r2.get_json(HUBS) or [])] if e.get("channel") in ("channel_lumacue", "channel_nearr") and not e.get("off")]; st = state(); tg = r2.get_json(H.STATE) or {}; gone = set(st["done"]) | {k for k, n in (tg.get("links") or {}).items() if n >= tg_links.TRIES}
     sizes = {k.split("_")[0] for k in tg.get("files") or {}}; shas = set((tg.get("files") or {}).values()) | set(st.get("shas") or []); end = time.time() + 60 * minutes; C = tuple(dict.fromkeys(e["channel"] for e in only)) if only else ("channel_nearr", "channel_lumacue"); limit = False
+    gone -= {tg_links.mark(f["link"]) for e in only or [] for f in e.get("files") or []}      # files the owner picked are looked at again
     have = {a: len(stock.arcs(a)) for a in C}; full = {a: stock.full(a) for a in C}; got, tries = {a: 0 for a in C}, {a: 0 for a in C}; why, lists, strikes, arcs, resting, fails = collections.Counter(), {}, collections.Counter(), 0, set(), 0
     def keep(): st["shas"] = list(shas)[-6000:] if len(shas) < 6000 else list(shas)[:6000]; st["done"] = dict(list(st["done"].items())[-20000:]); r2.put_json(STATE, st)
     def over(files, said):
@@ -180,14 +183,14 @@ def run(minutes=90, only=None):
         if not A: break
         a = min(A, key=lambda a: (have[a], tries[a])); e = min((e for e in E if e["channel"] == a and id(e) not in resting), key=lambda e: st["turn"].get(tg_links.mark(e["link"]), 0)); k = tg_links.mark(e["link"]); st["turn"][k] = time.time()
         try:
-            if k not in lists: lists[k] = tg_links.tree(tuple(e["link"])); time.sleep(1)
-            if not (L := packs([f for f in lists[k] or [] if str(f["size"]) not in sizes], e, gone)): why["links with nothing new"] += 1; resting.add(id(e)); continue
-            P = L[0]; key = "mg_" + hashlib.sha1("".join(tg_links.mark(f["link"]) for f in P).encode()).hexdigest()[:14]; who = maker(P) or maker(lists[k]); source = f"{who or 'mega ' + e['name'].split(' (')[0]}/{e['kind']}"; tries[a] += 1
+            if k not in lists: lists[k] = e.get("files") or tg_links.tree(tuple(e["link"])); time.sleep(1)
+            if not (L := packs([f for f in lists[k] or [] if e.get("files") or str(f["size"]) not in sizes], e, gone)): why["links with nothing new"] += 1; resting.add(id(e)); continue
+            P = L[0]; key = number(P); who = maker(P) or maker(lists[k]); source = f"{who or 'mega ' + e['name'].split(' (')[0]}/{e['kind']}"; tries[a] += 1
             if patterns.blocked(source, key): over(P, "you rejected its like"); why["you rejected its like"] += 1; continue
             (ROOT / "temp").mkdir(exist_ok=True)
             with tempfile.TemporaryDirectory(dir=ROOT / "temp") as d:       # gone before the next one starts
                 F, sha = bring(P, d, key, e); fails = 0; F, said = bad(F)
-                said = said or "nothing came of it" if not F else "the same file as an earlier one" if sha in shas else "an HDR copy" if H.grey(F[0]) else quality_gate.clean(F, marks=False, check_file=True) or H.marked(F); shas.add(sha)
+                said = said or "nothing came of it" if not F else "the same file as an earlier one" if sha in shas and not e.get("files") else "an HDR copy" if H.grey(F[0]) else quality_gate.clean(F, marks=False, check_file=True) or H.marked(F); shas.add(sha)
                 if said:
                     over(P, said); why[re.sub(r"\s*\(.*", "", said)] += 1; strikes[k] += said.startswith("somebody's logo")
                     if strikes[k] == STRIKES: resting.add(id(e)); why["links left for this run: they mark their packs"] += 1

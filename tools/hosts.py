@@ -102,6 +102,13 @@ def address(q):
     if not m: raise T.Limit("mediafire wants a person here") if re.search(r"captcha|Just a moment", page, re.I) else T.Later("no address")
     return m[0], L[0]["size"]
 
+def measure(q):
+    """(width, height, seconds) of one file, read from its index without fetching it; None when it does not say. These hosts tell no lengths, and a picked file has to be told from a whole film."""
+    import subprocess
+    if not (A := address(q)): return None
+    try: d = json.loads(subprocess.run(["ffprobe", "-v", "quiet", "-user_agent", T.AGENT, "-select_streams", "v:0", "-show_entries", "stream=width,height:format=duration", "-of", "json", A[0]], stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120, env=T.plain_env()).stdout); s = d["streams"][0]; return int(s["width"]), int(s["height"]), int(float(d["format"]["duration"]))
+    except (subprocess.TimeoutExpired, OSError, ValueError, KeyError, IndexError): return None
+
 def chunks(url, service, at, size, step):
     """The bytes from `at` on, in blocks. The host has to begin at the right place: 206, or 200 when everything was asked for."""
     r = ask(url, service, {"Range": f"bytes={at}-{size - 1}"} if at else None)

@@ -5,7 +5,7 @@
 // Only the owner's chat counts, and only requests that carry the secret this Worker gave Telegram. Logs hold ids only.
 import { CHANNELS, TIKTOK, mac, memory, same } from "./lib.js";
 import { ready } from "./guest.js";
-import { drop, paste, pasted } from "./drop.js";
+import { drop, films, paste, pasted } from "./drop.js";
 import SERIES from "../../../config/series_state.json" with { type: "json" };
 import RULES from "../../../config/negative_patterns.json" with { type: "json" };
 const SPORT = ["football_aura", "sport_aura", "cinema_landscape_90"], NICHE = { channel_doomroast: "streamer_hype", channel_lumacue: "cinematic_drama", channel_nearr: "couples_meme" };
@@ -184,11 +184,11 @@ export async function telegram(request, env, now) {
     else if (/^\/vault(?:@\w+)?\s*$/i.test(m.text || "") && env.PUBLIC_URL) await bot(env, "sendMessage", { chat_id: m.chat.id, text: "🎬 Your vault: finished clips, raw footage, scene packs and songs. Watch, approve or reject. Nothing can be deleted there.", reply_to_message_id: m.message_id, reply_markup: { inline_keyboard: [[{ text: "Open my vault", web_app: { url: `${env.PUBLIC_URL.replace(/\/+$/, "")}/vault` } }]] } });
     else if (/^\/drop(?:@\w+)?(?:\s|$)/i.test(m.text || "")) await bot(env, "sendMessage", { chat_id: m.chat.id, text: await drop(env, m.text, now, m.message_id), reply_to_message_id: m.message_id, disable_web_page_preview: true });
     else {
-      const p = pasted(m.text), plain = p && !m.text.trim().startsWith("/"), learn = plain ? await env.VAULT.get("state/learn.json") : null;      // within half an hour after /learn a link is a lesson (tools/approvals.py)
-      if (p && !(learn && m.date <= ((await learn.json()).until || 0))) await bot(env, "sendMessage", { chat_id: m.chat.id, text: await paste(env, p, now, m.message_id), reply_to_message_id: m.message_id, disable_web_page_preview: true }); else await hand(env, u, { update: u });
+      const f = films(m.text), p = f || pasted(m.text), plain = p && !m.text.trim().startsWith("/"), learn = plain ? await env.VAULT.get("state/learn.json") : null;      // within half an hour after /learn a link is a lesson (tools/approvals.py)
+      if (p && !(learn && m.date <= ((await learn.json()).until || 0))) await bot(env, "sendMessage", { chat_id: m.chat.id, text: f ? await drop(env, f, now, m.message_id) : await paste(env, p, now, m.message_id), reply_to_message_id: m.message_id, disable_web_page_preview: true }); else await hand(env, u, { update: u });
     }
   } catch (x) {
-    if (!q && (/^\/drop/i.test(m.text || "") || pasted(m.text))) { console.log(`a dropped link was not kept (${x.name})`); await bot(env, "sendMessage", { chat_id: m.chat.id, text: "The vault did not answer, so this link was NOT saved. Please send it again in a minute." }); return ok(); }
+    if (!q && (/^\/drop/i.test(m.text || "") || films(m.text) || pasted(m.text))) { console.log(`a dropped link was not kept (${x.name})`); await bot(env, "sendMessage", { chat_id: m.chat.id, text: "The vault did not answer, so this link was NOT saved. Please send it again in a minute." }); return ok(); }
     console.log(`a tap was put aside (${x.name})`);
     try { await hand(env, u, { update: u }); if (q) await edit(env, m, "⏳ Got it. The vault is slow right now, so this is done at the next look.", m.reply_markup); } catch { await hi; return new Response("again", { status: 500 }); }
   }

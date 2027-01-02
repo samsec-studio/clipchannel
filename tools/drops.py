@@ -40,6 +40,8 @@ def packs(q):
     try: files = tg_links.tree(link)
     except tg_links.Limit: raise Wait
     if not files: return "the link is dead, private or empty"
+    one = not link[0].endswith("folder") or "/file/" in link[2]
+    if c != "channel_doomroast" and (q.get("ends") or one and len(files) == 1) and (said := picked(q, c)): return said
     way = files[0]["path"].rpartition(" / ")[0].split(" / ")[0] or re.sub(r"\.\w{2,4}$", "", files[0]["name"]); e = {"channel": c, "name": way[:60] or "Scenes", "kind": kind_of(c, files), "link": list(link), "ok": [], "page": "drop"}
     if c != "channel_doomroast":                                            # the packs of a folder that are left come in later runs
         L = r2.get_json(M.LIST) or []
@@ -49,6 +51,37 @@ def packs(q):
     if got["limit"]: raise Wait
     if got["failed"]: raise RuntimeError("it did not work this time")
     return "nothing stored: " + (", ".join(w for w, _ in got["why"].most_common(2)) or "no fitting video in it")
+
+def picked(q, c):
+    """An edit from the very files the owner picked: the first link is the film of the edit, up to two more (q["ends"]) bring hard cuts for its ending (tools/endings.py). "" when one file alone is better stored the usual way (sport)."""
+    import endings, hosts, mega_sources as M, tg_links, fetch_vault as F
+    urls = [q["url"], *[u for u in q.get("ends") or [] if isinstance(u, str)][:2]]; E = []; name = lambda i: f"file {i}: " if len(urls) > 1 else ""
+    for i, u in enumerate(urls, 1):                                        # all of them are looked at before anything is downloaded
+        link = tg_links.one(u)
+        if not link: return f"nothing stored: {name(i)}this kind of link cannot be read"
+        try: L = tg_links.tree(link)
+        except tg_links.Limit: raise Wait
+        if not L: return f"nothing stored: {name(i)}the link is dead, private or empty"
+        if len(L) != 1: return f"nothing stored: {name(i)}it is a folder, send the link of the one file in it"
+        f = L[0]; f = f if f.get("media") or link[0].startswith("mega") else {**f, "media": hosts.measure(f["link"])}; kind = kind_of(c, [f])
+        if kind == "sport":
+            if len(urls) == 1: return ""
+            kind = USUAL[c]
+        e = {"channel": c, "name": re.sub(r"\.\w{2,4}$", "", f["name"])[:60] or "Scenes", "kind": kind, "link": list(link), "ok": [], "page": "drop", "files": [f]}
+        if why := M.no(f, e): return f"nothing stored: {name(i)}{why}"
+        E.append(e)
+    vids = [M.number(e["files"]) for e in E]; had = len(F.SENT)
+    for i, (e, v) in enumerate(zip(E, vids), 1):
+        if endings.arcs(c, v): continue                                    # its shots lie in the vault already
+        M.run(25, [e]); got = M.LAST
+        if got["arcs"]: continue
+        if got["limit"]: raise Wait
+        if got["failed"]: raise RuntimeError("it did not work this time")
+        return f"nothing stored: {name(i)}" + (", ".join(w for w, _ in got["why"].most_common(2)) or "no fitting scenes in it")
+    key, why = endings.make(c, vids)
+    if key: return f"1 edit stored{f' from {len(vids)} files' if len(vids) > 1 else ''}"
+    if not F.for_good(why): raise RuntimeError(why)
+    return f"nothing stored as an edit, but the scenes lie in the vault: {why}"
 
 def twitch(q):
     import fetch_vault as F
@@ -104,7 +137,7 @@ def run(what):
     visual_director.LOOKS = 1                                              # as in every harvest: the finished video is looked at three times
     for i, (k, q) in enumerate(L):
         if time.time() > end: [tried(k, q, "there was no time left in this run") for k, q in L[i:]]; break
-        sent = sys.modules["fetch_vault"].SENT if what in ("youtube", "twitch") and "fetch_vault" in sys.modules else []; had = len(sent)
+        sent = sys.modules["fetch_vault"].SENT if "fetch_vault" in sys.modules else []; had = len(sent)
         try: text = {"packs": packs, "twitch": twitch, "reddit": reddit, "youtube": youtube}[what](q)
         except Wait as x:
             tried(k, q, str(x) or "a limit of the day is reached")
@@ -115,7 +148,7 @@ def run(what):
             import outcome
             if q["tries"] < TRIES: tried(k, q, outcome.public(x)); continue
             text = "it failed three times: " + outcome.public(x)
-        if q.get("trend") and what in ("youtube", "twitch") and (new := sys.modules["fetch_vault"].SENT[had:]): trend(list(new), drawn)
+        if (q.get("trend") or what == "packs") and "fetch_vault" in sys.modules and (new := sys.modules["fetch_vault"].SENT[had:]): trend(list(new), drawn)
         r2.put_json(DONE, [*(r2.get_json(DONE) or []), {"id": q.get("id"), "brand": q["channel"].removeprefix("channel_"), "service": q["service"], **({"who": q["who"]} if streamer(q) else {}), "said": text[:160], "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}][-200:])
         r2.delete(k); done += 1; stored += not text.startswith(("nothing", "it ", "this ", "the link")) and "stored" in text
     print(f"drops: {what}: {len(L)} waited, {stored} brought footage, {done - stored} gave nothing, {len(L) - done} stay for the next run", flush=True); return stored

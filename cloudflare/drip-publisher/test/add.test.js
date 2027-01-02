@@ -25,6 +25,11 @@ test("only the owner, and a page without data", async () => {
   const w = world(); assert.equal((await w.go({ platform: "youtube", url: YT }, "stranger")).status, 403); assert.equal((await w.go(null, "")).status, 401); assert.equal(w.f.size, 0);
   const r = await worker.fetch(new Request("https://x.example/add"), {}), html = await r.text(); assert.equal(r.status, 200); assert.ok(!html.includes("__NONCE__") && !/innerHTML/.test(html)); new Function(ADD_PAGE.split('<script nonce="__NONCE__">')[1].split("</script>")[0]);
 });
+test("an exact film and two more for the ending", async () => {
+  const A = `https://mega.nz/folder/abcdefgh#${"k".repeat(22)}/file/aaaaaaaa`, D = `https://drive.google.com/file/d/${"d".repeat(33)}/view`, { f, go } = world(), b = { platform: "mega", brand: "lumacue", url: A };
+  for (const [ends, why] of [[YT, /^Ending file 1: only a film/], [`${D} x`, /^Ending file 2/], [`${D} ${D}`, /twice/], [`${D} https://mega.nz/folder/abcdefgh#${"k".repeat(22)}`, /^Link 3 is a folder/]]) assert.match((await go({ ...b, ends })).no, why); assert.match((await go({ ...b, brand: "doomroast", ends: D })).no, /Lumacue and NEARR/); assert.equal(f.size, 0);
+  assert.equal((await go({ ...b, ends: `${D}\n` })).ok, true); assert.deepEqual(JSON.parse([...f].find(([k]) => k.startsWith("queue/"))[1]).ends, [D]);
+});
 test("scene packs: every host, for the picked page", async () => {
   const key = "k".repeat(22), L = { drive: "https://drive.google.com/drive/folders/1aaaaaaaaaaaaaaaaaaaaaaa?usp=sharing", mega: `https://mega.nz/folder/abcdefgh#${key}`, mediafire: "https://www.mediafire.com/folder/abc123/x", dropbox: "https://www.dropbox.com/scl/fi/abcdefghijklmno/Scene%201.mp4?rlkey=abcdefghijklmno&dl=0", pixeldrain: "https://pixeldrain.com/l/abcdefgh" }, { f, go, calls } = world();
   for (const [platform, url] of Object.entries(L)) assert.equal((await go({ platform, brand: "nearr", url })).ok, true, platform); const q = [...f].filter(([k]) => k.startsWith("queue/")).map(([, v]) => JSON.parse(v)); assert.equal(q.length, 5); assert.ok(q.every((x) => x.channel === "channel_nearr" && x.service === "pack" && !x.who)); assert.equal(calls.length, 0);

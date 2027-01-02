@@ -27,7 +27,7 @@ def shares(pic, first, before):
     A = np.stack([first.ravel(), before.ravel(), np.ones(first.size)], 1).astype(float); a, b, _ = np.linalg.lstsq(A, pic.astype(float).ravel(), rcond=None)[0]; return float(a), float(b)
 
 def main(kind):
-    bad = []; name = f"draw_test_{kind}"; out = ROOT / f"output/check/{name}.mp4"; plan = ROOT / f"plans/{name}.json"; plan.parent.mkdir(exist_ok=True)
+    bad = []; name = f"draw_test_{kind}"; ending = kind == "ending"; kind = "drama" if ending else kind; out = ROOT / f"output/check/{name}.mp4"; plan = ROOT / f"plans/{name}.json"; plan.parent.mkdir(exist_ok=True)
     def ok(what, good, seen=""): print(("ok    " if good else "FAIL  ") + what + (f" ({seen})" if seen != "" else ""), flush=True); good or bad.append(what)
     base = {"channel": "channel_doomroast", "title": "why would he even try that", "credit": "draw test", "out": f"output/check/{name}.mp4"}; short = []; weekly = kind == "weekly"
     if weekly: kind = "wide"; out = ROOT / f"output/weekly/{name}.mp4"; base["out"] = f"output/weekly/{name}.mp4"      # the Saturday special: turned, full screen
@@ -39,6 +39,7 @@ def main(kind):
     elif kind == "drama":
         f = footage(name, 60, False); at = lambda t: {"source": str(f), "t": float(t), "hold": 3.5}
         p = {**base, "style": "kdrama_velocity", "channel": "channel_lumacue", "world": "lumacue", "title": "He warned them twice already.", "vibe": "dark_high_tension", "moods": [], "music": "auto", "setup": [at(t) for t in (2, 7, 12, 17)], "shots": [at(t) for t in range(22, 58, 4)]}
+        if ending: p.update(shots=[*p["shots"][:5], *({**at(t), "end": True} for t in range(42, 58, 3))], most=11, ends=6)
     else:
         f = footage(name, 16, kind != "meme"); flex = kind == "flex"; kind = "stream" if flex else kind; cut = {"source": str(f), "start": .2, "end": 14.0}
         p = {"stream": {**base, "preset": "streamer_hype", "style": "hype", "gate": "edges", "music": "auto", "story_arc_type": "chaos_fail", "hook_banner": "bro really thought nobody was recording", "climax_time": 10.0, "segments": [cut], "extras": {"zooms": [11.5], "mood": "comedic_pause", "duck": 20, "covered": {"top": False, "center": False, "bottom": False}},
@@ -101,5 +102,5 @@ def main(kind):
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
-    if len(sys.argv) != 2 or sys.argv[1] not in ("stream", "flex", "warm", "meme", "wide", "weekly", "spoken", "drama"): sys.exit(__doc__)
+    if len(sys.argv) != 2 or sys.argv[1] not in ("stream", "flex", "warm", "meme", "wide", "weekly", "spoken", "drama", "ending"): sys.exit(__doc__)
     sys.exit(main(sys.argv[1]))

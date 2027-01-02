@@ -22,10 +22,12 @@ WARM = ("It tells a moving or happy moment, and all of this is its wanted design
 CUTS = "It was cut together from a few pieces of one longer moment: the hard cuts inside it, where dull seconds were left out, are on purpose, and so are the closer looks at a face or a thing. "
 def story(q):
     """What the judges are told about a clip in three acts (tools/acts.py) or a warm one (tools/story_arc.py), or ""."""
+    if q.get("ends"): return ENDS.format(q["ends"])
     cut = MONTAGE if q.get("montage") else CUTS if q.get("arc") and q.get("cuts") else ""
     if q.get("warm"): return WARM + cut
     d = q.get("acts"); return ACTS.format(end=d.get("hold") or 1.2, stamp="a green AURA counter that runs up, a joke number" if d.get("flex") else "a white skull", turn=d["turn"], cues=", ".join(f"*{c}*" for c in d["cues"]) or "none in this one") + cut if d else cut
 MONTAGE = "It is a fast montage: short pieces of several different clips of the SAME creator, hard cuts on the beat, other places and clothes from piece to piece. That is its wanted design and no fault; what counts is whether it builds up to one strong payoff. "
+ENDS = "Its last {} shots are quick hard cuts out of one or two OTHER films, which the owner picked to keep the ending going on the beat: other people, clothes, places and colours there are its wanted design and no fault, and no reason to list one of them as a bad shot or to call the ending weak. "
 SPOKEN = "When its title is gone, big captions of what is said stand in the same place: they are wanted. "
 
 def side(video): f = ROOT / f"work/{Path(video).stem}.qa.json"; return json.loads(f.read_text(encoding="utf-8")) if f.exists() else {}
@@ -132,11 +134,12 @@ def drama(plan, eye, q):
     touched = False; bad = [k - first - 1 for k in dict.fromkeys(eye["bad_shots"] + eye["awkward_cuts"]) if k > first]
     for i in bad[:4]:
         if i < 0 or i >= n: continue
-        if more: new["shots"][i] = more.pop(0); touched = True
+        k = next((k for k, s in enumerate(more) if bool(s.get("end")) == bool((new["shots"][i] or {}).get("end"))), None)      # a shot of the ending only for a shot of the ending
+        if k is not None: new["shots"][i] = more.pop(k); touched = True
         elif i + 1 in [k - first for k in eye["bad_shots"]] and len([s for s in new["shots"] if s]) > 7: new["shots"][i] = None; touched = True      # no other shot left: without it the edit is a beat shorter
     if eye["best_last"] and first + 1 < eye["best_last"] < eye["shots"]:                                                # never the shot of the drop
         a = eye["best_last"] - first - 1; b = n - 1
-        if 0 < a < b and new["shots"][a] and new["shots"][b]: new["shots"][a], new["shots"][b] = new["shots"][b], new["shots"][a]; touched = True
+        if 0 < a < b and new["shots"][a] and new["shots"][b] and bool(new["shots"][a].get("end")) == bool(new["shots"][b].get("end")): new["shots"][a], new["shots"][b] = new["shots"][b], new["shots"][a]; touched = True
     new["shots"] = [s for s in new["shots"] if s]; new["spares"] = more
     if touched: new["shots"] = kdrama.timed(new["shots"], new.get("music", "auto"))
     if "spares" not in plan: new.pop("spares")

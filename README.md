@@ -28,6 +28,7 @@ On Saturdays at 09:10 WAT there is also a 4K widescreen edit. GitHub often start
    - `/drop LINK` keeps it for a later clip
    - `/drop lumacue LINK` chooses the channel
    - `/drop now LINK` starts at once
+   - One exact film file from Mega or Google Drive: paste its link. Add one or two more file links for extra hard cuts at the end
    - `/drop` alone shows what is waiting
 4. Paste up to 10 YouTube links in one message and it harvests them at once. Write `trend` in front when they have to be edited and posted first.
 5. Want to see what is stored? Send `/vault`. You can watch clips, raw footage, scene packs and songs there. Nothing can be deleted there. Studio and the vault are one app: the menu at the bottom goes to Home, Schedule, Vault and Songs, and every clip has its own page with its video, posting times, views and song, and with Approve and Reject (Approve posts for real, as in the chat).

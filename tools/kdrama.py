@@ -299,6 +299,10 @@ def opening(parts, act1, beats):
         cut = min(near, key=lambda b: abs(b - ideal)) if near else ideal; out.append((q, cut - at)); at = cut
     return out
 
+def tail_of(shots):
+    """How many shots at the end come from other films (tools/endings.py)."""
+    return next((i for i, q in enumerate(reversed(shots)) if not q.get("end")), len(shots))
+
 def render(p, plan_name, t0=None, preview=False):
     t0 = t0 or time.time(); out = Path(p.get("out", f"output/kdrama/{plan_name}.mp4")); out = out if out.is_absolute() else ROOT / out; out.parent.mkdir(parents=True, exist_ok=True); work = ROOT / "work"; work.mkdir(exist_ok=True)
     path = lambda q: Path(q) if Path(q).is_absolute() else ROOT / q
@@ -372,7 +376,7 @@ def render(p, plan_name, t0=None, preview=False):
     silent.unlink(); wav.unlink()
     if peak is not None: cv2.imwrite(str(out.with_name(out.stem + "_cover.jpg")), peak, [cv2.IMWRITE_JPEG_QUALITY, 92])
     sizes = [probe(path(q["source"])) for q in [*setup, *shots]]
-    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": until, "box": [tx / W, ty / H, (tx + pic.shape[1]) / W, (ty + pic.shape[0]) / H]}] if pic is not None else [], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", "boxed": bool(box), **({"lead": p["lead"]} if p.get("lead") else {}), "film": True, "music": key, "off_beat": round(late, 3), "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
+    (work / f"{out.stem}.qa.json").write_text(json.dumps({"subtitles": False, "ui": [{"name": "title", "from": 0, "to": until, "box": [tx / W, ty / H, (tx + pic.shape[1]) / W, (ty + pic.shape[0]) / H]}] if pic is not None else [], "story": [], "gate": "edges", "edge_problems": [], "cuts": starts[1:] + [round(int(e) / FPS, 3) for e in edges[:-1]], "source_height": min(1080 if w >= 1900 else h for w, h, _ in sizes), "preset": "kdrama_velocity", "boxed": bool(box), **({"lead": p["lead"]} if p.get("lead") else {}), **({"ends": n_} if (n_ := tail_of(shots)) else {}), "film": True, "music": key, "off_beat": round(late, 3), "peak": round(act1 + .4, 2), "title": p.get("title", "")}), encoding="utf-8")
     print(f"{total:.1f}s, drop at {act1:.2f}s, {len(setup)} + {len(shots)} shots, none before the drop over {longest:.2f}s, cuts every {min(lengths[:-1]):.2f}-{max(lengths[:-1]):.2f}s, each within {late:.3f}s of a kick or snare, song {Path(key).name}, sound {loud:.1f} LUFS\nDONE {out} in {time.time() - t0:.0f}s", flush=True)
     return out
 
@@ -539,7 +543,7 @@ def timed(shots, music):
     if music == "auto": return shots
     t = json.loads(MANIFEST.read_text(encoding="utf-8"))["tracks"].get(music)
     if not t: return shots
-    cuts, _ = cut_times(ROOT / music, t["drop_timestamp"], t["bpm"]); room = len(cuts) - 1
+    cuts, _ = cut_times(ROOT / music, t["drop_timestamp"], t["bpm"], max(9, len(shots))); room = len(cuts) - 1
     if room < len(shots): shots = [*shots[:room - 1], shots[-1]]          # the closing shot stays the last one when the song has room for fewer
     return settle(shots, [min(b - a + .1, CUT_MAX) if i < len(shots) - 1 else CUT_MAX + TAIL for i, (a, b) in enumerate(zip(cuts, cuts[1:]))]) + shots[len(cuts) - 1:]
 
@@ -587,10 +591,15 @@ def from_library(cfg, channel, world=None, used=()):
     import shot_slicer
     for pack in shot_slicer.library(f"channel_{channel}", ("kdrama", "movie", "anime")):
         if pack["id"] in used or len(pack.get("shots", [])) < 9: continue
-        LAST.update(id=pack["id"], title=pack.get("title")); info = {"id": pack["id"], "title": pack.get("title") or "", "uploader": pack.get("credit") or ""}; q, why = compose(shot_slicer.bring(pack), info, pack.get("url") or "", cfg, channel, None, world or channel)
-        if q: d = json.loads(q.read_text(encoding="utf-8")); q.write_text(json.dumps({**d, "world_kind": {"movie": "cinema", "anime": "anime"}.get(pack.get("kind")), "source_channel": pack.get("from") or pack.get("credit"), "source_query": pack.get("query") or "", "source_video": pack["id"], "source_title": pack.get("title")}, ensure_ascii=False, indent=1), encoding="utf-8")
-        return q, why, pack["id"]
+        q, why = from_pack(pack, cfg, channel, world); return q, why, pack["id"]
     return None, "no pack in the vault that was not used", None
+
+def from_pack(pack, cfg, channel, world=None):
+    """An edit from one stored arc. Returns (plan file, None) or (None, why not)."""
+    import shot_slicer
+    LAST.update(id=pack["id"], title=pack.get("title")); info = {"id": pack["id"], "title": pack.get("title") or "", "uploader": pack.get("credit") or ""}; q, why = compose(shot_slicer.bring(pack), info, pack.get("url") or "", cfg, channel, None, world or channel)
+    if q: d = json.loads(q.read_text(encoding="utf-8")); q.write_text(json.dumps({**d, "world_kind": {"movie": "cinema", "anime": "anime"}.get(pack.get("kind")), "source_channel": pack.get("from") or pack.get("credit"), "source_query": pack.get("query") or "", "source_video": pack["id"], "source_title": pack.get("title")}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return q, why
 
 def compose(files, info, url, cfg, channel, title=None, world=None):
     """The edit itself, from footage that is on this disk. Returns (plan file, None) or (None, why it was passed over)."""

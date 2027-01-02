@@ -31,21 +31,43 @@ export function read(url) {
   return null;
 }
 
+/** Is this the link of one file, and not of a folder? Only such links can be picked for one edit (user, 2027-01-02). */
+export function single(url) {
+  const u = new URL(url), host = u.hostname.toLowerCase(), path = u.pathname;
+  if (/(^|\.)mega(\.co)?\.nz$/.test(host)) return path.startsWith("/file/") || /\/file\/[\w-]{8}$/.test(u.hash) || /^#!/.test(u.hash);
+  if (host === "drive.google.com") return /^\/(?:file\/|open|uc)/.test(path);
+  return !/^\/(?:folder|l)\//.test(path);
+}
+/** Checks links that belong to one edit: the first is the film, the others bring its ending. Returns what is wrong, or "". */
+export function fits(L) {
+  if (L.length > 3) return "At most 3 files: the film and two for the ending."; if (L.length < 2) return "";
+  if (new Set(L).size < L.length) return "The same file is in it twice."; const n = L.findIndex((u) => !single(u));
+  return n < 0 ? "" : `Link ${n + 1} is a folder. Open the folder, pick the one file and copy its own link.`;
+}
+/** Film links pasted without a command: the /drop message they stand for, or null. "lumacue" or "nearr" may stand beside them. */
+export function films(text) {
+  const t = String(text || "").trim(); if (!t || t.startsWith("/")) return null; const words = t.split(/[\s,]+/), L = words.filter((w) => /^(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}\//i.test(w));
+  if (!L.length || !L.every((w) => read(w)?.service === "pack")) return null; return `/drop now ${words.map((w) => w.toLowerCase().replace(/\W/g, "")).find((w) => BRANDS[w]) || "lumacue"} ${L.join(" ")}`;
+}
+
 /** What a message asks for: { now, channel, url, service } or { no } with the answer to send. null: it is no /drop at all; { list } without a link. */
 export function parse(text) {
   const m = String(text || "").trim().match(/^\/drop(?:@\w+)?(?:\s+([\s\S]*))?$/i); if (!m) return null;
   const words = (m[1] || "").split(/\s+/).filter(Boolean); if (!words.length) return { list: true };
-  let now = false, brand = null, url = null;
+  let now = false, brand = null, url = null; const more = [];
   for (const w of words) {
     const k = w.toLowerCase();
-    if (k === "now" && !url) now = true; else if (BRANDS[k] && !brand) brand = k; else if (!url) url = w; else return { no: "One link at a time, please." };
+    if (k === "now" && !url) now = true; else if (BRANDS[k] && !brand) brand = k; else if (!url) url = w; else more.push(w);
   }
   if (!url) return { no: "There is no link in it. Like this: /drop lumacue LINK" };
   const q = read(url); if (!q) return { no: "I can take links from YouTube, Twitch clips, Reddit, Mega, MediaFire, Google Drive, Dropbox and Pixeldrain. If the brand is in it, write doomroast, lumacue or nearr." };
   if (q.no) return q;
+  const ends = more.map(read); if (more.length && (q.service !== "pack" || ends.some((e) => e?.service !== "pack" && !e?.no))) return { no: "One link at a time, please. Only files from Mega, Drive, MediaFire, Dropbox or Pixeldrain can go together: the film first, then up to two for the ending." };
+  const bad = ends.find((e) => e.no); if (bad) return bad; const wrong = fits([q.url, ...ends.map((e) => e.url)]); if (wrong) return { no: wrong };
+  if (more.length && brand === "doomroast") return { no: "An ending from other films works for Lumacue and NEARR only." };
   brand ||= q.service === "pack" ? "lumacue" : "doomroast";
   if (q.service !== "pack" && brand !== "doomroast") return { no: `${{ youtube: "YouTube", twitch: "Twitch", reddit: "Reddit" }[q.service]} links go to Doomroast only. ${q.service === "youtube" ? "The free tunnel gives 720p, and " : ""}${brand === "nearr" ? "NEARR" : "Lumacue"} needs scene packs in 1080p or more: send a Mega, MediaFire or Drive link.` };
-  return { now, brand, channel: BRANDS[brand], ...q };
+  return { now, brand, channel: BRANDS[brand], ...q, ...(ends.length ? { ends: ends.map((e) => e.url) } : {}) };
 }
 
 const mark = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].slice(0, 5).map((b) => b.toString(16).padStart(2, "0")).join("");
@@ -73,8 +95,8 @@ async function list(env) {
 
 /** Keeps one link in the vault, once. q: { channel, brand, service, url, id?, who? }. */
 export async function keep(env, q, now) {
-  const id = await mark(`${q.channel} ${q.url}`), L = (await env.VAULT.list({ prefix: "queue/drops/", limit: 1000 })).objects, there = L.some((o) => o.key.endsWith(`-${id}.json`));
-  if (!there || q.trend) await env.VAULT.put(there ? L.find((o) => o.key.endsWith(`-${id}.json`)).key : `queue/drops/${new Date(now).toISOString().slice(0, 19).replace(/[-:]/g, "")}-${id}.json`, JSON.stringify({ id, channel: q.channel, brand: q.brand, service: q.service, url: q.url, ...(q.id ? { ref: q.id } : {}), ...(q.who ? { who: q.who } : {}), ...(q.trend ? { trend: true } : {}), at: new Date(now).toISOString() }), { httpMetadata: { contentType: "application/json" } });
+  const id = await mark([q.channel, q.url, ...(q.ends || [])].join(" ")), L = (await env.VAULT.list({ prefix: "queue/drops/", limit: 1000 })).objects, there = L.some((o) => o.key.endsWith(`-${id}.json`));
+  if (!there || q.trend) await env.VAULT.put(there ? L.find((o) => o.key.endsWith(`-${id}.json`)).key : `queue/drops/${new Date(now).toISOString().slice(0, 19).replace(/[-:]/g, "")}-${id}.json`, JSON.stringify({ id, channel: q.channel, brand: q.brand, service: q.service, url: q.url, ...(q.ends?.length ? { ends: q.ends } : {}), ...(q.id ? { ref: q.id } : {}), ...(q.who ? { who: q.who } : {}), ...(q.trend ? { trend: true } : {}), at: new Date(now).toISOString() }), { httpMetadata: { contentType: "application/json" } });
   await env.VAULT.put(`${TELL}${id}.json`, JSON.stringify({ id, at: new Date(now).toISOString(), now: Boolean(q.now), ...(q.trend ? { trend: true } : {}), service: q.service, brand: q.brand, ...(q.label ? { label: q.label } : {}), ...(q.who ? { who: q.who } : {}), ...(q.reply ? { reply: q.reply } : {}), ...(q.batch ? { batch: q.batch } : {}) }));
   return { there };
 }
@@ -136,5 +158,5 @@ export async function drop(env, text, now, reply) {
   const q = parse(text); if (!q) return null; if (q.list) return list(env); if (q.no) return q.no;
   const BRAND = q.brand.toUpperCase(), { there } = await keep(env, { ...q, reply }, now);
   const queued = `${there ? "Already queued" : "Queued"} for ${BRAND} — ${NEXT}`; if (!q.now) return queued;
-  const run = await started(env, q.service === "youtube"); return run.ok ? `Harvesting now... (${BRAND}) I tell you here when it is done.` : `${queued}. ${run.why}`;
+  const run = await started(env, q.service === "youtube"); return run.ok ? `Harvesting now... (${BRAND}) I tell you here when it is done.${q.ends ? ` The first file is the edit, the other ${q.ends.length > 1 ? "two bring" : "one brings"} the hard cuts of the ending.` : ""}` : `${queued}. ${run.why}`;
 }

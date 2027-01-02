@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "../src/index.js";
-import { drop, parse, pasted, read, report } from "../src/drop.js";
+import { drop, films, parse, pasted, read, report } from "../src/drop.js";
 import { mac } from "../src/lib.js";
 const NOW = Date.parse("2027-01-02T10:00:00Z"), MEGA = `https://mega.nz/folder/abcdefgh#${"k".repeat(22)}`, YT = "https://youtu.be/QZqOLX2VQy4?t=30";
 const env = (more = {}) => { const f = new Map(); return { f, down: false, TELEGRAM_BOT_TOKEN: "1:B", TELEGRAM_CHAT_ID: "77", ...more, VAULT: { async put(k, v) { f.set(k, v); return {}; }, async get(k) { return f.has(k) ? { json: async () => JSON.parse(f.get(k)) } : null; }, async delete(k) { f.delete(k); }, async list({ prefix }) { if (more.broken) throw new Error("down"); return { objects: [...f.keys()].filter((k) => k.startsWith(prefix)).map((key) => ({ key })), truncated: false }; } } }; };
@@ -48,4 +48,13 @@ test("links pasted without a command: kept, started once, one message for all", 
   assert.equal(said.length, 1); assert.equal(said[0][1], 9); assert.match(said[0][0], /^✅ 3 links: 2 clips stored\.\n• 1 link brought footage\. They are edited before.*\n• 1 gave nothing: only talk\n• 1 wait for the next harvest: YouTube refused/); e.f.delete(k2); e.f.set("state/drops_done.json", JSON.stringify([{ id: d.id, said: "1 clip stored", at }])); await look(); assert.equal(said.length, 2); assert.equal([...e.f.keys()].filter((k) => k.includes("tell")).length, 0);
   e = env(T); c = net(); await send(e, L.join(" ")); assert.equal(item().length, 10); assert.match(JSON.parse(c.at(-1).body).text, /Only 10 at a time: 2 left out/); e = env(T); c = net(); e.f.set("state/learn.json", JSON.stringify({ until: NOW / 1000 + 60 })); await send(e, L[0]); assert.equal(item().length, 0); assert.ok([...e.f.keys()].some((k) => k.startsWith("inbox/")));
   for (const t of ["hello", "see example.com/x", `/learn doomroast ${L[0]}`, MEGA]) assert.equal(pasted(t), null, t); assert.ok(pasted("/yt"));
+});
+test("files picked for one edit: the film first, then up to two for its ending", async () => {
+  const K = "k".repeat(22), one = (h) => `https://mega.nz/folder/abcdefgh#${K}/file/${h.repeat(8)}`, D = `https://drive.google.com/file/d/${"d".repeat(33)}/view?usp=sharing`, A = one("a"), B = one("b"), C = `https://mega.nz/file/cccccccc#${"k".repeat(43)}`;
+  const q = parse(`/drop now nearr ${A} ${B} ${D}`); assert.equal(q.brand, "nearr"); assert.equal(q.url, A); assert.deepEqual(q.ends, [B, D]); assert.equal(parse(`/drop ${A}`).ends, undefined); assert.equal(parse(`/drop ${A} ${C}`).brand, "lumacue");
+  assert.match(parse(`/drop ${A} ${MEGA}`).no, /^Link 2 is a folder/); assert.match(parse(`/drop ${MEGA} ${A}`).no, /^Link 1 is a folder/); assert.match(parse(`/drop ${A} https://drive.google.com/drive/folders/${"d".repeat(33)}`).no, /^Link 2/); assert.match(parse(`/drop ${A} ${B} ${C} ${D}`).no, /At most 3/); assert.match(parse(`/drop ${A} ${A}`).no, /twice/); assert.match(parse(`/drop doomroast ${A} ${B}`).no, /Lumacue and NEARR only/); assert.match(parse(`/drop ${A} ${YT}`).no, /One link at a time/); assert.ok(parse(`/drop ${A} hello`).no);
+  assert.equal(films(`nearr: ${A}\n${D}`), `/drop now nearr ${A} ${D}`); assert.equal(films(MEGA), `/drop now lumacue ${MEGA}`); for (const t of ["hello", YT, `${A} ${YT}`, `/learn nearr ${A}`, "mega.nz"]) assert.equal(films(t), null, t);
+  const send = async (e, text) => worker.fetch(new Request("https://x.example/telegram", { method: "POST", headers: { "X-Telegram-Bot-Api-Secret-Token": await mac("1:B", "clip-drip taps") }, body: JSON.stringify({ update_id: 5, message: { message_id: 9, date: NOW / 1000, chat: { id: 77 }, text } }) }), e);
+  const c = net(), e = env({ GITHUB_DISPATCH_TOKEN: "github_pat_abc" }); await send(e, `${A}\n${B}\n${D}`); assert.equal(kept(e), 1); const item = JSON.parse(e.f.get([...e.f.keys()].find((k) => k.startsWith("queue/")))); assert.deepEqual([item.url, item.ends, item.channel], [A, [B, D], "channel_lumacue"]);
+  assert.match(c[0].url, /harvest_vault\.yml/); const text = JSON.parse(c.at(-1).body).text; assert.match(text, /^Harvesting now.*\(LUMACUE\).*the other two bring the hard cuts/); assert.ok(!text.includes("mega")); await send(e, A); assert.equal(kept(e), 2);
 });
