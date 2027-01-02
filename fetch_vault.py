@@ -365,7 +365,7 @@ def youtube(again=False):
     for g in cfg["streams"]:
         mine = taken.setdefault(g["name"], {"stored": 0, "done": False}); left = min(cfg["a_run"], g["most"] - mine["stored"])
         if mine["done"] or left <= 0: print(f"youtube: {g['name']}: finished, {mine['stored']} stored"); continue
-        rest = sum(not (taken.get(q["name"]) or {}).get("done") for q in cfg["streams"][cfg["streams"].index(g):]); share = min(1.0, (tube_proxy.spent() + tube_proxy.left() / max(1, rest)) / tube_proxy.limit())      # every stream gets its part of what is left today
+        rest = sum(not (taken.get(q["name"]) or {}).get("done") for q in cfg["streams"][cfg["streams"].index(g):]); share = min(1.0, (tube_proxy.spent() + tube_proxy.left() / max(1, rest)) / max(1, tube_proxy.limit()))      # every stream gets its part of what is left today
         if tube_proxy.full(1.0, 40e6): print(f"youtube: {g['name']}: waits for the next day"); continue      # its details alone cost a good 10 MB
         global TAKEN, PLACES
         TAKEN = PLACES = 0; WHY.clear(); bad = 1
