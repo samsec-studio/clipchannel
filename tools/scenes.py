@@ -195,7 +195,7 @@ def build(f, off, info, p, channel, url, folder):
     look = p.get("look"); hook = seen["line"]; box = look == "action_cinema"; wide = routing.letterbox({"preset": look, "scene": p["kind"], "wide_scene": seen.get("wide_scene")}); hits = sorted(((t, v) for t, v in H if s + .5 <= t < e - .5), key=lambda q: -q[1])[:max(3, int((e - s) / 5))]
     track = [[round(off + t, 2), x] for t, x in director.movement_track(g, s, e - s)] if p["kind"] == "anime" and not wide else "fit" if wide else "auto"; at = off
     if (h > 1080 or w > 1920) and quality_gate.cap() > 1080: g, at = sharper(url, min([s, *(q["see"] for q in acts or [] if "see" in q)]) + off, e + off, g, off, W, funny(p, channel))
-    if not wide and size(g)[1] < 1080: return None, "the film is too low for a full screen (black bars)"
+    if not wide and size(g)[1] < quality_gate.rules()["min_height"]: return None, "the film is too low for a full screen (black bars)"
     if box and not hook: hook = director.brain_hook(title, said)
     pace = min(1.0, .15 + .8 * sum(s < t < e for t in cuts) / max(1.0, e - s))      # many camera cuts want a driving song
     music = "auto" if p.get("music") in (None, "off") else p["music"]; own = None if music in (None, "off") else mood_matcher.choose(look or "action_cinema", anchor=c - s, total=e - s, kind=p["kind"], vibe=seen.get("vibe"), energy=pace) if music == "auto" else music

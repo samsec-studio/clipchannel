@@ -55,7 +55,7 @@ def fits(f, least=LEAST):
     """Why a file in a message is not worth its download, or "". f: what Telegram says about it (telethon's message.file)."""
     r = quality_gate.rules(); low = quality_gate.lines_of({"width": f.width or 0, "height": f.height or 0})      # as everywhere else: a film without its bars (1920x800) counts by its width
     if (f.ext or "").lower() not in (".mp4", ".mov"): return "not a video file"
-    if low < r["min_height"]: return "under 1080 lines"
+    if low < r["min_height"]: return f"under {r['min_height']} lines"
     if low > most() * 1.07: return f"over {most()} lines"
     if (f.width or 0) < (f.height or 0): return "somebody's finished tall edit"
     if not least <= (f.duration or 0) <= LONGEST: return "too short or too long"
@@ -289,7 +289,8 @@ def look(c, st, yes=True):
     if len(left) < len(out): why["you rejected its like"] = len(out) - len(left)
     for a in ACCOUNTS: turn = collections.Counter(); rank = {id(q): (turn.update([q[0]]) or turn[q[0]]) for q in left if q[3] == a}; left.sort(key=lambda q: rank.get(id(q), 0))      # one pack of every channel, then the second of each
     import weights                                                          # sources of videos that did well come first, one pick in five tries a new one
-    return [q for a in ACCOUNTS for q in weights.order([q for q in left if q[3] == a], lambda q: f"@{q[0]}/{q[4]}", channel=a, text=lambda q: words(q[1]))], why
+    low = lambda q: bool(q[1].file) and quality_gate.lines_of({"width": q[1].file.width or 0, "height": q[1].file.height or 0}) < 1000      # the sharpest first, 720 only when nothing bigger is left (user, 2027-01-02)
+    return [q for a in ACCOUNTS for q in sorted(weights.order([q for q in left if q[3] == a], lambda q: f"@{q[0]}/{q[4]}", channel=a, text=lambda q: words(q[1])), key=low)], why
 
 def linked(q, st, to, most):
     """(why a linked file is of no use or "", its files, its SHA-256): asked about, fetched, measured like a file on Telegram, and a long one cut to its busiest stretches. Raises tg_links.Later when it may be tried again."""

@@ -7,14 +7,28 @@ clean(files)  before an upload: all of that, no small picture inside a frame, a 
               a vision model reads every sampled frame, and what it finds is looked at again in full size, so that one real mark is enough to refuse the clip
 Each gives "" or the reason in a few words. Nothing is cropped or hidden to get past it."""
 import json, re, subprocess, time
+import functools
 from datetime import datetime, timezone
 from pathlib import Path
 import cv2, numpy as np
 ROOT = Path(__file__).resolve().parent.parent
-RULES = {"min_height": 1080, "max_height": 1080, "proxy_max_height": 720, "telegram_max_height": 2160, "min_kbps": 2500, "min_kbps_4k": 4500, "chaos_kbps": 650, "chaos_lines": 720, "chaos_laplacian": 60, "meme_kbps": 180, "meme_lines": 240, "heat_peak": .75, "views_a_day": 1000, "min_laplacian": 120, "reddit_score": 1000, "reddit_ratio": .88, "niche_least": 6.5, "lead_away": 4, "lead_away_stream": 45}
+RULES = {"min_height": 720, "wide_height": 1080, "low_kbps": 1200, "max_height": 1080, "proxy_max_height": 720, "telegram_max_height": 2160, "min_kbps": 2500, "min_kbps_4k": 4500, "chaos_kbps": 650, "chaos_lines": 720, "chaos_laplacian": 60, "meme_kbps": 180, "meme_lines": 240, "heat_peak": .75, "views_a_day": 1000, "min_laplacian": 120, "reddit_score": 1000, "reddit_ratio": .88, "niche_least": 6.5, "lead_away": 4, "lead_away_stream": 45}
 SKIP = .06                                                                 # the opening of a video, as in auto_director.hot_window
 
-def rules(): f = ROOT / "config/vault_sources.json"; return {**RULES, **(json.loads(f.read_text(encoding="utf-8")).get("quality", {}) if f.exists() else {})}
+WIDE = [0]                                                                 # above 0 while a wide cinema video is made
+def rules():
+    """Every short takes 720 lines; only the wide cinema videos need 1080 (user, 2027-01-02)."""
+    f = ROOT / "config/vault_sources.json"; r = {**RULES, **(json.loads(f.read_text(encoding="utf-8")).get("quality", {}) if f.exists() else {})}
+    return {**r, "min_height": r["wide_height"]} if WIDE[0] else r
+
+def wide(fn):
+    """For what makes a wide cinema video: inside it the limit is 1080 lines."""
+    @functools.wraps(fn)
+    def run(*a, **k):
+        WIDE[0] += 1
+        try: return fn(*a, **k)
+        finally: WIDE[0] -= 1
+    return run
 
 def relaxed(plan):
     """Is it one of Doomroast's memes, fails or streamer clips? There the joke counts, not the camera (user, 2027-01-01). "reddit": a meme from a Reddit post, 240 lines, 180 kbit/s, however soft ("meme_..." in the config).
@@ -31,14 +45,14 @@ def ease(on=True):
 def cap(height=None):
     """The most lines that are ever downloaded: 1080 (user, 2026-12-31: a quarter of the data of 4K). "max_height" in config/vault_sources.json; 2160 would bring 4K back.
     Through the paid proxy never more than 720 ("proxy_max_height"; user, 2027-01-01: 6 to 8 MB for a slice of 20 seconds instead of 22). That is enough for streamers on Doomroast only: Lumacue, NEARR and film scenes need 1080 and so take nothing that way."""
-    import tube_proxy; r = rules(); return min(height or 10 ** 6, r["max_height"], r["proxy_max_height"] if tube_proxy.on() else 10 ** 6)
+    import tube_proxy; r = rules(); return min(height or 10 ** 6, r["max_height"], r["proxy_max_height"] if tube_proxy.on() and not tube_proxy.free() else 10 ** 6)
 
 def source(info, wide=False, easy=False):
     """Why this video is not sharp enough at its source, or "". Only versions that may be downloaded count (cap). wide: it is shown as a wide frame on black, so a cinema picture of 1920x800 is enough. easy: a clip of Doomroast's own kind (relaxed)."""
     r = {**rules()}; easy and r.update(min_height=r["chaos_lines"], min_kbps=r["chaos_kbps"]); big = lambda f: (f.get("height") or 0) >= r["min_height"] or wide and (f.get("width") or 0) >= 1900; V = [f for f in info.get("formats") or [] if f.get("vcodec") not in (None, "none") and big(f) and (f.get("height") or 0) <= cap() and (f.get("dynamic_range") or "SDR") == "SDR"]
     if info.get("formats") is None and big(info): V = [info]
     if not V: return f"no version with {r['min_height']} lines (offered: {max((f.get('height') or 0 for f in info.get('formats') or [info]), default=0)})"
-    rate = lambda f: float(f.get("tbr") or f.get("vbr") or 0); ok = [f for f in V if rate(f) >= (r["min_kbps_4k"] if f["height"] >= 2000 else r["min_kbps"])]
+    rate = lambda f: float(f.get("tbr") or f.get("vbr") or 0); ok = [f for f in V if rate(f) >= (r["min_kbps_4k"] if f["height"] >= 2000 else r["min_kbps"] if f["height"] >= 1000 else r["low_kbps"])]
     return "" if ok else f"only {max(map(rate, V)):.0f} kbit/s, needs {r['min_kbps']}"
 
 def views_a_day(info, now=None):
@@ -104,13 +118,14 @@ def stream(f):
 def lines_of(d): w, h = d["width"], d["height"]; return min(w, h) if h > w else max(h, w * 9 // 16)      # upright footage counts by its width (608x1080 has 608); a film without its bars by what it was
 
 def least_lines(plan):
-    """The lines the source of a plan must have: 1080; for Doomroast's streamers 720 and for its Reddit memes 240."""
+    """The lines the source of a plan must have: 720 for a short, 1080 for a wide cinema video, 240 for a Doomroast Reddit meme."""
+    if plan.get("style") == "cinema_landscape_90": return rules()["wide_height"]
     return ease(relaxed(plan)).get("lines") or rules()["min_height"]
 
 def poor(d, least=None, lines=None):
     """Why a measured stream is too small or too thin, or "". least and lines: other limits for the bit rate and the size (ease)."""
     r = rules(); n = lines_of(d)
-    need = least or (r["min_kbps_4k"] if n >= 2000 else r["min_kbps"])
+    need = least or (r["min_kbps_4k"] if n >= 2000 else r["min_kbps"] if n >= 1000 else r["low_kbps"])
     if (min(d["width"], d["height"]) if lines else n) < (lines or r["min_height"]): return f"only {d['width']}x{d['height']}, needs {lines or r['min_height']} lines"
     return "" if d["kbps"] >= need else f"its real stream has only {d['kbps']} kbit/s, needs {need}"
 

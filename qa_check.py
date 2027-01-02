@@ -57,7 +57,7 @@ def check(f, quiet=False):
     add("size", f"{w}x{h}", (w, h) == (look.W, look.H), f"{look.W}x{look.H}"); add("frames per second", round(fps, 1), fps >= 59.9, "60")
     soft = q.get("source_least", 1080) < 1080                              # a meme or streamer clip of Doomroast: a phone picture costs points, but does not stop it (user, 2027-01-01)
     add("sharpness (Laplacian)", round(lap, 1), lap >= SHARP_WARN, f"{SHARP_WARN}+", soft or lap >= SHARP_FAIL); add("real detail (not enlarged)", round(fine, 2), fine >= FINE_WARN, f"{FINE_WARN}+", soft or fine >= FINE_FAIL)
-    if q.get("source_height"): add("source footage", f"{q['source_height']}p", q["source_height"] >= q.get("source_least", 1080), f"{q.get('source_least', 1080)}p or more")
+    if q.get("source_height"): import quality_gate; least = q.get("source_least") or quality_gate.rules()["min_height"]; add("source footage", f"{q['source_height']}p", q["source_height"] >= least, f"{least}p or more")
     add("loudness", f"{lufs} LUFS", lufs is not None and abs(lufs + 14) <= 1, "-14 +/- 1"); add("true peak", f"{peak} dBTP", peak is not None and peak <= -1, "-1 or lower")
     add("longest still picture", f"{hold:.1f}s" + (f" at {at:.1f}s" if hold > 1 else ""), hold <= STILL_MAX, f"{STILL_MAX}s or less"); add("black picture", f"{black:.1f}s", black <= .5, "0.5s or less")
     if boxes is not None and boxes:

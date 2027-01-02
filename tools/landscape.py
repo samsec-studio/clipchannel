@@ -171,6 +171,7 @@ def subjects():
     """The subjects of config/sources.json that are not switched off ("off": true), the one that waited longest first (a new one before all others)."""
     last = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}; return sorted((s for s in cfg()["subjects"] if not s.get("off")), key=lambda s: last.get(s["name"], ""))
 
+@quality_gate.wide
 def made(subject):
     last = json.loads(STATE.read_text(encoding="utf-8")) if STATE.exists() else {}; last[subject["name"]] = time.strftime("%Y-%m-%d %H:%M"); STATE.parent.mkdir(exist_ok=True); STATE.write_text(json.dumps(last, ensure_ascii=False, indent=1), encoding="utf-8")
 
@@ -178,6 +179,7 @@ def search(subject):
     import scenes
     c = cfg(); return scenes.found({"min_seconds": 20, "max_minutes": 25, **subject, "never_channels": c["never_channels"]}, 20)
 
+@quality_gate.wide
 def gather(subject):
     """Shots of the one subject from several videos. Returns (pool, credits)."""
     import auto_director as director, hud, kdrama, slices, vod_miner
@@ -456,6 +458,7 @@ def loudest(files):
         if len(e) and (best is None or e.max() > best[0]): best = (float(e.max()), {"source": str(f), "hit": round(int(e.argmax()) / 4 + .5, 2)})
     return best[1] if best and best[0] > 1e-3 else None
 
+@quality_gate.wide
 def moment(url=None, cfg_=None, files=None, title="", credit="", subject=None):
     """One football, UFC or F1 edit: the strongest camera shots of one video, one athlete, cut on the hits of a phonk or funk song, the crowd far below it. (plan file, None) or (None, why it was passed over).
     files: parts that are on this PC already (title and credit then come from the caller)."""
@@ -490,6 +493,7 @@ def moment(url=None, cfg_=None, files=None, title="", credit="", subject=None):
     q = ROOT / f"plans/aura_{vid}.json"; q.parent.mkdir(exist_ok=True); q.write_text(json.dumps(p, ensure_ascii=False, indent=1), encoding="utf-8"); return q, None
 
 # ---------------------------------------------------------------- the weekly package
+@quality_gate.wide
 def pack(p):
     """The shots of a plan as small files, with the song, in the private vault. Returns its key."""
     import r2
@@ -532,6 +536,7 @@ def prepare():
         made(s); return 0
     return 1
 
+@quality_gate.wide
 def weekly():
     """On GitHub: draws the waiting package, sends it and takes it out of the vault."""
     import notify, r2
@@ -555,6 +560,7 @@ def weekly():
     if ok: r2.delete(K[0])
     return 0 if ok else 1
 
+@quality_gate.wide
 def run(yes=False, send_it=False, name=None):
     """One edit here. name: a subject of config/sources.json, else the one whose turn it is."""
     L = [s for s in subjects() if not name or name.lower() in s["name"].lower()]
