@@ -66,7 +66,7 @@ export function parse(text) {
   const bad = ends.find((e) => e.no); if (bad) return bad; const wrong = fits([q.url, ...ends.map((e) => e.url)]); if (wrong) return { no: wrong };
   if (more.length && brand === "doomroast") return { no: "An ending from other films works for Lumacue and NEARR only." };
   brand ||= q.service === "pack" ? "lumacue" : "doomroast";
-  if (q.service !== "pack" && brand !== "doomroast") return { no: `${{ youtube: "YouTube", twitch: "Twitch", reddit: "Reddit" }[q.service]} links go to Doomroast only. ${q.service === "youtube" ? "The free tunnel gives 720p, and " : ""}${brand === "nearr" ? "NEARR" : "Lumacue"} needs scene packs in 1080p or more: send a Mega, MediaFire or Drive link.` };
+  if (q.service !== "pack" && brand !== "doomroast" && !(brand === "nearr" && q.service === "youtube")) return { no: `${{ youtube: "YouTube", twitch: "Twitch", reddit: "Reddit" }[q.service]} links go to Doomroast only. ${q.service === "youtube" ? "The free tunnel gives 720p, and " : ""}${brand === "nearr" ? "NEARR" : "Lumacue"} needs scene packs in 1080p or more: send a Mega, MediaFire or Drive link.` };
   return { now, brand, channel: BRANDS[brand], ...q, ...(ends.length ? { ends: ends.map((e) => e.url) } : {}) };
 }
 
@@ -120,17 +120,17 @@ export function pasted(text) {
   const t = String(text || "").trim(), yt = /^\/yt(?:@\w+)?(?:\s|$)/i.test(t); if (!yt && t.startsWith("/")) return null;
   const words = t.replace(/^\/yt(?:@\w+)?/i, "").split(/[\s,]+/).filter(Boolean), links = [], bad = [], seen = new Set();
   for (const w of words) { if (!/^(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}\//i.test(w)) continue; const q = read(w); if (!q || q.no || q.service === "pack") bad.push(q?.no || (q ? "For a scene pack write /drop LINK, or use Add in Studio." : "One link is not from YouTube, Twitch or Reddit.")); else if (!seen.has(q.url)) { seen.add(q.url); links.push(q); } }
-  return yt || links.length ? { links, bad, trend: words.some((w) => /^#?trend(?:ing)?[:!]?$/i.test(w)) } : null;
+  return yt || links.length ? { links, bad, nearr: words.some((w) => /^#?nearr[:!]?$/i.test(w)), trend: words.some((w) => /^#?trend(?:ing)?[:!]?$/i.test(w)) } : null;
 }
 /** Keeps several links and starts the harvest. more: { who, trend, now, reply }. Returns { kept, over, run }. */
 export async function many(env, links, now, more = {}) {
-  const L = links.slice(0, MOST), batch = L.length > 1 ? (await mark(L.map((q) => q.url).join(" ") + now)) : ""; for (const q of L) await keep(env, { ...q, ...more, brand: "doomroast", channel: "channel_doomroast", batch }, now);
+  const L = links.slice(0, MOST), batch = L.length > 1 ? (await mark(L.map((q) => q.url).join(" ") + now)) : ""; for (const q of L) await keep(env, { ...q, ...more, ...(more.nearr && q.service === "youtube" ? { brand: "nearr", channel: "channel_nearr" } : { brand: "doomroast", channel: "channel_doomroast" }), batch }, now);
   return { kept: L.length, over: links.length - L.length, run: more.now ? await started(env, L.every((q) => q.service === "youtube")) : null };
 }
 export async function paste(env, p, now, reply, from) {
   if (!p.links.length) return p.bad.length ? [...new Set(p.bad)].join("\n") : `Paste up to ${MOST} YouTube links in one message. Write trend in front when they have to be edited and posted first.`;
-  const r = await many(env, p.links, now, { trend: p.trend, now: true, reply, from }), n = `${r.kept} link${r.kept > 1 ? "s" : ""}`;
-  return [`📥 ${n} for DOOMROAST${p.trend ? ", as a trend" : ""}. ${r.run.ok ? "Harvesting now, I tell you here when it is done." : `They wait for the next harvest. ${r.run.why}`}`, r.over ? `Only ${MOST} at a time: ${r.over} left out.` : "", p.bad.length ? `${p.bad.length} not taken: ${[...new Set(p.bad)].join(" ")}` : ""].filter(Boolean).join("\n");
+  const r = await many(env, p.links, now, { trend: p.trend, nearr: p.nearr, now: true, reply, from }), n = `${r.kept} link${r.kept > 1 ? "s" : ""}`;
+  return [`📥 ${n} for ${p.nearr ? "NEARR" : "DOOMROAST"}${p.trend ? ", as a trend" : ""}. ${r.run.ok ? "Harvesting now, I tell you here when it is done." : `They wait for the next harvest. ${r.run.why}`}`, r.over ? `Only ${MOST} at a time: ${r.over} left out.` : "", p.bad.length ? `${p.bad.length} not taken: ${[...new Set(p.bad)].join(" ")}` : ""].filter(Boolean).join("\n");
 }
 
 /** What became of the links the owner sent, one message for each (user, 2027-01-02). Runs every five minutes; tools/drops.py writes the results. send(text, reply) says whether it arrived. */

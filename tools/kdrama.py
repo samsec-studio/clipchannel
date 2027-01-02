@@ -558,7 +558,7 @@ def plan(url, cfg, channel, title=None, world=None):
     else: return None, outcome.reason(err) or "YouTube did not describe it"
     info = json.loads(out); dur = float(info.get("duration") or 0); vid = info["id"]; c = cfg["channels"][channel]; length = float(cfg.get("section_seconds", 30))
     if dur > cfg.get("max_minutes", 20) * 60: return None, "too long: full episodes are never fetched"
-    if (info.get("height") or 0) < 1080 and (info.get("width") or 0) < 1900: return None, "no 1080p version"      # a wide film is 1920x960
+    if (info.get("height") or 0) < quality_gate.rules()["min_height"] and (info.get("width") or 0) < 1900: return None, "no 1080p version"      # a wide film is 1920x960
     import routing; weak = routing.off_niche(info.get("title"), f"channel_{channel}") or quality_gate.source(info) or quality_gate.proof(info, channel=f"channel_{channel}")            # before a single byte of footage (user, 2026-12-31)
     if weak: return None, weak
     files = []; pack = bool(PACK.search(info.get("title") or "")); n = min(4, max(1, int(dur // length))) if pack else 2

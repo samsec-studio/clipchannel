@@ -8,7 +8,7 @@ Your PC can be off. GitHub makes the clips, Cloudflare posts them. **Nothing is 
 3. Posting then happens by itself, in the next free time.
 
 ## Feed it
-- Paste up to 10 YouTube, Twitch or Reddit links to the bot (Doomroast). Write `trend` in front to jump the queue.
+- Paste up to 10 YouTube, Twitch or Reddit links to the bot (Doomroast). For NEARR, write `nearr` with a YouTube link (720p, under 20 minutes). Write `trend` in front to jump the queue.
 - Scene packs or films: Studio, then **Add** (Mega, Drive, MediaFire, Dropbox, Pixeldrain).
 - Doomroast has little stored footage, so links help it most.
 

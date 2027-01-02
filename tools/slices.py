@@ -11,7 +11,7 @@ def whole(f, seconds):
 
 def fetch(url, a, b, yt, height=1440, strict=True, easy=False):
     """(file, second of the video at its start). strict: a stream too thin for its size raises TooPoor (tools/quality_gate.py); off only for a small copy that is looked at and not used. easy: a clip of a streamer or a skit for Doomroast, for which 720 lines are enough (quality_gate.relaxed); the largest version is still the one that is taken."""
-    height = quality_gate.cap(height); f, at = _fetch(url, a, b, yt, height, quality_gate.rules()["chaos_lines"] if easy else 1080); poor = quality_gate.poor(quality_gate.source_of(f), **quality_gate.ease(easy)) if strict else ""
+    height = quality_gate.cap(height); f, at = _fetch(url, a, b, yt, height, quality_gate.rules()["chaos_lines" if easy else "min_height"]); poor = quality_gate.poor(quality_gate.source_of(f), **quality_gate.ease(easy)) if strict else ""
     if poor: f.unlink(missing_ok=True); quality_gate.side(f).unlink(missing_ok=True); raise quality_gate.TooPoor(poor)
     return f, at
 
