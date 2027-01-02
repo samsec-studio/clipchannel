@@ -97,7 +97,7 @@ def youtube(q):
     return said(F)
 def said(F):
     import outcome
-    if not F.TAKEN and F.WHY and not any(map(F.for_good, F.WHY)): raise RuntimeError(outcome.public(F.WHY[-1]))      # only trouble of the moment: the link keeps its place (2027-01-02: one was thrown away because YouTube had not answered)
+    if not F.TAKEN and (open_ := [w for w in F.WHY if not F.for_good(w)]): raise RuntimeError(outcome.public(open_[-1]))      # only trouble of the moment: the link keeps its place (2027-01-02: one was thrown away because YouTube had not answered)
     return f"{F.TAKEN} clip{'s' if F.TAKEN > 1 else ''} stored" if F.TAKEN else "nothing stored: " + (", ".join(dict.fromkeys(outcome.public(w) for w in F.WHY[-3:])) or "no strong moment found")
 
 def reddit(q):
