@@ -46,13 +46,20 @@ def peaks(info, segs, most=PEAKS, gap=GAP, used=()):
         if found: s, e, t = max(found, key=lambda f: len(f[2])); out.append((round(s, 2), round(e, 2), round(h["value"], 3), t))
     return out
 
+GONE = ((r"private video|is private|has been removed|no longer available|video unavailable|account.{0,40}terminated|not available", "the video is private or gone"), (r"members[- ]only|join this channel", "the video is for members only"),
+        (r"confirm your age|age[- ]restricted|inappropriate for some", "the video has an age limit"), (r"will begin in|premieres in|has not started|live event has ended", "the stream is not there to watch yet"))
+def silent(said):
+    """Why YouTube gave no details, from what yt-dlp said: a reason that stays, the word that it refused this machine, or just that it gave none."""
+    if re.search(r"(?i)not a bot|\b429\b|too many requests", said): return 'YouTube refused this machine ("confirm you\'re not a bot")'
+    return next((w for p, w in GONE if re.search(p, said, re.I)), "YouTube did not describe this stream")
+
 def stream(url, most=PEAKS, used=()):
     """(moments of one stream in the form auto_director.plan takes, where they come from: "most replayed" or "captions")."""
     import score_windows as sw, viral_radar as radar
     vid = video_id(url)
     if not vid: sys.exit("That is not a link to one video.")
     segs = radar.captions(vid) or []; f = TEMP / f"radar/{vid}.info.json"
-    if not f.exists(): raise RuntimeError("YouTube did not describe this stream")
+    if not f.exists(): raise RuntimeError(silent(radar.SAID.get(vid) or ""))
     info = json.loads(f.read_text(encoding="utf-8")); used = [u for u in used if u["video"] == vid]
     import tube_proxy
     if tube_proxy.on(): import fastslice; fastslice.seed(f"https://www.youtube.com/watch?v={vid}", info)

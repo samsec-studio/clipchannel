@@ -4,14 +4,14 @@
   youtube  up to three moments of one video or stream, through the free tunnel; Doomroast only, like Twitch clips and Reddit posts
 A dropped link comes first, but it passes the same checks as everything else: size, marks, story, limits. An item is deleted when its footage lies in the vault or was refused for good; what only failed for the moment gets three tries.
 What became of it stands in state/drops_done.json (the bot's /drop without a link shows the last five). Lines that start with "drops:" hold numbers only: the links are keys and the log is public."""
-import collections, os, re, sys, time
+import collections, json, os, re, sys, time
 from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent; sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 import r2
 QUEUE, DONE, TRIES = "queue/drops/", "state/drops_done.json", 3
 SERVICE = {"packs": "pack", "twitch": "twitch", "reddit": "reddit", "youtube": "youtube"}; MINUTES = {"packs": 60, "twitch": 20, "reddit": 10, "youtube": 60}
 CHANNELS = ("channel_doomroast", "channel_lumacue", "channel_nearr"); USUAL = {"channel_doomroast": "movie_action", "channel_lumacue": "movie", "channel_nearr": "kdrama"}
-class Wait(Exception): "Not now (a limit, the network): it stays where it is, without losing a try."
+class Wait(Exception): "Not now (a limit, the network): it stays where it is, without losing a try. Its text, if any: why."
 
 def waiting(service):
     """[(key, item)] of one kind, oldest first."""
@@ -27,6 +27,11 @@ def kind_of(channel, files):
     n = collections.Counter(p[1] for f in files[:200] if (p := H.home(f["path"])) and p[1] in H.KINDS[channel])
     if n: return n.most_common(1)[0][0]
     got = H.sort([files[0]["path"]]).get(1); return got[1] if got and got[1] in H.KINDS[channel] else USUAL[channel]
+
+def streamer(q):
+    """(name, full name) the user picked on the Add page of the Mini App, or None. Only names of config/streamers.json count."""
+    L = json.loads((ROOT / "config/streamers.json").read_text(encoding="utf-8"))["streamers"]; m = next((s for s in L if s["name"] == q.get("who")), None)
+    return (m["name"], m.get("full") or m["name"]) if m else None
 
 def packs(q):
     import mega_sources as M, tg_links
@@ -47,17 +52,19 @@ def packs(q):
 
 def twitch(q):
     import fetch_vault as F
-    m = F.one_clip(q["url"]); F.twitch([m]); return said(F)
+    m = F.one_clip(q["url"], streamer(q)); F.twitch([m]); return said(F)
 def youtube(q):
     import fetch_vault as F, tube_proxy
-    if not tube_proxy.on() or tube_proxy.full(1.0, 40e6): raise Wait
+    if not tube_proxy.on(): raise Wait("the free tunnel to YouTube is not up")
+    if tube_proxy.full(1.0, 40e6): raise Wait("the data limit of today is reached")
     F.TAKEN = F.PLACES = 0; F.WHY.clear(); F.diary()
-    try: bad = F.streams([q["url"]], True, 3)
+    try: bad = F.streams([q["url"]], True, 3, who=streamer(q))
     finally: F.diary(save=True)
-    if not F.TAKEN and (bad or F.WHY and F.tired(F.WHY[-1])): raise Wait                                     # the tunnel's address is refused today
+    if not F.TAKEN and (bad or F.WHY and F.tired(F.WHY[-1])): raise Wait("YouTube refused this machine today")                                     # the tunnel's address is refused today
     return said(F)
 def said(F):
     import outcome
+    if not F.TAKEN and F.WHY and not any(map(F.for_good, F.WHY)): raise RuntimeError(outcome.public(F.WHY[-1]))      # only trouble of the moment: the link keeps its place (2027-01-02: one was thrown away because YouTube had not answered)
     return f"{F.TAKEN} clip{'s' if F.TAKEN > 1 else ''} stored" if F.TAKEN else "nothing stored: " + (", ".join(dict.fromkeys(outcome.public(w) for w in F.WHY[-3:])) or "no strong moment found")
 
 def reddit(q):
@@ -76,21 +83,26 @@ def reddit(q):
     except SystemExit as x: raise RuntimeError(str(x)[:100]) from None      # the download did not work
     finally: [f.unlink(missing_ok=True) for f in (src, src.with_suffix(".info.json"))]
 
+def tried(key, q, why):
+    """The link waits on; the Worker tells the owner why it did not work this time (report() in drop.js)."""
+    r2.put_json(key, {**q, "last": why[:120], "tried": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
+
 def run(what):
     import auto_director as brain, visual_director
     L = waiting(SERVICE[what]); end = time.time() + 60 * MINUTES[what]; done = stored = 0
     if not L: print(f"drops: {what}: none waiting"); return 0
-    if not brain.awake(): print(f"drops: {what}: {len(L)} wait, {brain.ASLEEP}"); return 0
+    if not brain.awake(): [tried(k, q, "the free AI answers of today are used up") for k, q in L]; print(f"drops: {what}: {len(L)} wait, {brain.ASLEEP}"); return 0
     visual_director.LOOKS = 1                                              # as in every harvest: the finished video is looked at three times
     for k, q in L:
         if time.time() > end: break
         try: text = {"packs": packs, "twitch": twitch, "reddit": reddit, "youtube": youtube}[what](q)
-        except Wait: continue
+        except Wait as x: tried(k, q, str(x) or "a limit of the day is reached"); continue
         except Exception as x:                                             # one bad link never stops the others or the harvest after it
             q["tries"] = q.get("tries", 0) + 1; print(f"  a link failed ({type(x).__name__}), try {q['tries']}", flush=True)
-            if q["tries"] < TRIES: r2.put_json(k, q); continue
-            text = "it failed three times"
-        r2.put_json(DONE, [*(r2.get_json(DONE) or []), {"id": q.get("id"), "brand": q["channel"].removeprefix("channel_"), "service": q["service"], "said": text[:160], "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}][-200:])
+            import outcome
+            if q["tries"] < TRIES: tried(k, q, outcome.public(x)); continue
+            text = "it failed three times: " + outcome.public(x)
+        r2.put_json(DONE, [*(r2.get_json(DONE) or []), {"id": q.get("id"), "brand": q["channel"].removeprefix("channel_"), "service": q["service"], **({"who": q["who"]} if streamer(q) else {}), "said": text[:160], "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}][-200:])
         r2.delete(k); done += 1; stored += not text.startswith(("nothing", "it ", "this ", "the link")) and "stored" in text
     print(f"drops: {what}: {len(L)} waited, {stored} brought footage, {done - stored} gave nothing, {len(L) - done} stay for the next run", flush=True); return stored
 

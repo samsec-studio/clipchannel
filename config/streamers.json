@@ -1,0 +1,7 @@
+{
+ "_help": "The names on the Add page of the Mini App (cloudflare/drip-publisher/src/add.js), in this order, and what tools/drops.py writes into a clip's plan. name: as it is used everywhere else in the engine; full: the name for the tags.",
+ "streamers": [
+  {"name": "Speed", "full": "IShowSpeed"}, {"name": "Kai Cenat"}, {"name": "CaseOh"}, {"name": "Jynxzi"}, {"name": "Druski"}, {"name": "Fanum"}, {"name": "Agent 00"}, {"name": "PlaqueBoyMax"},
+  {"name": "xQc"}, {"name": "Adin Ross"}, {"name": "Duke Dennis"}, {"name": "Marlon"}, {"name": "Jasontheween"}, {"name": "StableRonaldo"}, {"name": "Lacy"}, {"name": "Ray", "full": "Rayasianboy"}, {"name": "Silky"}, {"name": "YourRAGE"}, {"name": "BruceDropEmOff"}, {"name": "DDG"}, {"name": "N3on"}, {"name": "Sketch"}, {"name": "Clix"}, {"name": "Ninja"}, {"name": "TimTheTatman"}, {"name": "Tyler1"}, {"name": "Summit1g"}, {"name": "Ludwig"}, {"name": "Valkyrae"}, {"name": "Pokimane"}
+ ]
+}

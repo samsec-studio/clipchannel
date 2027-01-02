@@ -279,8 +279,8 @@ def by_words(M):
         except (TypeError, KeyError, ValueError): return 0.0
     return [M[i] for i in sorted(range(len(M)), key=lambda i: -rate(i))] if isinstance(R, dict) else M
 
-def streams(urls, yes, most=99, share=1.0, only=None):
-    """only: the places ("video_second") that are wanted, no others. Up to twelve places of each stream that was picked by hand (user, 2027-01-01), through the same story, graphics and quality checks as every other clip. Packages stored."""
+def streams(urls, yes, most=99, share=1.0, only=None, who=None):
+    """who: (name, full name) of the streamer where the user said it, else the channel is asked. only: the places ("video_second") that are wanted, no others. Up to twelve places of each stream that was picked by hand (user, 2027-01-01), through the same story, graphics and quality checks as every other clip. Packages stored."""
     import fastslice, vod_miner, youtube_scheduler as yts
     kept = 0; L = []; seen = json.loads(MINED.read_text(encoding="utf-8")) if MINED.exists() else {}; parts = ROOT / "temp/slices"
     for url in urls:
@@ -290,6 +290,7 @@ def streams(urls, yes, most=99, share=1.0, only=None):
             skipped(outcome.reason(x) or str(x)[:140])
             if tired(WHY[-1]): return 1
             continue
+        for m in M if who else (): m["who"], m["full"] = who
         M = [m for m in M if f"{m['video']}_{int(m['start'])}" not in seen and (only is None or f"{m['video']}_{int(m['start'])}" in only)]; print(f"{vod_miner.video_id(url)}: {len(M)} places, chosen by: {how}", flush=True)
         for m in M: print(f"  {vod_miner.hms(m['start'])}-{vod_miner.hms(m['end'])}  {m['score']:.2f}", flush=True)
         if M: L.append(M)
@@ -415,11 +416,11 @@ def clips():
     L = [sorted(v, key=lambda m: -m["score"]) for v in by.values()]; L.sort(key=lambda v: -v[0]["score"]); return [v[i] for i in range(20) for v in L if i < len(v)]
 
 LEFT = []
-def one_clip(url):
+def one_clip(url, name=None):
     """The moment of one Twitch clip the user sent (tools/drops.py): no views are asked of it, every other check stays."""
     import common
     _, o, _ = common.ytdlp("-J", "--no-warnings", url, timeout=90, cookies=False); d = json.loads(o); who = d.get("channel") or d.get("uploader") or d.get("creator") or "?"; t = str(d.get("title") or "")[:140]
-    return {"video": "t" + str(d["id"]).zfill(10), "who": who, "full": who, "stream": t, "posted": d.get("timestamp") or 0, "url": url, "start": 0, "end": float(d["duration"]), "score": 1, "text": t, "why": "sent by the user"}
+    return {"video": "t" + str(d["id"]).zfill(10), "who": (name or (who,))[0], "full": (name or (who,))[-1], "stream": t, "posted": d.get("timestamp") or 0, "url": url, "start": 0, "end": float(d["duration"]), "score": 1, "text": t, "why": "sent by the user"}
 def twitch(sent=None):
     """Whole Twitch clips for Doomroast through the same story, graphics, logo and quality checks as every stream moment, at their own 1080 lines. Lines that start with "twitch:" hold numbers only."""
     import common, slices, time

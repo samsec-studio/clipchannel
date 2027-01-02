@@ -2,6 +2,7 @@
 //   /drop URL     /drop lumacue URL     /drop now URL     /drop now nearr URL     /drop   (what waits and what became of the last ones)
 // A link to a shared folder is a key: it goes into the private vault only, never into a log or an answer. Only the owner's chat gets here (telegram() in taps.js checks that).
 const BRANDS = { doomroast: "channel_doomroast", lumacue: "channel_lumacue", nearr: "channel_nearr" };
+const TELL = "state/drops_tell/", SLOW = 4 * 3600e3, SERVICE = { youtube: "YouTube", twitch: "Twitch", reddit: "Reddit", pack: "scene pack" };
 const REPO = "samsec-studio/clipchannel", NEXT = "will harvest next run";
 
 /** { service, id } of an address this engine can read, { no } with the reason for one it cannot, or null for anything else. */
@@ -69,12 +70,35 @@ async function list(env) {
   return [`${n ? `${n} link${n > 1 ? "s" : ""} waiting for the next harvest.` : "No link is waiting."}`, ...(last.length ? ["", "The last ones:", ...last.map((q) => `• ${q.brand}, ${q.service}: ${q.said}`)] : []), "", "Send: /drop LINK, /drop lumacue LINK or /drop now LINK"].join("\n");
 }
 
+/** Keeps one link in the vault, once. q: { channel, brand, service, url, id?, who? }. */
+export async function keep(env, q, now) {
+  const id = await mark(`${q.channel} ${q.url}`), L = (await env.VAULT.list({ prefix: "queue/drops/", limit: 1000 })).objects, there = L.some((o) => o.key.endsWith(`-${id}.json`));
+  if (!there) await env.VAULT.put(`queue/drops/${new Date(now).toISOString().slice(0, 19).replace(/[-:]/g, "")}-${id}.json`, JSON.stringify({ id, channel: q.channel, brand: q.brand, service: q.service, url: q.url, ...(q.id ? { ref: q.id } : {}), ...(q.who ? { who: q.who } : {}), at: new Date(now).toISOString() }), { httpMetadata: { contentType: "application/json" } });
+  await env.VAULT.put(`${TELL}${id}.json`, JSON.stringify({ id, at: new Date(now).toISOString(), now: Boolean(q.now), service: q.service, brand: q.brand, ...(q.who ? { who: q.who } : {}), ...(q.reply ? { reply: q.reply } : {}) }));
+  return { there };
+}
+/** What became of the links the owner sent, one message for each (user, 2027-01-02). Runs every five minutes; tools/drops.py writes the results. send(text, reply) says whether it arrived. */
+export async function report(env, now, send) {
+  const L = (await env.VAULT.list({ prefix: TELL, limit: 100 })).objects; if (!L.length) return; const json = async (k) => { const o = await env.VAULT.get(k); return o ? o.json() : null; };
+  const [done, wait] = await Promise.all([json("state/drops_done.json"), env.VAULT.list({ prefix: "queue/drops/", limit: 1000 })]);
+  for (const o of L) {
+    const t = await json(o.key); if (!t) continue; const since = Math.floor(Date.parse(t.at) / 1000) * 1000, d = (done || []).findLast((q) => q.id === t.id && Date.parse(q.at) >= since), name = [t.who, SERVICE[t.service]].filter(Boolean).join(", ");
+    if (d) {
+      const good = /stored/.test(d.said) && !/^nothing/.test(d.said), why = String(d.said).replace(/^nothing stored: /, "");
+      if (await send(good ? `✅ Harvest done (${name}): ${d.said}. The edit comes here with Approve and Reject when it is ready.` : `❌ Harvest done (${name}), but nothing was kept: ${why}.`, t.reply)) await env.VAULT.delete(o.key);
+    } else if (t.now && !t.late) {
+      const k = wait.objects.find((q) => q.key.endsWith(`-${t.id}.json`))?.key, q = k ? await json(k) : null, tried = q?.tried && Date.parse(q.tried) >= since;
+      if ((tried || now - since > SLOW) && await send(`⏳ Not this time (${name}): ${tried ? q.last : "the harvest on GitHub did not finish"}. ${k ? "I kept the link and try again at the next harvest." : "Please send the link again."}`, t.reply)) k ? await env.VAULT.put(o.key, JSON.stringify({ ...t, late: true })) : await env.VAULT.delete(o.key);
+    } else if (now - since > 14 * 864e5) await env.VAULT.delete(o.key);
+  }
+}
+/** Starts the harvest of the kept links: { ok, why }. */
+export async function started(env) { const said = await start(env); return { ok: said === "started", why: said === "started" ? "" : WHY[said] || `GitHub did not let me start it right now (code ${said}).` }; }
+
 /** The answer to a /drop message, or null when it is none. */
-export async function drop(env, text, now) {
+export async function drop(env, text, now, reply) {
   const q = parse(text); if (!q) return null; if (q.list) return list(env); if (q.no) return q.no;
-  const id = await mark(`${q.channel} ${q.url}`), BRAND = q.brand.toUpperCase(), L = (await env.VAULT.list({ prefix: "queue/drops/", limit: 1000 })).objects, there = L.some((o) => o.key.endsWith(`-${id}.json`));
-  if (!there) await env.VAULT.put(`queue/drops/${new Date(now).toISOString().slice(0, 19).replace(/[-:]/g, "")}-${id}.json`, JSON.stringify({ id, channel: q.channel, brand: q.brand, service: q.service, url: q.url, ...(q.id ? { ref: q.id } : {}), at: new Date(now).toISOString() }), { httpMetadata: { contentType: "application/json" } });
+  const BRAND = q.brand.toUpperCase(), { there } = await keep(env, { ...q, reply }, now);
   const queued = `${there ? "Already queued" : "Queued"} for ${BRAND} — ${NEXT}`; if (!q.now) return queued;
-  const said = await start(env);
-  return said === "started" ? `Harvesting now... (${BRAND})` : `${queued}. ${WHY[said] || `GitHub did not let me start it right now (code ${said}).`}`;
+  const run = await started(env); return run.ok ? `Harvesting now... (${BRAND}) I tell you here when it is done.` : `${queued}. ${run.why}`;
 }

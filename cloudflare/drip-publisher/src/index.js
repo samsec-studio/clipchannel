@@ -10,6 +10,8 @@ import { vault } from "./vault.js";
 import { CHANNELS, TIKTOK, graph, mac, memory, same, sign, zernio } from "./lib.js";
 import { bot, choose, listen, telegram } from "./taps.js";
 import { login, until } from "./guest.js";
+import { add } from "./add.js";
+import { report } from "./drop.js";
 import { engage } from "./engage.js";
 import WAVES from "../../../config/waves.json" with { type: "json" };
 const LATE = 60;          // minutes a slot stays open when the publisher was late
@@ -258,6 +260,7 @@ export async function step(env, channel, account, now) {
 export default {
   async scheduled(event, env) {
     try { await listen(env, Date.now()); } catch (x) { console.log(`taps: ${x.name}`); }                      // first, and in preview too: a tap always gets its answer
+    try { await report(env, Date.now(), (text, reply) => bot(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text, ...(reply ? { reply_parameters: { message_id: reply, allow_sending_without_reply: true } } : {}) })); } catch (x) { console.log(`links: ${x.name}`); }
     if (env.PREVIEW_ONLY !== "false") { console.log("preview only: nothing is posted"); return; }      // the big lock (user, 2026-12-31), beside PUBLISH
     let accounts = {}; try { accounts = JSON.parse(env.IG_ACCOUNTS_JSON || "{}"); } catch { console.log("IG_ACCOUNTS_JSON is not in the right format"); }
     const now = event.scheduledTime ?? Date.now();
@@ -279,6 +282,7 @@ export default {
       const now = Date.now(), raw = path.startsWith("/vault/api/") && (request.headers.get("Authorization") || "").match(/^tma (.+)$/)?.[1], t = raw && await visitor(env, raw, now) === "stranger" ? await until(env, raw, now) : 0;
       return vault(request, t ? Object.assign(Object.create(env), { LINKS_UNTIL: Math.floor(t / 1000) }) : env, { visitor: enter, ahead }, now);
     }
+    if (path === "/add" || path === "/add/api") return add(request, env, enter, Date.now());
     if (path === "/login" || path === "/login/api") return login(request, env, { visitor, ring: (text) => bot(env, "sendMessage", { chat_id: env.TELEGRAM_CHAT_ID, text }) }, Date.now());
     if (path === "/telegram") return telegram(request, env, Date.now());
     const url = new URL(request.url), m = url.pathname.match(/^\/v\/([0-9a-f]{16})\.mp4$/), e = Number(url.searchParams.get("e")), no = () => new Response("Not found", { status: 404 });

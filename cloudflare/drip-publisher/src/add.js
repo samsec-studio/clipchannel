@@ -1,0 +1,114 @@
+// The Mini App page "Add" (user, 2027-01-02): a streamer, a platform, then the link. It is /drop with buttons: the same read() decides what is supported, and the same place in the vault keeps the link (drop.js).
+import { keep, read, started } from "./drop.js";
+import { NAV, NAV_CSS, NAV_JS } from "./shell.js";
+import LIST from "../../../config/streamers.json" with { type: "json" };
+const NAMES = LIST.streamers.map((q) => q.name), PLATFORMS = { youtube: "YouTube", twitch: "Twitch", reddit: "Reddit" };
+const OTHERS = [[/(^|\.)kick\.com$/, "Kick"], [/(^|\.)tiktok\.com$/, "TikTok"], [/(^|\.)instagram\.com$/, "Instagram"], [/(^|\.)(x|twitter)\.com$/, "X"], [/(^|\.)(facebook\.com|fb\.watch)$/, "Facebook"], [/(^|\.)rumble\.com$/, "Rumble"]];
+const SAFE = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" };
+
+/** The link as drop.js reads it, or { no } with what is wrong with it. */
+export function check(platform, text) {
+  const url = String(text || "").trim(); if (!url) return { no: "Paste a link first." }; if (/\s/.test(url)) return { no: "Paste one link only, without other words." };
+  const q = read(url.slice(0, 2000)), want = PLATFORMS[platform];
+  if (!q) { let host = ""; try { host = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.toLowerCase(); } catch { /* no address at all */ } const name = OTHERS.find(([r]) => r.test(host))?.[1]; return { no: name ? `${name} is not supported. Use a YouTube, Twitch or Reddit link.` : `This is not a ${want} link.` }; }
+  const is = q.service || (/youtu/i.test(url) ? "youtube" : /twitch/i.test(url) ? "twitch" : /redd/i.test(url) ? "reddit" : "pack");
+  if (is === "pack") return { no: "That is a scene pack. Send it to the bot with /drop LINK." }; if (is !== platform) return { no: `This is a ${PLATFORMS[is]} link, but you picked ${want}.` };
+  return q;
+}
+/** YouTube says for free whether a video is there and what it is called. null: no answer, which stops nothing. */
+async function look(q) {
+  if (q.service !== "youtube") return null;
+  try { const r = await fetch(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(q.url)}`, { headers: { "User-Agent": "clip-engine" }, signal: AbortSignal.timeout(5000) }); if ([400, 401, 403, 404].includes(r.status)) return { gone: true }; return r.ok ? { title: String((await r.json()).title || "").slice(0, 140) } : null; } catch { return null; }
+}
+
+/** /add (the page), /add/api (GET: what waits; POST { who, platform, url, now }). enter: who asks (index.js). */
+export async function add(request, env, enter, now) {
+  const path = new URL(request.url).pathname, say = (status, body) => new Response(JSON.stringify(body), { status, headers: { ...SAFE, "Content-Type": "application/json; charset=utf-8" } });
+  if (path === "/add" && request.method === "GET") {
+    const nonce = crypto.randomUUID().replaceAll("-", "");
+    return new Response(ADD_PAGE.replaceAll("__NONCE__", nonce), { headers: { ...SAFE, "Content-Type": "text/html; charset=utf-8", "Content-Security-Policy": `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors https://web.telegram.org https://*.telegram.org` } });
+  }
+  if (path !== "/add/api" || !["GET", "POST"].includes(request.method)) return say(404, { error: "not there" });
+  const who = await enter(env, (request.headers.get("Authorization") || "").match(/^tma (.+)$/)?.[1], now); if (who !== "owner") return who ? say(403, { error: "not yours" }) : say(401, { error: "open it from the bot" });
+  try {
+    if (request.method === "GET") { const [wait, done] = await Promise.all([env.VAULT.list({ prefix: "queue/drops/", limit: 1000 }), env.VAULT.get("state/drops_done.json")]), last = done ? (await done.json()).slice(-5).reverse() : []; return say(200, { waiting: wait.objects.length, last: last.map((q) => ({ who: q.who || "", service: PLATFORMS[q.service] || "Scene pack", said: q.said, at: q.at })) }); }
+    let b; try { b = await request.json(); } catch { b = null; }
+    if (!b || !Object.hasOwn(PLATFORMS, b.platform) || b.who && !NAMES.includes(b.who)) return say(400, { error: "not understood" });
+    const q = check(b.platform, b.url); if (q.no) return say(200, { no: q.no }); const seen = await look(q); if (seen?.gone) return say(200, { no: "YouTube does not show this video. It is private, deleted or the link is wrong." });
+    const { there } = await keep(env, { ...q, brand: "doomroast", channel: "channel_doomroast", now: b.now === true, ...(b.who ? { who: b.who } : {}) }, now), run = b.now === true ? await started(env) : null;
+    return say(200, { ok: true, there, title: seen?.title || "", now: run ? run.ok : false, why: run && !run.ok ? run.why : "" });
+  } catch (x) { console.log(`a link from the app was not kept (${x.name})`); return say(503, { error: "the vault did not answer" }); }
+}
+
+export const ADD_PAGE = String.raw`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>ClipChannel Add</title>
+<script nonce="__NONCE__" src="https://telegram.org/js/telegram-web-app.js"></script>
+<style nonce="__NONCE__">
+:root { color-scheme: dark; --page: #0b0b0b; --card: #191919; --raised: #262626; --ink: #efefef; --soft: #9c9c9c; --line: #2a2a2a; --top: calc(var(--tg-safe-area-inset-top, 0px) + var(--tg-content-safe-area-inset-top, 0px)); --low: var(--tg-safe-area-inset-bottom, env(safe-area-inset-bottom, 0px)); }
+* { box-sizing: border-box; margin: 0; } [hidden] { display: none !important; }
+body { background: var(--page); color: var(--ink); font: 15px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; max-width: 760px; margin: 0 auto; }
+button, input { font: inherit; color: inherit; } button { background: none; border: 0; cursor: pointer; } :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; } button:disabled { opacity: .45; }
+svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; } .soft { color: var(--soft); font-size: 13px; }
+header { position: sticky; top: 0; z-index: 2; background: var(--page); padding: calc(8px + var(--top)) 12px 8px; border-bottom: 1px solid var(--line); } .bar { display: flex; align-items: center; gap: 4px; min-height: 44px; } .bar h1 { font-size: 18px; font-weight: 650; } #up { width: 44px; height: 44px; display: grid; place-content: center; } #up svg { width: 22px; height: 22px; }
+main { padding: 16px 12px 0; } h2 { font-size: 22px; line-height: 1.2; letter-spacing: -.01em; margin: 2px 4px 4px; } #hint { padding: 0 4px 14px; }
+input { width: 100%; height: 50px; border: 0; border-radius: 12px; background: var(--card); padding: 0 14px; font-size: 16px; } #search { margin-bottom: 8px; }
+ul { list-style: none; padding: 0; } li > button { display: grid; grid-template-columns: 44px minmax(0, 1fr) 20px; align-items: center; gap: 12px; width: 100%; min-height: 60px; text-align: left; padding: 8px 4px; border-radius: 12px; } li > button:active { background: var(--card); } li svg { width: 18px; height: 18px; color: #5c5c5c; }
+.pic { width: 44px; height: 44px; display: grid; place-content: center; border-radius: 50%; background: var(--card); color: var(--soft); font-weight: 600; } .name { font-weight: 550; }
+#say { padding: 12px 4px; min-height: 44px; overflow-wrap: anywhere; } .main, .plain { width: 100%; min-height: 50px; border-radius: 12px; font-weight: 600; } .main { background: var(--ink); color: var(--page); } .plain { background: var(--raised); margin-top: 10px; }
+#last { border-top: 1px solid var(--line); margin-top: 18px; padding: 14px 4px 0; } #last h3 { font-size: 15px; font-weight: 600; } #last p { padding: 8px 0 0; }
+${NAV_CSS}
+</style>
+</head>
+<body>
+<header><div class="bar"><button id="up" type="button" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Add a video</h1></div></header>
+<main>
+  <h2 id="ask">Who is in it?</h2><p class="soft" id="hint"></p>
+  <input id="search" type="search" placeholder="Search a streamer" aria-label="Search a streamer" autocomplete="off">
+  <ul id="list"></ul>
+  <form id="form" hidden><input id="url" type="text" inputmode="url" aria-label="Link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="2000"><p id="say" role="status"></p><button class="main" id="keep" type="submit">Add</button><button class="plain" id="now" type="button">Add and start now</button></form>
+  <button class="main" id="more" type="button" hidden>Add another</button>
+  <section id="last" hidden><h3>Your last links</h3><div id="news"></div></section>
+</main>
+${NAV}
+<script nonce="__NONCE__">
+(function () {
+  "use strict";
+  var tg = window.Telegram && window.Telegram.WebApp, NAMES = ${JSON.stringify(NAMES)}, P = { youtube: ["YouTube", "One video or stream", "https://youtu.be/..."], twitch: ["Twitch", "A clip, not a whole stream", "https://clips.twitch.tv/..."], reddit: ["Reddit", "A post with a video in it", "https://www.reddit.com/r/.../comments/..."] }, step = 0, who = "", platform = "", info = null;
+  ${NAV_JS}
+  function $(id) { return document.getElementById(id); } function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; for (var i = 3; i < arguments.length; i++) if (arguments[i]) e.appendChild(arguments[i]); return e; }
+  function api(body) { return fetch("/add/api", { method: body ? "POST" : "GET", headers: { Authorization: "tma " + tg.initData, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }); }
+  function row(mark, name, note, act) { var s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", "M9 5l7 7-7 7"); s.appendChild(p); var b = el("button", "", null, el("div", "pic", mark), el("div", "", null, el("div", "name", name), note ? el("div", "soft", note) : null), s); b.type = "button"; b.onclick = act; return el("li", "", null, b); }
+  function fill(L) { $("list").replaceChildren.apply($("list"), L); }
+  function names() { var w = $("search").value.trim().toLowerCase(), L = NAMES.filter(function (n) { return n.toLowerCase().indexOf(w) >= 0; }).map(function (n) { return row(n.charAt(0).toUpperCase(), n, "", function () { who = n; go(1); }); }); L.push(row("?", "Somebody else", "The name is taken from the video", function () { who = ""; go(1); })); fill(L); }
+  function news() { var on = step === 0 && info && (info.waiting || info.last.length); $("last").hidden = !on; if (!on) return; $("news").replaceChildren.apply($("news"), (info.waiting ? [el("p", "", info.waiting + (info.waiting === 1 ? " link waits" : " links wait") + " for the next harvest")] : []).concat(info.last.map(function (q) { return el("p", "soft", [q.who, q.service].filter(Boolean).join(", ") + ": " + q.said); }))); }
+  function go(n) {
+    step = n; $("up").hidden = !n || n > 2; if (tg.BackButton && tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { if (n === 1 || n === 2) tg.BackButton.show(); else tg.BackButton.hide(); }
+    $("search").hidden = n !== 0; $("list").hidden = n > 1; $("form").hidden = n !== 2; $("more").hidden = n !== 3; var said = who || "Somebody else";
+    if (n === 0) { $("ask").textContent = "Who is in it?"; $("hint").textContent = "Pick the streamer first."; $("search").value = ""; names(); }
+    if (n === 1) { $("ask").textContent = "Where is the video?"; $("hint").textContent = said; fill(Object.keys(P).map(function (k) { return row(P[k][0].charAt(0), P[k][0], P[k][1], function () { platform = k; go(2); }); })); }
+    if (n === 2) { $("ask").textContent = "Paste the link"; $("hint").textContent = said + " on " + P[platform][0] + ". " + P[platform][1] + "."; $("url").value = ""; $("url").placeholder = P[platform][2]; $("say").textContent = ""; busy(false); $("url").focus(); }
+    news(); window.scrollTo(0, 0);
+  }
+  function busy(on) { $("keep").disabled = $("now").disabled = on; }
+  function send(now) {
+    busy(true); $("say").textContent = "Checking the link";
+    api({ who: who, platform: platform, url: $("url").value, now: now }).then(function (r) {
+      if (r.no) { busy(false); $("say").textContent = r.no; return; }
+      go(3); $("ask").textContent = r.now ? "Started" : r.there ? "This link waits already" : "Added"; $("hint").textContent = (r.title ? r.title + ". " : "") + (r.now ? "I am looking for the best moments now. Your bot sends you a message when it is done." : (r.why ? r.why + " " : "") + "It is taken first at the next harvest, 04:00 or 17:00."); load();
+    }).catch(function (why) { if (why === 403) return location.replace("/login" + location.hash); busy(false); $("say").textContent = why === 401 ? "This session has ended. Close this window and open it again from your bot." : "No clear answer came back. Try again: a link is never added twice."; });
+  }
+  function load() { return api().then(function (d) { info = d; news(); }, function (why) { if (why === 403) location.replace("/login" + location.hash); else if (why === 401) { $("ask").textContent = "This session has ended"; $("hint").textContent = "Close this window and open it again from your bot."; $("list").hidden = $("search").hidden = true; } }); }
+  function up() { if (step === 1 || step === 2) go(step - 1); }
+  document.querySelectorAll("#nav button").forEach(function (b) { b.onclick = function () { if (b.dataset.id === "add") go(0); else to(b.dataset.to); }; }); mark("add");
+  if (!tg || !tg.initData) { $("ask").textContent = "Open this in Telegram"; $("hint").textContent = "Send /studio to your bot, then tap Open Studio."; $("search").hidden = $("nav").hidden = true; return; }
+  $("search").oninput = names; $("up").onclick = up; $("more").onclick = function () { go(0); }; $("form").onsubmit = function (e) { e.preventDefault(); send(false); }; $("now").onclick = function () { send(true); };
+  tg.ready(); tg.expand(); if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { tg.setHeaderColor("#0b0b0b"); tg.setBackgroundColor("#0b0b0b"); tg.BackButton.onClick(up); } go(0); load();
+})();
+</script>
+</body>
+</html>`;

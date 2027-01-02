@@ -27,6 +27,7 @@ def streams(limit=12, only=None):
     qs = [q for q in config()["original_streams"] if not only or q["name"] in only]
     with cf.ThreadPoolExecutor(3) as ex: return sorted((s for r in ex.map(one, qs) for s in r), key=lambda s: -s["posted"])
 
+SAID = {}                                                                  # what yt-dlp said last about a video that gave no details; never printed by others
 def captions(vid):
     """Words with times, or None when the stream has no English captions (yet)."""
     out = TEMP / f"captions/{vid}.json"; info = RADAR / f"{vid}.info.json"; vtt = RADAR / f"{vid}.en.vtt"; none = RADAR / f"{vid}.none"      # .none: asked within the hour, no captions
@@ -38,6 +39,7 @@ def captions(vid):
         c = e = ""
         if not (info.exists() and vtt.exists()): c, _, e = ytdlp("--no-playlist", "--no-warnings", "--socket-timeout", "20", "--write-auto-subs", "--write-subs", "--sub-lang", "en", "--sub-format", "vtt", "--write-info-json", "--skip-download", "-o", "temp/radar/%(id)s", f"https://www.youtube.com/watch?v={vid}", timeout=150)
         if not (info.exists() and vtt.exists()):
+            SAID[vid] = e
             if e.strip(): print(f"  captions of {vid}: {e.strip().splitlines()[-1][:160]}", flush=True)
             none.touch(); return None
         out.write_text(json.dumps({"source": "youtube captions", "segments": sw.parse_vtt(vtt)}, ensure_ascii=False), encoding="utf-8")
