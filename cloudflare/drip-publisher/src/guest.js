@@ -69,7 +69,7 @@ button, input { font: inherit; color: inherit; } .field { display: flex; backgro
 </style>
 </head>
 <body>
-<h1 id="title">One moment</h1><p id="text"></p>
+<h1 id="title">Loading</h1><p id="text"></p>
 <form id="form" hidden><div class="field"><input id="word" type="password" aria-label="Password" placeholder="Password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="100"><button id="eye" type="button">Show</button></div><button class="main" id="ok" type="submit"></button></form>
 <p id="say" role="status"></p>
 <button class="main" id="go" type="button" hidden>Open Studio</button><button class="plain" id="lock" type="button" hidden></button>
@@ -79,20 +79,20 @@ button, input { font: inherit; color: inherit; } .field { display: flex; backgro
   var tg = window.Telegram && window.Telegram.WebApp, me = {}; function $(id) { return document.getElementById(id); }
   function ask(body) { return fetch("/login/api", { method: body ? "POST" : "GET", headers: { Authorization: "tma " + tg.initData, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }); }
   function head(t, p) { $("title").textContent = t; $("text").textContent = p; } function say(t) { $("say").textContent = t || ""; }
-  function busy(on) { ["ok", "lock", "go"].forEach(function (k) { $(k).disabled = on; }); } function bad(why) { busy(false); say(why === 401 ? "This session has ended. Close this window and open it again from the bot." : "No answer came back. Try again."); }
+  function busy(on) { ["ok", "lock", "go"].forEach(function (k) { $(k).disabled = on; }); } function bad(why) { busy(false); say(why === 401 ? "Session ended. Reopen from your bot." : "No answer. Try again."); }
   function home() { location.replace("/studio" + location.hash); }
   function show(d) {
     me = d; busy(false); $("form").hidden = d.who === "guest"; $("go").hidden = d.who === "stranger"; $("go").className = d.who === "owner" ? "plain" : "main"; $("lock").hidden = d.who === "stranger" || d.who === "owner" && !d.phones;
-    if (d.who === "stranger") { head("Enter your password", "This bot is private."); $("ok").textContent = "Open"; $("word").focus(); }
-    else if (d.who === "guest") { head("This phone is open", "Until " + new Date(d.until).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false }) + ". Lock it when you are done."); $("lock").textContent = "Lock this phone"; }
-    else { head("Use another phone", d.set ? "Your password is set. If your phone is lost or dead, open this bot on any Telegram account, press Start and type it. You can change it here." : "Set a password. If your phone is lost or dead, open this bot on any Telegram account, press Start and type it."); $("word").placeholder = d.set ? "New password" : "Password, 8 letters or more"; $("ok").textContent = d.set ? "Change password" : "Set password"; $("lock").textContent = d.phones === 1 ? "Lock the other phone" : "Lock all other phones"; }
+    if (d.who === "stranger") { head("Password", ""); $("ok").textContent = "Open"; $("word").focus(); }
+    else if (d.who === "guest") { head("Unlocked", "Until " + new Date(d.until).toLocaleTimeString("en", { hour: "2-digit", minute: "2-digit", hour12: false })); $("lock").textContent = "Lock this phone"; }
+    else { head("Other phone", d.set ? "Password is set" : ""); $("word").placeholder = d.set ? "New password" : "8 characters or more"; $("ok").textContent = d.set ? "Change password" : "Set password"; $("lock").textContent = d.phones === 1 ? "Lock the other phone" : "Lock all other phones"; }
   }
   function load() { return ask().then(show, function (why) { head("This did not open", ""); bad(why); }); }
   $("eye").onclick = function () { var on = $("word").type === "password"; $("word").type = on ? "text" : "password"; $("eye").textContent = on ? "Hide" : "Show"; };
   $("form").onsubmit = function (e) {
     e.preventDefault(); var word = $("word").value; if (!word) return; busy(true); say("One moment");
     ask({ do: me.who === "owner" ? "set" : "open", password: word }).then(function (r) {
-      busy(false); if (r.said === "open") { $("word").value = ""; return home(); } if (r.said === "set") { $("word").value = ""; return load().then(function () { say("Saved. Keep it in your head, not on your phone."); }); }
+      busy(false); if (r.said === "open") { $("word").value = ""; return home(); } if (r.said === "set") { $("word").value = ""; return load().then(function () { say("Saved"); }); }
       if (r.said !== "short" && r.said !== "easy") $("word").value = "";
       say(r.said === "short" ? "Use 8 letters or more." : r.said === "easy" ? "That one is too easy to guess." : r.said === "locked" ? "Too many wrong tries. Try again in an hour." : "Wrong password. " + r.left + (r.left === 1 ? " try" : " tries") + " left.");
     }, bad);

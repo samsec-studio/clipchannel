@@ -79,14 +79,14 @@ ${NAV_CSS}
 </style>
 </head>
 <body>
-<header><div class="bar"><button id="up" type="button" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Add a link</h1></div></header>
+<header><div class="bar"><button id="up" type="button" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Add</h1></div></header>
 <main>
-  <h2 id="ask">Who is in it?</h2><p class="soft" id="hint"></p>
+  <h2 id="ask"></h2><p class="soft" id="hint"></p>
   <input id="search" type="search" placeholder="Search a streamer" aria-label="Search a streamer" autocomplete="off">
   <ul id="list"></ul>
-  <form id="form" hidden><textarea id="url" rows="2" inputmode="url" aria-label="Link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="4000"></textarea><div id="tail" hidden><h3>Files for the ending</h3><p class="soft">Optional. Up to two more film files, one below the other. They give extra hard cuts at the end.</p><textarea id="ends" rows="3" inputmode="url" aria-label="Files for the ending" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="4000"></textarea></div><label id="hot" hidden><input id="trend" type="checkbox"><span>It is a trend: edit and post it first</span></label><p id="say" role="status"></p><button class="main" id="keep" type="submit">Add</button><button class="plain" id="now" type="button">Add and start now</button></form>
+  <form id="form" hidden><textarea id="url" rows="2" inputmode="url" aria-label="Link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="4000"></textarea><div id="tail" hidden><h3>Ending files <span class="soft">(optional, 2 max)</span></h3><textarea id="ends" rows="3" inputmode="url" aria-label="Files for the ending" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="4000"></textarea></div><label id="hot" hidden><input id="trend" type="checkbox"><span>Trend: post first</span></label><p id="say" role="status"></p><button class="main" id="keep" type="submit">Add</button><button class="plain" id="now" type="button">Start now</button></form>
   <button class="main" id="more" type="button" hidden>Add another</button>
-  <section id="last" hidden><h3>Your last links</h3><div id="news"></div></section>
+  <section id="last" hidden><h3>Recent</h3><div id="news"></div></section>
 </main>
 ${NAV}
 <script nonce="__NONCE__">
@@ -100,30 +100,30 @@ ${NAV}
   function api(body) { return fetch("/add/api", { method: body ? "POST" : "GET", headers: { Authorization: "tma " + tg.initData, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }); }
   function row(mark, name, note, act) { var s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", "M9 5l7 7-7 7"); s.appendChild(p); var b = el("button", "", null, el("div", "pic", mark), el("div", "", null, el("div", "name", name), note ? el("div", "soft", note) : null), s); b.type = "button"; b.onclick = act; return el("li", "", null, b); }
   function fill(L) { $("list").replaceChildren.apply($("list"), L); }
-  function links() { return pack ? K : P; } function names() { var w = $("search").value.trim().toLowerCase(), L = NAMES.filter(function (n) { return n.toLowerCase().indexOf(w) >= 0; }).map(function (n) { return row(n.charAt(0).toUpperCase(), n, "", function () { who = n; go(1); }); }); L.push(row("?", "Somebody else", "The name is taken from the video", function () { who = ""; go(1); })); fill(L); }
-  function news() { var on = step === -1 && info && (info.waiting || info.last.length); $("last").hidden = !on; if (!on) return; $("news").replaceChildren.apply($("news"), (info.waiting ? [el("p", "", info.waiting + (info.waiting === 1 ? " link waits" : " links wait") + " for the next harvest")] : []).concat(info.last.map(function (q) { return el("p", "soft", [q.who, q.service].filter(Boolean).join(", ") + ": " + q.said); }))); }
+  function links() { return pack ? K : P; } function names() { var w = $("search").value.trim().toLowerCase(), L = NAMES.filter(function (n) { return n.toLowerCase().indexOf(w) >= 0; }).map(function (n) { return row(n.charAt(0).toUpperCase(), n, "", function () { who = n; go(1); }); }); L.push(row("?", "Someone else", "", function () { who = ""; go(1); })); fill(L); }
+  function news() { var on = step === -1 && info && (info.waiting || info.last.length); $("last").hidden = !on; if (!on) return; $("news").replaceChildren.apply($("news"), (info.waiting ? [el("p", "", info.waiting + " waiting")] : []).concat(info.last.map(function (q) { return el("p", "soft", [q.who, q.service].filter(Boolean).join(", ") + ": " + q.said); }))); }
   function go(n) {
     step = n; var mid = n >= 0 && n < 3; $("up").hidden = !mid; if (tg.BackButton && tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { if (mid) tg.BackButton.show(); else tg.BackButton.hide(); }
-    $("search").hidden = n !== 0 || pack; $("list").hidden = n > 1; $("form").hidden = n !== 2; $("more").hidden = n !== 3; var said = pack ? n > 0 ? B[brand][0] : "" : who || "Somebody else";
-    if (n === -1) { $("ask").textContent = "What are you adding?"; $("hint").textContent = ""; fill([row("V", "Streamer video", "YouTube, Twitch or Reddit", function () { pack = false; go(0); }), row("S", "Scene pack", "Google Drive, Mega, MediaFire and more", function () { pack = true; go(0); })]); }
-    if (n === 0 && pack) { $("ask").textContent = "For which page?"; $("hint").textContent = "Raw scenes without a logo work best."; fill(Object.keys(B).map(function (k) { return row(B[k][0].charAt(0), B[k][0], B[k][1], function () { brand = k; go(1); }); })); }
-    if (n === 0 && !pack) { $("ask").textContent = "Who is in it?"; $("hint").textContent = "Pick the streamer first."; $("search").value = ""; names(); }
-    if (n === 1) { $("ask").textContent = pack ? "Where is the pack?" : "Where is the video?"; $("hint").textContent = said; var L = links(); fill(Object.keys(L).map(function (k) { return row(L[k][0].charAt(0), L[k][0], L[k][1], function () { platform = k; go(2); }); })); }
-    if (n === 2) { $("ask").textContent = pack ? "Paste the link" : "Paste the links"; $("hint").textContent = said + (pack ? ", " : " on ") + links()[platform][0] + ". " + (pack ? links()[platform][1] + "." + (brand === "doomroast" ? "" : " For one exact file, copy the link of that file.") : "Up to 10 at once, one below the other."); $("url").value = ""; $("url").rows = pack ? 2 : 5; $("tail").hidden = !pack || brand === "doomroast"; $("ends").value = ""; $("hot").hidden = pack || platform === "reddit"; $("trend").checked = false; $("url").placeholder = links()[platform][2]; $("say").textContent = ""; busy(false); $("url").focus(); }
+    $("search").hidden = n !== 0 || pack; $("list").hidden = n > 1; $("form").hidden = n !== 2; $("more").hidden = n !== 3; var said = pack ? n > 0 ? B[brand][0] : "" : who || "Someone else";
+    if (n === -1) { $("ask").textContent = ""; $("hint").textContent = ""; fill([row("V", "Streamer video", "", function () { pack = false; go(0); }), row("S", "Scene pack", "", function () { pack = true; go(0); })]); }
+    if (n === 0 && pack) { $("ask").textContent = "Page"; $("hint").textContent = ""; fill(Object.keys(B).map(function (k) { return row(B[k][0].charAt(0), B[k][0], "", function () { brand = k; go(1); }); })); }
+    if (n === 0 && !pack) { $("ask").textContent = "Streamer"; $("hint").textContent = ""; $("search").value = ""; names(); }
+    if (n === 1) { $("ask").textContent = "Source"; $("hint").textContent = said; var L = links(); fill(Object.keys(L).map(function (k) { return row(L[k][0].charAt(0), L[k][0], "", function () { platform = k; go(2); }); })); }
+    if (n === 2) { $("ask").textContent = pack ? "Paste the link" : "Paste the links"; $("hint").textContent = said + " · " + links()[platform][0] + (pack ? "" : " · up to 10"); $("url").value = ""; $("url").rows = pack ? 2 : 5; $("tail").hidden = !pack || brand === "doomroast"; $("ends").value = ""; $("hot").hidden = pack || platform === "reddit"; $("trend").checked = false; $("url").placeholder = links()[platform][2]; $("say").textContent = ""; busy(false); $("url").focus(); }
     news(); window.scrollTo(0, 0);
   }
   function busy(on) { $("keep").disabled = $("now").disabled = on; }
   function send(now) {
-    busy(true); $("say").textContent = "Checking the link";
+    busy(true); $("say").textContent = "Checking";
     api({ who: pack ? "" : who, brand: pack ? brand : "", platform: platform, url: $("url").value, ends: $("tail").hidden ? "" : $("ends").value, now: now, trend: $("trend").checked && !$("hot").hidden }).then(function (r) {
       if (r.no) { busy(false); $("say").textContent = r.no; return; }
-      go(3); $("ask").textContent = r.now ? r.count ? "Started with " + r.count + " links" : "Started" : r.there ? "This link waits already" : r.count ? r.count + " links added" : "Added"; $("hint").textContent = (r.title ? r.title + ". " : "") + (r.now ? (pack ? "I am reading the pack now. " : "I am looking for the best moments now. ") + "Your bot sends you a message when it is done." : (r.why ? r.why + " " : "") + "It is taken first at the next harvest, 04:00 or 17:00."); load();
-    }).catch(function (why) { if (why === 403) return location.replace("/login" + location.hash); busy(false); $("say").textContent = why === 401 ? "This session has ended. Close this window and open it again from your bot." : "No clear answer came back. Try again: a link is never added twice."; });
+      go(3); $("ask").textContent = r.now ? r.count ? "Started with " + r.count + " links" : "Started" : r.there ? "Already queued" : r.count ? r.count + " links added" : "Added"; $("hint").textContent = (r.title ? r.title + ". " : "") + (r.now ? "Your bot will message you when done." : (r.why ? r.why + " " : "") + "Next harvest: 04:00 or 17:00."); load();
+    }).catch(function (why) { if (why === 403) return location.replace("/login" + location.hash); busy(false); $("say").textContent = why === 401 ? "Session ended. Reopen from your bot." : "No answer. Try again."; });
   }
-  function load() { return api().then(function (d) { info = d; news(); }, function (why) { if (why === 403) location.replace("/login" + location.hash); else if (why === 401) { $("ask").textContent = "This session has ended"; $("hint").textContent = "Close this window and open it again from your bot."; $("list").hidden = $("search").hidden = true; } }); }
+  function load() { return api().then(function (d) { info = d; news(); }, function (why) { if (why === 403) location.replace("/login" + location.hash); else if (why === 401) { $("ask").textContent = "Session ended"; $("hint").textContent = "Reopen from your bot."; $("list").hidden = $("search").hidden = true; } }); }
   function up() { if (step >= 0 && step < 3) go(step - 1); }
   document.querySelectorAll("#nav button").forEach(function (b) { b.onclick = function () { if (b.dataset.id === "add") go(-1); else to(b.dataset.to); }; }); mark("add");
-  if (!tg || !tg.initData) { $("ask").textContent = "Open this in Telegram"; $("hint").textContent = "Send /studio to your bot, then tap Open Studio."; $("search").hidden = $("nav").hidden = true; return; }
+  if (!tg || !tg.initData) { $("ask").textContent = "Open in Telegram"; $("hint").textContent = "Send /studio to your bot."; $("search").hidden = $("nav").hidden = true; return; }
   $("search").oninput = names; $("up").onclick = up; $("more").onclick = function () { go(-1); }; $("form").onsubmit = function (e) { e.preventDefault(); send(false); }; $("now").onclick = function () { send(true); };
   tg.ready(); tg.expand(); if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { tg.setHeaderColor("#0b0b0b"); tg.setBackgroundColor("#0b0b0b"); tg.BackButton.onClick(up); } go(-1); load();
 })();

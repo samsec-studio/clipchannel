@@ -40,7 +40,7 @@ ${NAV_CSS}
 </style>
 </head>
 <body>
-<div class="gate" id="gate"><h1 id="gate-title">Loading your numbers</h1><p class="soft" id="gate-text">One moment.</p></div>
+<div class="gate" id="gate"><h1 id="gate-title">Loading</h1><p class="soft" id="gate-text"></p></div>
 <div id="app" hidden>
 <header>
   <div class="bar"><button class="tool" id="up" type="button" aria-label="Back" hidden></button><h1 id="title">Studio</h1><button class="tool" id="sift" type="button" aria-label="Filters" aria-expanded="false"></button><button class="tool" id="again" type="button" aria-label="Refresh"></button></div>
@@ -94,15 +94,15 @@ ${NAV}
   function waits() { var L = []; brands().forEach(function (b) { Object.keys(PLATFORMS).forEach(function (p) { if (pick.platform !== "all" && p !== pick.platform) return; var q = (D.queue[b] || {})[p]; if (q) q.next.slice(0, q.waiting).forEach(function (t) { L.push([t, b, p]); }); }); }); return L.sort(); }
   function best() { return D.clips.filter(mine).filter(function (c) { return c.gained[pick.range] > 0; }).sort(function (a, b) { return b.gained[pick.range] - a.gained[pick.range]; }).slice(0, 10); }
   function footage(b) { return (D.vault.arcs[b] || 0) + ((D.vault.packages || {})[b] || 0); }
-  function space() { return (D.vault.bytes / 1e9).toFixed(1) + " of " + Math.round(D.vault.limit / 1e9) + " GB used"; }
+  function space() { return Math.round(D.vault.bytes / 1e9) + " / " + Math.round(D.vault.limit / 1e9) + " GB"; }
 
   function kpis(A) {
     var t = trend(week(A), add(A.map(function (a) { return a.week_before; })) || 0), W = waits(), B = best(), busy = A.filter(function (a) { return a.posts; }).length, waiting = 0;
     brands().forEach(function (b) { Object.keys(PLATFORMS).forEach(function (p) { if (pick.platform === "all" || p === pick.platform) waiting += ((D.queue[b] || {})[p] || {}).waiting || 0; }); });
     $("views-sub").textContent = ["Views, " + SAY[pick.range], pick.brand === "all" ? "" : BRANDS[pick.brand], pick.platform === "all" ? "" : PLATFORMS[pick.platform]].filter(Boolean).join(" · "); $("views").textContent = n(add(A.map(function (a) { return a.windows[pick.range].views; }))); $("trend").className = "soft " + (t === null ? "" : trendClass(t));
-    $("trend").textContent = n(add(A.map(function (a) { return a.total.views; }))) + " in all" + (t === null ? "" : " · " + trendText(t) + " against the week before");
-    var SUB = { accounts: busy + " of " + A.length + " with posts", clips: B.length ? "Top: " + n(B[0].gained[pick.range]) + " views" : "No views in this time yet", combos: "What works best", vault: n(add(brands().map(footage))) + " ready to edit", slots: live ? (live.length ? live.length + (live.length === 1 ? " post" : " posts") + " to come" + (live[0].at ? " · next " + clock(live[0].at) : "") : "No approved clip waits") : waiting ? waiting + " waiting · next " + clock(W[0][0]) : "No approved clip waits" };
-    fill("folders", Object.keys(FOLDERS).filter(function (k) { return k !== "combos" || D.combos.some(mine); }).map(function (k) { return line(el("div", "pic folder", null, icon("folder", true)), FOLDERS[k], SUB[k], "", el("span", "go", null, icon("next")), function () { if (k === "slots") to("/vault?go=next&from=studio"); else go(k); }); }).concat([line(el("div", "pic", null, icon("lock")), D.guest ? "Lock this phone" : "Use another phone", D.guest ? "Tap when you are done here" : "Your password for a lost or dead phone", "", el("span", "go", null, icon("next")), function () { to("/login"); })]));
+    $("trend").textContent = n(add(A.map(function (a) { return a.total.views; }))) + " total" + (t === null ? "" : " · " + trendText(t) + " week");
+    var SUB = { accounts: busy + "/" + A.length + " active", clips: B.length ? "Top: " + n(B[0].gained[pick.range]) + " views" : "No views yet", combos: "Top performers", vault: n(add(brands().map(footage))) + " ready", slots: live ? (live.length ? live.length + (live.length === 1 ? " post" : " posts") +  "" + (live[0].at ? " · next " + clock(live[0].at) : "") : "Empty") : waiting ? waiting + " waiting · next " + clock(W[0][0]) : "Empty" };
+    fill("folders", Object.keys(FOLDERS).filter(function (k) { return k !== "combos" || D.combos.some(mine); }).map(function (k) { return line(el("div", "pic folder", null, icon("folder", true)), FOLDERS[k], SUB[k], "", el("span", "go", null, icon("next")), function () { if (k === "slots") to("/vault?go=next&from=studio"); else go(k); }); }).concat([line(el("div", "pic", null, icon("lock")), D.guest ? "Lock this phone" : "Other phone", "", "", el("span", "go", null, icon("next")), function () { to("/login"); })]));
   }
 
   function lines(A, days) { return brands().map(function (b) { var L = A.filter(function (a) { return a.brand === b; }); return { brand: b, data: days.map(function (_, i) { return add(L.map(function (a) { return a.series.views[a.series.views.length - days.length + i]; })) || 0; }) }; }); }
@@ -126,16 +126,16 @@ ${NAV}
 
   function num(big, small) { return el("div", "num" + (big === "0" ? " none" : ""), big, small ? el("div", "soft", small) : null); }
   var SHOW = {
-    accounts: function (A) { inside("Views, " + SAY[pick.range], A.slice().sort(function (a, b) { return (b.windows[pick.range].views || 0) - (a.windows[pick.range].views || 0) || b.posts - a.posts; }).map(function (a) { var w = a.windows[pick.range], good = a.status === "ok"; return line(el("div", "pic", null, icon("user")), BRANDS[a.brand] + " on " + PLATFORMS[a.platform], good ? a.posts + (a.posts === 1 ? " post" : " posts") + (!w.shares ? "" : " · " + n(w.shares) + " shares") + (a.trend_7d === null ? "" : " · " + trendText(a.trend_7d) + " in 7 days") : a.status, a.brand, good || a.posts ? num(n(w.views), "") : null, function () { pick.brand = a.brand; pick.platform = a.platform; go(""); }); }), "No account fits these filters."); },
-    clips: function () { inside("Most views, " + SAY[pick.range] + ". Tap one for its page.", best().map(function (c, i) { return line(el("div", "pic", String(i + 1)), c.hook || "No hook on screen", [BRANDS[c.brand], PLATFORMS[c.platform], c.audio].filter(Boolean).join(" · "), c.brand, num(n(c.gained[pick.range]), !c.share_rate ? "views" : c.share_rate.toFixed(1) + "% shared"), function () { to("/vault?" + new URLSearchParams({ from: "studio", post: c.url, hook: c.hook || "", brand: c.brand })); }); }), "No views in this time yet. The first videos show up here the morning after they are posted."); },
+    accounts: function (A) { inside("Views, " + SAY[pick.range], A.slice().sort(function (a, b) { return (b.windows[pick.range].views || 0) - (a.windows[pick.range].views || 0) || b.posts - a.posts; }).map(function (a) { var w = a.windows[pick.range], good = a.status === "ok"; return line(el("div", "pic", null, icon("user")), BRANDS[a.brand] + " on " + PLATFORMS[a.platform], good ? a.posts + (a.posts === 1 ? " post" : " posts") + (!w.shares ? "" : " · " + n(w.shares) + " shares") + (a.trend_7d === null ? "" : " · " + trendText(a.trend_7d) + " in 7 days") : a.status, a.brand, good || a.posts ? num(n(w.views), "") : null, function () { pick.brand = a.brand; pick.platform = a.platform; go(""); }); }), "No accounts"); },
+    clips: function () { inside("Most views, " + SAY[pick.range], best().map(function (c, i) { return line(el("div", "pic", String(i + 1)), c.hook || "No hook", [BRANDS[c.brand], PLATFORMS[c.platform], c.audio].filter(Boolean).join(" · "), c.brand, num(n(c.gained[pick.range]), !c.share_rate ? "views" : c.share_rate.toFixed(1) + "% shared"), function () { to("/vault?" + new URLSearchParams({ from: "studio", post: c.url, hook: c.hook || "", brand: c.brand })); }); }), "No views yet"); },
     combos: function () {
       var C = {}; D.combos.filter(mine).forEach(function (c) { var k = c.brand + "|" + c.line + "|" + c.audio, q = C[k] = C[k] || { brand: c.brand, line: c.line, audio: c.audio, clips: 0, views: 0, shares: 0, base: 0 }; ["clips", "views", "shares", "base"].forEach(function (x) { q[x] += c[x]; }); });
       var L = Object.keys(C).map(function (k) { return C[k]; }).sort(function (a, b) { return b.views / b.clips - a.views / a.clips; }).slice(0, 8);
-      inside("Views per clip", L.map(function (c, i) { return line(el("div", "pic", String(i + 1)), c.line === "no line" ? "No hook on screen" : c.line.charAt(0).toUpperCase() + c.line.slice(1) + " hook", c.audio, c.brand, num(n(Math.round(c.views / c.clips)), c.clips + (c.clips === 1 ? " clip" : " clips") + (c.base ? ", " + (100 * c.shares / c.base).toFixed(1) + "% shared" : ""))); }), "Nothing to compare yet. This fills up once clips made by the engine are posted.");
+      inside("Views per clip", L.map(function (c, i) { return line(el("div", "pic", String(i + 1)), c.line === "no line" ? "No hook" : c.line.charAt(0).toUpperCase() + c.line.slice(1) + " hook", c.audio, c.brand, num(n(Math.round(c.views / c.clips)), c.clips + (c.clips === 1 ? " clip" : " clips") + (c.base ? ", " + (100 * c.shares / c.base).toFixed(1) + "% shared" : ""))); }), "Nothing yet");
     },
     vault: function () {
       var bar = function (part, cls) { var i = el("i", cls); i.style.width = Math.min(100, 100 * part) + "%"; return el("div", "meter", null, i); }, out = brands().map(function (b) { var v = footage(b), li = line(el("div", "pic folder", null, icon("folder", true)), BRANDS[b], n(v) + " ready, goal " + D.vault.goal + (b === "doomroast" && D.vault.reddit_posts ? ", " + n(D.vault.reddit_posts) + " Reddit posts" : ""), b, el("span", "go", null, icon("next")), function () { to("/vault?from=studio&go=" + (b === "doomroast" ? "raw/" : "scenes/") + b); }); li.querySelector(".meta").appendChild(bar(v / D.vault.goal, b)); return li; });
-      var s = el("li", "card", null, el("div", "top", null, el("span", "", "Storage"), el("span", "soft", space())), bar(D.vault.bytes / D.vault.limit, "store")); s.style.marginTop = "10px"; inside("Counted " + ago(D.vault_at) + ". Tap one to see the footage.", [s].concat(out), "");
+      var s = el("li", "card", null, el("div", "top", null, el("span", "", "Storage"), el("span", "soft", space())), bar(D.vault.bytes / D.vault.limit, "store")); s.style.marginTop = "10px"; inside("Updated " + ago(D.vault_at), [s].concat(out), "");
     },
   };
   function keep() { try { sessionStorage.setItem("studio", JSON.stringify({ pick: pick, open: open })); } catch (x) {} }
@@ -149,18 +149,18 @@ ${NAV}
   function draw() {
     tabs("brand", { all: "All brands", doomroast: BRANDS.doomroast, lumacue: BRANDS.lumacue, nearr: BRANDS.nearr }); tabs("platform", { all: "All apps", youtube: PLATFORMS.youtube, instagram: PLATFORMS.instagram, tiktok: PLATFORMS.tiktok }); tabs("range", { "24h": "24 hours", "7d": "7 days", "30d": "30 days" });
     keep(); live = soon.all ? soon.all.filter(function (q) { return mine({ brand: q.brand, platform: q.where.toLowerCase() }); }) : null; var A = D.accounts.filter(mine), locked = D.live && (D.live.preview_only || !D.live.publish), home = el("button", "", "Studio"); home.type = "button"; home.onclick = function () { go(""); };
-    $("title").textContent = open ? FOLDERS[open] : [BRANDS[pick.brand], PLATFORMS[pick.platform]].filter(Boolean).join(" on ") || "Studio"; var narrow = pick.brand !== "all" || pick.platform !== "all"; $("up").hidden = !open && !narrow; fill("path", open ? [home, el("i", "", "›"), el("span", "", FOLDERS[open])] : [el("i", "", D.generated ? "Numbers from " + ago(D.generated) : "No numbers collected yet")]);
+    $("title").textContent = open ? FOLDERS[open] : [BRANDS[pick.brand], PLATFORMS[pick.platform]].filter(Boolean).join(" on ") || "Studio"; var narrow = pick.brand !== "all" || pick.platform !== "all"; $("up").hidden = !open && !narrow; fill("path", open ? [home, el("i", "", "›"), el("span", "", FOLDERS[open])] : [el("i", "", D.generated ? "Updated " + ago(D.generated) : "No numbers yet")]);
     if (tg.BackButton && tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { if (open || narrow) tg.BackButton.show(); else tg.BackButton.hide(); }
-    $("note").hidden = !locked; $("note").textContent = "Posting is locked. Clips only go to Telegram for review, so new views come from videos posted by hand.";
+    $("note").hidden = !locked; $("note").textContent = "Posting is locked";
     $("home").hidden = Boolean(open); $("inside").hidden = !open; if (open) SHOW[open](A); else { kpis(A); plot(A); }
   }
   function gate(title, text) { $("gate-title").textContent = title; $("gate-text").textContent = text; $("gate").hidden = false; $("app").hidden = true; }
   function load() {
-    if (!tg || !tg.initData) return gate("Open this in Telegram", "Send /studio to your bot, then tap Open Studio.");
+    if (!tg || !tg.initData) return gate("Open in Telegram", "Send /studio to your bot.");
     $("app").classList.add("busy");
     fetch("/studio/api/data", { headers: { Authorization: "tma " + tg.initData }, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (d) { D = d; $("gate").hidden = true; $("app").hidden = false; draw(); soon(); }, function (why) {
-      if (why === 401) gate("This session has ended", "Close this window and open Studio again from your bot."); else if (why === 403) location.replace("/login" + location.hash);
-      else if (!D) gate("The numbers did not load", why === 404 ? "No dashboard has been made yet. It is made every morning." : "Check your connection, close this window and open it again."); else $("path").textContent = "Refresh did not work. Older numbers are shown.";
+      if (why === 401) gate("Session ended", "Reopen from your bot."); else if (why === 403) location.replace("/login" + location.hash);
+      else if (!D) gate("Could not load", why === 404 ? "No numbers yet." : "Check your connection."); else $("path").textContent = "Refresh failed";
     }).then(function () { $("app").classList.remove("busy"); });
   }
   $("sift").appendChild(icon("sift")); $("sift").onclick = function () { var on = $("find").hidden; $("find").hidden = !on; $("sift").setAttribute("aria-expanded", String(on)); }; $("up").onclick = up; $("up").appendChild(icon("back")); $("again").appendChild(icon("again")); document.querySelectorAll("#nav button").forEach(function (b) { b.onclick = function () { if (b.dataset.id === "home" && D) { pick.brand = pick.platform = "all"; go(""); } else to(b.dataset.to); }; }); mark("home"); restore();

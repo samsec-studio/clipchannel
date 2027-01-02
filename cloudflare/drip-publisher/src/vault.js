@@ -199,13 +199,13 @@ ${NAV_CSS}
 </head>
 <body>
 <header>
-  <div class="bar"><button class="tool" id="up" type="button" aria-label="Back" hidden></button><h1 id="title">My vault</h1><button class="tool" id="look" type="button"></button><button class="tool" id="again" type="button" aria-label="Refresh"></button></div>
+  <div class="bar"><button class="tool" id="up" type="button" aria-label="Back" hidden></button><h1 id="title">Vault</h1><button class="tool" id="look" type="button"></button><button class="tool" id="again" type="button" aria-label="Refresh"></button></div>
   <nav id="path" aria-label="Folder path"></nav>
   <div class="find" id="find" hidden><input id="word" type="search" placeholder="Search this folder" aria-label="Search this folder" autocomplete="off"><select id="sort" aria-label="Sort by"><option value="">Default</option><option value="new">Newest</option><option value="name">Name</option><option value="size">Largest</option></select></div>
 </header>
 <main>
   <section id="space" hidden><div><span>Storage</span><span class="soft" id="used"></span></div><div class="meter"><i id="fill"></i></div></section>
-  <section id="clip" hidden><video id="film" controls playsinline preload="metadata"></video><h2 id="clip-title"></h2><p class="soft" id="clip-say"></p><div id="choice" hidden><button id="yes" type="button">Approve</button><button id="no" type="button">Reject</button></div><div id="why" hidden><p class="soft">Why? This teaches the next search.</p><div id="reasons"></div></div></section>
+  <section id="clip" hidden><video id="film" controls playsinline preload="metadata"></video><h2 id="clip-title"></h2><p class="soft" id="clip-say"></p><div id="choice" hidden><button id="yes" type="button">Approve</button><button id="no" type="button">Reject</button></div><div id="why" hidden><p class="soft">Why?</p><div id="reasons"></div></div></section>
   <p id="say" role="status">Loading</p>
   <ul id="list" hidden></ul>
   <button id="more" type="button" hidden>Show more</button>
@@ -224,7 +224,7 @@ ${NAV}
   var DRAW = {
     folder: ["M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3c.5 0 .9.2 1.2.5L11.5 7h8A1.5 1.5 0 0 1 21 8.5v9A1.5 1.5 0 0 1 19.5 19h-15A1.5 1.5 0 0 1 3 17.5z"], video: ["M4 5h16v14H4z", "M10 9l5 3-5 3z"], song: ["M9 18V6l10-2v12", "M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z", "M19 16a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0z"], pack: ["M4 8l8-4 8 4v8l-8 4-8-4z", "M4 8l8 4 8-4", "M12 12v8"],
     clock: ["M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z", "M12 7v5l3 2"], done: ["M5 12.5l4.5 4.5L19 7.5"], chart: ["M5 20V11", "M12 20V4", "M19 20v-6"], back: ["M15 5l-7 7 7 7"], next: ["M9 5l7 7-7 7"], close: ["M6 6l12 12", "M18 6L6 18"], again: ["M20 12a8 8 0 1 1-2.5-5.8", "M20 4v4h-4"], grid: ["M4 4h6v6H4z", "M14 4h6v6h-6z", "M4 14h6v6H4z", "M14 14h6v6h-6z"], rows: ["M4 6h16", "M4 12h16", "M4 18h16"] };
-  var TOP = { clips: "Finished clips", raw: "Raw footage", scenes: "Scene packs", masters: "Clean copies", songs: "Songs", posted: "Posted" }, SAY = { clips: "Ready videos, scheduled or waiting", raw: "Not edited yet", scenes: "Films, drama and sport, cut in scenes", masters: "Kept to edit again", songs: "Music for the edits", posted: "Already on your pages" };
+  var TOP = { clips: "Finished clips", raw: "Raw footage", scenes: "Scene packs", masters: "Clean copies", songs: "Songs", posted: "Posted" };
   var NAMES = { doomroast: "Doomroast", lumacue: "Lumacue", nearr: "NEARR" }, where = [], rows = [], next = null, deep = false, asked = null, film;
   ${NAV_JS}
   function $(id) { return document.getElementById(id); }
@@ -233,7 +233,7 @@ ${NAV}
   function put(id, name) { $(id).replaceChildren(icon(name)); }
   function ask(path) { return fetch(path, { headers: { Authorization: "tma " + tg.initData }, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }); }
   function say(t) { $("say").textContent = t || ""; $("say").hidden = !t; }
-  function wrong(why) { if (why === 403) return location.replace("/login" + location.hash); say(why === 401 ? "This session has ended. Close this window and open it again from your bot." : "This folder did not load. Check your connection and tap Refresh."); }
+  function wrong(why) { if (why === 403) return location.replace("/login" + location.hash); say(why === 401 ? "Session ended. Reopen from your bot." : "Could not load. Tap Refresh."); }
   function big(n) { return !n ? "" : n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(.1, n / 1e6).toFixed(n < 1e7 ? 1 : 0) + " MB"; }
   function date(s) { return s ? new Date(s).toLocaleString("en", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false }) : ""; }
   function near(s) { if (!s) return "After TikTok"; var d = new Date(s), a = new Date(), k = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 864e5); return (k === 0 ? "Today" : k === 1 ? "Tomorrow" : k === -1 ? "Yesterday" : d.toLocaleDateString("en", { weekday: "short", day: "numeric", month: "short" })) + ", " + hour(s); }
@@ -258,11 +258,11 @@ ${NAV}
     if (s) L.sort(function (a, b) { return s === "name" ? a.title.localeCompare(b.title) : s === "size" ? (b.size || 0) - (a.size || 0) : Date.parse(b.at || 0) - Date.parse(a.at || 0); }); return L;
   }
   function draw() {
-    if (sight) sight.disconnect(); var L = seen(); $("list").className = grid ? "grid" : ""; $("list").replaceChildren.apply($("list"), L.map(row)); $("list").hidden = !L.length; if (!L.length) say(rows.length ? "Nothing with that name here." : "This folder is empty."); else say("");
+    if (sight) sight.disconnect(); var L = seen(); $("list").className = grid ? "grid" : ""; $("list").replaceChildren.apply($("list"), L.map(row)); $("list").hidden = !L.length; if (!L.length) say(rows.length ? "No match" : "Empty"); else say("");
   }
   function frame() {
-    var here = where[where.length - 1]; $("title").textContent = here ? here.title : "My vault"; var own = Boolean(where[0] && (where[0].next || where[0].tab === "songs")), first = own && where.length === 1 && !deep; $("up").hidden = !here || first; $("look").hidden = Boolean(here && (here.next || here.clip)); $("clip").hidden = $("words").hidden = true; film.pause(); film.removeAttribute("src"); film.load(); mark(where[0] && where[0].next ? "next" : where[0] && where[0].tab === "songs" ? "songs" : "vault"); $("space").hidden = true; $("find").hidden = true; $("more").hidden = true; put("look", grid ? "rows" : "grid"); $("look").setAttribute("aria-label", grid ? "Show as a list" : "Show as pictures");
-    var P = []; (own ? where : [{ title: "My vault" }].concat(where)).forEach(function (q, i) { var n = own ? i + 1 : i; if (i) P.push(el("i", "", "›")); var b = el("button", "", q.title); b.type = "button"; b.onclick = function () { if (n < where.length) { where = where.slice(0, n); load(); } }; P.push(b); }); $("path").replaceChildren.apply($("path"), P); $("path").scrollLeft = 1e5; $("path").hidden = !here || P.length < 2;
+    var here = where[where.length - 1]; $("title").textContent = here ? here.title : "Vault"; var own = Boolean(where[0] && (where[0].next || where[0].tab === "songs")), first = own && where.length === 1 && !deep; $("up").hidden = !here || first; $("look").hidden = Boolean(here && (here.next || here.clip)); $("clip").hidden = $("words").hidden = true; film.pause(); film.removeAttribute("src"); film.load(); mark(where[0] && where[0].next ? "next" : where[0] && where[0].tab === "songs" ? "songs" : "vault"); $("space").hidden = true; $("find").hidden = true; $("more").hidden = true; put("look", grid ? "rows" : "grid"); $("look").setAttribute("aria-label", grid ? "Show as a list" : "Show as pictures");
+    var P = []; (own ? where : [{ title: "Vault" }].concat(where)).forEach(function (q, i) { var n = own ? i + 1 : i; if (i) P.push(el("i", "", "›")); var b = el("button", "", q.title); b.type = "button"; b.onclick = function () { if (n < where.length) { where = where.slice(0, n); load(); } }; P.push(b); }); $("path").replaceChildren.apply($("path"), P); $("path").scrollLeft = 1e5; $("path").hidden = !here || P.length < 2;
     if (tg.BackButton && tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { if (here && !first) tg.BackButton.show(); else tg.BackButton.hide(); }
   }
   function enter(q) { where.push(q); load(); }
@@ -280,13 +280,13 @@ ${NAV}
   }
   function load() {
     var mine = ++turn, here = where[where.length - 1], job; frame(); rows = []; next = null; $("word").value = ""; $("list").hidden = true; say("Loading"); window.scrollTo(0, 0);
-    if (here && here.next) job = ask("/vault/api/next").then(function (d) { if (mine !== turn) return; var by = {}, order = [], tap = d.tap ? [{ folder: true, tab: "clips", group: "waiting_for_your_tap", title: "Waiting for your tap", note: d.tap + (d.tap === 1 ? " clip" : " clips") + " to approve or reject" }] : []; d.items.forEach(function (q) { if (!by[q.clip]) order.push(by[q.clip] = { clip: q.clip, title: q.title, icon: "clock", at: q.at, brand: q.brand, times: [] }); var o = by[q.clip], day = near(q.at).split(",")[0]; o.times.push(q.where + " " + (q.at ? (day === near(o.at).split(",")[0] ? "" : day + " ") + hour(q.at) : "later")); });
-      rows = tap.concat(order.map(function (o) { return { clip: o.clip, title: o.title, icon: "clock", note: NAMES[o.brand] + " · " + o.times.join(", "), end: o.at ? hour(o.at) : "–", small: near(o.at).split(",")[0] }; })); draw(); if (!rows.length) say("No approved clip waits. Approve one and it shows up here."); });
+    if (here && here.next) job = ask("/vault/api/next").then(function (d) { if (mine !== turn) return; var by = {}, order = [], tap = d.tap ? [{ folder: true, tab: "clips", group: "waiting_for_your_tap", title: "To approve", note: d.tap + (d.tap === 1 ? " clip" : " clips") }] : []; d.items.forEach(function (q) { if (!by[q.clip]) order.push(by[q.clip] = { clip: q.clip, title: q.title, icon: "clock", at: q.at, brand: q.brand, times: [] }); var o = by[q.clip], day = near(q.at).split(",")[0]; o.times.push(q.where + " " + (q.at ? (day === near(o.at).split(",")[0] ? "" : day + " ") + hour(q.at) : "later")); });
+      rows = tap.concat(order.map(function (o) { return { clip: o.clip, title: o.title, icon: "clock", note: NAMES[o.brand] + " · " + o.times.join(", "), end: o.at ? hour(o.at) : "–", small: near(o.at).split(",")[0] }; })); draw(); if (!rows.length) say("Empty"); });
     else if (here && here.clip) job = ask("/vault/api/clip?id=" + here.clip).then(function (d) { if (mine === turn) one(d, here); });
-    else if (here && here.used) job = ask("/vault/api/used?file=" + encodeURIComponent(here.used)).then(function (d) { if (mine !== turn) return; rows = d.items.map(function (q) { q.note = NAMES[q.brand]; return q; }); draw(); if (!rows.length) say("No clip has this song yet."); });
+    else if (here && here.used) job = ask("/vault/api/used?file=" + encodeURIComponent(here.used)).then(function (d) { if (mine !== turn) return; rows = d.items.map(function (q) { q.note = NAMES[q.brand]; return q; }); draw(); if (!rows.length) say("No clips yet"); });
     else if (!here) job = ask("/vault/api/home").then(function (d) {
-      if (mine !== turn) return; rows = Object.keys(TOP).map(function (k) { return { folder: true, tab: k, title: TOP[k], note: many(d.folders[k] || 0) + " · " + SAY[k] }; }); draw();
-      if (d.limit) { $("space").hidden = false; $("used").textContent = (d.bytes / 1e9).toFixed(1) + " of " + Math.round(d.limit / 1e9) + " GB used"; $("fill").style.width = Math.min(100, 100 * d.bytes / d.limit) + "%"; }
+      if (mine !== turn) return; rows = Object.keys(TOP).map(function (k) { return { folder: true, tab: k, title: TOP[k], note: many(d.folders[k] || 0) }; }); draw();
+      if (d.limit) { $("space").hidden = false; $("used").textContent = Math.round(d.bytes / 1e9) + " / " + Math.round(d.limit / 1e9) + " GB"; $("fill").style.width = Math.min(100, 100 * d.bytes / d.limit) + "%"; }
     });
     else if (here.open) job = ask("/vault/api/open?key=" + encodeURIComponent(here.open)).then(function (d) { if (mine !== turn) return; rows = d.items; $("find").hidden = rows.length < 2; draw(); });
     else if (!here.group) job = ask("/vault/api/groups?tab=" + here.tab).then(function (d) { if (mine !== turn) return; rows = d.groups.map(function (g) { return { folder: true, tab: here.tab, group: g.id, title: nice(g.id), note: many(g.count) }; }); draw(); });
@@ -297,11 +297,11 @@ ${NAV}
   // ---- one clip, and everything that belongs to it
   function one(d, here) {
     here.title = d.title; $("title").textContent = "Clip"; if ($("path").lastChild) $("path").lastChild.textContent = d.title; $("clip").hidden = false; $("clip-title").textContent = d.title; film.hidden = !d.url; if (d.url) film.src = d.url;
-    var soon = d.waits[0]; $("clip-say").textContent = [d.state === "scheduled" ? "Next: " + soon.where + ", " + near(soon.at) : d.state === "posted" ? "Posted" : d.state === "tap" ? "Waiting for your tap" : d.no ? "Rejected" : "Not scheduled", d.by, d.length ? Math.round(d.length) + " s" : ""].filter(Boolean).join(" · "); buttons(d);
+    var soon = d.waits[0]; $("clip-say").textContent = [d.state === "scheduled" ? "Next: " + soon.where + ", " + near(soon.at) : d.state === "posted" ? "Posted" : d.state === "tap" ? "To approve" : d.no ? "Rejected" : "Not scheduled", d.by, d.length ? Math.round(d.length) + " s" : ""].filter(Boolean).join(" · "); buttons(d);
     rows = d.posted.map(function (p) { return { title: p.where, note: near(p.at), icon: "done", link: p.link, end: p.views === null ? "" : String(p.views), small: p.views === 1 ? "view" : "views" }; }).concat(d.waits.map(function (p) { return { title: p.where, note: near(p.at), icon: "clock" }; }));
     if (d.song) rows.push({ title: d.song.title, note: "Song", sound: true, url: d.song.url, file: d.song.file });
-    if (d.pack) rows.push({ title: "Its footage", note: "The video before the edit", open: d.pack });
-    rows.push({ title: NAMES[d.brand] + " numbers", note: "Views of this brand", icon: "chart", act: function () { to("/studio?brand=" + d.brand); } });
+    if (d.pack) rows.push({ title: "Footage", note: "", open: d.pack });
+    rows.push({ title: NAMES[d.brand] + " stats", note: "", icon: "chart", act: function () { to("/studio?brand=" + d.brand); } });
     $("list").className = ""; $("list").replaceChildren.apply($("list"), rows.map(row)); $("list").hidden = false; $("words").hidden = !d.caption; $("words").open = false; $("clip-words").textContent = d.caption; say("");
   }
 
@@ -309,7 +309,7 @@ ${NAV}
   function buttons(d) {
     var can = Boolean(d.url), yes = can && (d.state === "tap" || d.no && d.state === "off"), no = can && (d.state === "tap" || d.state === "scheduled" && !d.posted.length);
     $("choice").hidden = !yes && !no; $("yes").hidden = !yes; $("no").hidden = !no; $("yes").disabled = $("no").disabled = false; $("yes").textContent = d.no ? "Approve after all" : "Approve"; $("no").textContent = d.state === "scheduled" ? "Reject after all" : "Reject";
-    $("yes").onclick = function () { sure("Post this clip for real? It goes to TikTok in the next free slot, then Instagram and YouTube.", function () { choose(d, "approve"); }); }; $("no").onclick = function () { choose(d, "reject"); };
+    $("yes").onclick = function () { sure("Post for real? TikTok first, then Instagram and YouTube.", function () { choose(d, "approve"); }); }; $("no").onclick = function () { choose(d, "reject"); };
     var L = d.no && asked && asked.clip === d.clip ? asked.reasons : []; $("why").hidden = !L.length; $("reasons").replaceChildren.apply($("reasons"), L.map(function (r) { var b = el("button", "", r.label); b.type = "button"; b.onclick = function () { choose(d, "reject", r.id); }; return b; }));
   }
   function sure(text, go) { if (tg.showConfirm && tg.isVersionAtLeast && tg.isVersionAtLeast("6.2")) tg.showConfirm(text, function (ok) { if (ok) go(); }); else if (window.confirm(text)) go(); }
@@ -317,9 +317,9 @@ ${NAV}
     var mine = turn, tell = function (t) { if (mine === turn) $("clip-say").textContent = t; }; $("yes").disabled = $("no").disabled = true; $("reasons").querySelectorAll("button").forEach(function (b) { b.disabled = true; }); tell("One moment");
     fetch("/vault/api/tap", { method: "POST", headers: { Authorization: "tma " + tg.initData, "Content-Type": "application/json" }, body: JSON.stringify({ clip: d.clip, do: what, reason: reason }) }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }).then(function (r) {
       asked = r.reasons && r.reasons.length ? { clip: d.clip, reasons: r.reasons } : null; if (mine !== turn) return;
-      if (r.said === "gone" || r.said === "foreign") return tell("This clip can't be posted any more."); if (r.said === "preview") return tell("Preview mode: nothing is posted.");
-      if (r.live) return tell("Stopped, but it is already public somewhere. Delete it there by hand."); load();
-    }).catch(function (why) { if (why === 403) return wrong(why); tell(why === 401 ? "This session has ended. Close this window and open it again from your bot." : "No clear answer came back. Tap Refresh to see where this clip stands."); });
+      if (r.said === "gone" || r.said === "foreign") return tell("Can't be posted now."); if (r.said === "preview") return tell("Preview mode: nothing is posted.");
+      if (r.live) return tell("Stopped. Already public somewhere: delete it there."); load();
+    }).catch(function (why) { if (why === 403) return wrong(why); tell(why === 401 ? "Session ended. Reopen from your bot." : "No answer. Tap Refresh."); });
   }
 
   // ---- the player
@@ -333,16 +333,16 @@ ${NAV}
     if (/^[0-9a-f]{16}$/.test(q.get("clip") || "")) where = [{ clip: q.get("clip"), title: "Clip" }]; else if (g[0] === "next") where = [{ next: true, title: "Schedule" }]; else if (TOP[g[0]]) { where = [{ folder: true, tab: g[0], title: TOP[g[0]] }]; if (NAMES[g[1]]) where.push({ folder: true, tab: g[0], group: g[1], title: NAMES[g[1]] }); }
     if (!url) return load(); frame(); $("up").hidden = false; say("Loading");
     ask("/vault/api/find?" + new URLSearchParams({ url: url, hook: hook, brand: q.get("brand") || "" })).then(function (d) { where = [{ clip: d.clip, title: hook || "Clip" }]; load(); }, function (why) {
-      if (why !== 404) return wrong(why); where = [{ clip: "", title: hook || "Video" }]; frame(); rows = [{ title: hook || "This video", note: "Posted by hand, so there is no more about it here", icon: "done", link: url }]; draw();
+      if (why !== 404) return wrong(why); where = [{ clip: "", title: hook || "Video" }]; frame(); rows = [{ title: hook || "This video", note: "Posted by hand", icon: "done", link: url }]; draw();
     });
   }
   function begin() {
     video = $("video"); film = $("film"); document.querySelectorAll("#nav button").forEach(function (b) { b.onclick = function () { try { if (b.dataset.id === "home") sessionStorage.removeItem("studio"); } catch (x) {} to(b.dataset.to); }; }); put("up", "back"); put("close", "close"); put("before", "back"); put("after", "next"); put("again", "again"); put("look", "grid"); $("art").appendChild(icon("song"));
-    if (!tg || !tg.initData) { $("look").hidden = $("again").hidden = $("nav").hidden = true; return say("Open this in Telegram: send /vault to your bot, then tap Open my vault."); }
+    if (!tg || !tg.initData) { $("look").hidden = $("again").hidden = $("nav").hidden = true; return say("Open in Telegram: send /vault to your bot."); }
     try { grid = localStorage.getItem("vault-look") === "grid"; } catch (x) {}
     tg.ready(); tg.expand(); if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { tg.setHeaderColor("#0b0b0b"); tg.setBackgroundColor("#0b0b0b"); tg.BackButton.onClick(up); }
     if (window.IntersectionObserver) sight = new IntersectionObserver(function (E) { E.forEach(function (e) { var b = e.target, v = b.querySelector("video"); if (e.isIntersecting && !v) { v = document.createElement("video"); v.muted = true; v.playsInline = true; v.preload = "metadata"; v.tabIndex = -1; v.src = b.film + "#t=1"; b.appendChild(v); } else if (!e.isIntersecting && v) { v.removeAttribute("src"); v.load(); v.remove(); } }); }, { rootMargin: "80px" });
-    video.onerror = function () { if (video.getAttribute("src")) $("facts").textContent = "This one did not play. Close it and tap Refresh for a fresh link."; };
+    video.onerror = function () { if (video.getAttribute("src")) $("facts").textContent = "Did not play. Tap Refresh."; };
     $("up").onclick = up; $("close").onclick = stop; $("again").onclick = load; $("word").oninput = draw; $("sort").onchange = draw; $("more").onclick = function () { $("more").hidden = true; page(turn, next, AT_ONCE).catch(wrong); };
     $("look").onclick = function () { grid = !grid; try { localStorage.setItem("vault-look", grid ? "grid" : "list"); } catch (x) {} put("look", grid ? "rows" : "grid"); $("look").setAttribute("aria-label", grid ? "Show as a list" : "Show as pictures"); if (rows.length) draw(); };
     document.onkeydown = function (e) { if (e.key === "Escape") up(); }; start();
