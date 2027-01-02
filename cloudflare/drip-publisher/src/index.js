@@ -6,6 +6,7 @@
 // Once 14 posts of an account have numbers, its clips wait for its strongest hours (held(); state/slot_plan.json from tools/analytics_loop.py). Replies to viewers: engage.js.
 // A clip is never tried twice once Instagram or TikTok may have published it. Logs hold ids and reasons only, never a login or a caption.
 import { PAGE } from "./studio.js";
+import { vault } from "./vault.js";
 import { CHANNELS, TIKTOK, graph, mac, memory, same, sign, zernio } from "./lib.js";
 import { listen, telegram } from "./taps.js";
 import { engage } from "./engage.js";
@@ -259,6 +260,7 @@ export default {
   // /studio is for the owner. The rest is only for Instagram and Zernio: one clip, for a few hours at most, with a signed link.
   async fetch(request, env) {
     const path = new URL(request.url).pathname; if (path === "/studio" || path === "/studio/api/data") return studio(request, env, path, Date.now());
+    if (path === "/vault" || path.startsWith("/vault/")) return vault(request, env, visitor, Date.now());
     if (path === "/telegram") return telegram(request, env, Date.now());
     const url = new URL(request.url), m = url.pathname.match(/^\/v\/([0-9a-f]{16})\.mp4$/), e = Number(url.searchParams.get("e")), no = () => new Response("Not found", { status: 404 });
     if (!m || !env.LINK_KEY || !["GET", "HEAD"].includes(request.method) || !(e > Date.now() / 1000) || !same(await mac(env.LINK_KEY, `${m[1]}|${e}`), url.searchParams.get("s") || "")) return no();

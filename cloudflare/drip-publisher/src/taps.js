@@ -151,6 +151,7 @@ export async function telegram(request, env, now) {
   try {
     if (q) await tapped(env, u, q, now);
     else if (/^\/studio(?:@\w+)?\s*$/i.test(m.text || "") && env.PUBLIC_URL) await bot(env, "sendMessage", { chat_id: m.chat.id, text: "📊 ClipChannel Studio: views, footage and the queue of all nine accounts.", reply_to_message_id: m.message_id, reply_markup: { inline_keyboard: [[{ text: "Open Studio", web_app: { url: `${env.PUBLIC_URL.replace(/\/+$/, "")}/studio` } }]] } });
+    else if (/^\/vault(?:@\w+)?\s*$/i.test(m.text || "") && env.PUBLIC_URL) await bot(env, "sendMessage", { chat_id: m.chat.id, text: "🎬 Your vault: finished clips, raw footage, scene packs and songs. Only for watching, nothing can be deleted there.", reply_to_message_id: m.message_id, reply_markup: { inline_keyboard: [[{ text: "Watch the vault", web_app: { url: `${env.PUBLIC_URL.replace(/\/+$/, "")}/vault` } }]] } });
     else if (/^\/drop(?:@\w+)?(?:\s|$)/i.test(m.text || "")) await bot(env, "sendMessage", { chat_id: m.chat.id, text: await drop(env, m.text, now), reply_to_message_id: m.message_id, disable_web_page_preview: true });
     else await hand(env, u, { update: u });
   } catch (x) {

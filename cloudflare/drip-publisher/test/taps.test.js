@@ -80,7 +80,7 @@ test("strangers, wrong secrets and other methods get nothing", async () => {
 test("a held clip of the old release and every message go to Python; /studio is answered here", async () => {
   const calls = net(), e = ENV({}); await send(e, tap(`one:${ID}`)); assert.equal(read(e, lane(e, "inbox")[0]).update.callback_query.data, `one:${ID}`); assert.match(calls.at(-1).body.caption, /^⏳/);
   await send(e, { update_id: 900, message: { message_id: 1, date: 1, chat: { id: 77 }, text: "/learn nearr" } }); assert.equal(read(e, "inbox/000000000900.json").update.message.text, "/learn nearr");
-  await send(e, { update_id: 901, message: { message_id: 1, date: 1, chat: { id: 77 }, text: "/studio" } }); assert.equal(calls.at(-1).body.reply_markup.inline_keyboard[0][0].web_app.url, "https://x.example/studio"); assert.equal(lane(e, "inbox").length, 2);
+  await send(e, { update_id: 901, message: { message_id: 1, date: 1, chat: { id: 77 }, text: "/studio" } }); assert.equal(calls.at(-1).body.reply_markup.inline_keyboard[0][0].web_app.url, "https://x.example/studio"); await send(e, { update_id: 950, message: { message_id: 5, date: 1, chat: { id: 77 }, text: "/vault" } }); assert.equal(calls.at(-1).body.reply_markup.inline_keyboard[0][0].web_app.url, "https://x.example/vault"); assert.equal(lane(e, "inbox").length, 2);
   const held = ENV(clip(A)); await send(held, tap(`one:${ID}`)); assert.equal(lane(held, "queue").length, 1);
 });
 test("trouble in the vault: put aside for Python, and when nothing works Telegram sends it again", async () => {

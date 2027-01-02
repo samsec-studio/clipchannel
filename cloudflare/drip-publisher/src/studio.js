@@ -58,7 +58,7 @@ li.row { border-top: 1px solid var(--line); } li.row:first-child { border-top: 0
 <body>
 <div class="gate" id="gate"><h1 id="gate-title">Loading your numbers</h1><p class="soft" id="gate-text">One moment.</p></div>
 <main id="app" hidden>
-  <header><div><h1>ClipChannel Studio</h1><p class="soft" id="updated"></p></div><button class="link" id="again" type="button">Refresh</button></header>
+  <header><div><h1>ClipChannel Studio</h1><p class="soft" id="updated"></p></div><div><button class="link" id="watch" type="button">Vault</button> <button class="link" id="again" type="button">Refresh</button></div></header>
   <div class="filters"><div class="seg" id="brand" role="group" aria-label="Brand"></div><div class="seg" id="platform" role="group" aria-label="Platform"></div><div class="seg" id="range" role="group" aria-label="Time"></div></div>
   <p class="note" id="note" hidden></p>
   <section class="kpis" id="kpis"></section>
@@ -175,6 +175,7 @@ li.row { border-top: 1px solid var(--line); } li.row:first-child { border-top: 0
       else if (!D) gate("The numbers did not load", why === 404 ? "No dashboard has been made yet. It is made every morning." : "Check your connection, close this window and open it again."); else $("updated").textContent = "Refresh did not work. Older numbers are shown.";
     }).then(function () { $("app").classList.remove("busy"); });
   }
+  $("watch").onclick = function () { location.href = "/vault" + location.hash; };
   $("again").onclick = load; $("as-table").onclick = function () { table = !table; plot(D.accounts.filter(mine)); };
   if (tg) { tg.ready(); tg.expand(); if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { tg.setHeaderColor("#0b0b0b"); tg.setBackgroundColor("#0b0b0b"); } }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", load); else load();
