@@ -1,5 +1,7 @@
 # Clip Channel
 
+> **All rights reserved. No licence is given.** You may not copy, recreate, change, use, share or sell this project or any part of it without written permission from SamSec Studio. See [LICENSE](LICENSE).
+
 An editor that turns long videos into short vertical clips. It runs on GitHub Actions: it finds footage, picks the best moment, edits it, checks it, and sends a preview to Telegram. **Nothing is posted until the owner taps Approve.**
 
 | Channel | What it posts |
@@ -65,7 +67,7 @@ Never put a key, a cookie or a password in a file that is committed. `.env` and 
 - Footage belongs to its creators. Only use what you have the right to use.
 
 ## Licence
-All rights reserved by SamSec Studio, see [LICENSE](LICENSE). The sounds and fonts below keep their own licences.
+No licence: nobody may copy, recreate, change, use, share or sell this project without written permission from SamSec Studio. The full text is in [LICENSE](LICENSE). The sounds and fonts below keep their own licences.
 
 ## Sound licences
 The sounds in this repository are free for commercial use, no credit needed. They are in `assets/audio/`, names in `library.json`.
