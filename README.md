@@ -67,7 +67,7 @@ Never put a key, a cookie or a password in a file that is committed. `.env` and 
 - Footage belongs to its creators. Only use what you have the right to use.
 
 ## Licence
-No licence: nobody may copy, recreate, change, use, share or sell this project without written permission from SamSec Studio. The full text is in [LICENSE](LICENSE). The sounds and fonts below keep their own licences.
+No licence: nobody may copy, recreate, change, use, share or sell this project without written permission from SamSec Studio. The full text is in [LICENSE](LICENSE). The sounds and fonts below and the [models](tools/models/README.md) keep their own licences.
 
 ## Sound licences
 The sounds in this repository are free for commercial use, no credit needed. They are in `assets/audio/`, names in `library.json`.

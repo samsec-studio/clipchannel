@@ -16,4 +16,4 @@ Third-party files are NOT covered by this notice. They keep their own licences:
 - Sounds in assets/audio/: CC0, except the files made by tools/generate_core_sfx.py
   (sources are listed in README.md)
 - Models in tools/models/: from the OpenCV Zoo (YuNet) and Google MediaPipe,
-  under their own open-source licences
+  under the MIT and Apache 2.0 licences (texts in tools/models/)
