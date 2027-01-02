@@ -38,7 +38,8 @@ jobs:
         run: |                                   # only songs whose licence allows it
           python sound_harvester.py --pull
           timeout 20m python sound_harvester.py --cleared --count 10 || true
-          python sound_harvester.py --verify | head -1
+          python sound_harvester.py --relist
+          python sound_harvester.py --verify > verify.txt || true; head -1 verify.txt; rm -f verify.txt
       - name: Keep the list of songs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -47,7 +48,7 @@ jobs:
           if git diff --cached --quiet; then echo "No new songs."; exit 0; fi
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git commit -q -m "New songs with their licences and beat maps"
-          gh auth setup-git; git pull -q --rebase origin main; git push -q origin HEAD:main
+          gh auth setup-git; git pull -q --rebase --autostash origin main; git push -q origin HEAD:main
       - name: Beat-map and DSP-treat your own tracks (slowed+reverb; no-op if none are present)
         run: python sound_harvester.py --process || true
       - uses: actions/cache/save@v4

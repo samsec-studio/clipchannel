@@ -423,6 +423,16 @@ def pull(songs=True):
     if songs: MANIFEST.write_text(json.dumps(D, ensure_ascii=False), encoding="utf-8")
     print(f"vault: {n} sound files brought here"); return n
 
+def relist():
+    """Songs with a licence that lie in the vault and are missing in config/sounds.json (a cloud run that could not save the list) are written into it again. How many."""
+    import r2
+    T = (r2.get_json("audio-library/library.json") or {}).get("tracks") or {}; G = {}; have = sounds()["tracks"]
+    for k, t in T.items():
+        if t.get("licence") and t["id"] not in have and not t.get("bed"): G.setdefault(t["id"], {})["slowed" if Path(k).stem.endswith("_sr") else "clean"] = t
+    done = [note({"id": i}, made["clean"]["mood"], made) for i, made in G.items() if "clean" in made]
+    if done: keep_vibes({"tracks": T})
+    print(f"list: {len(done)} songs written again"); return len(done)
+
 def verify():
     """Is every song and every effect that config/sounds.json names on this machine and in the vault? Brings or sends what is missing. Returns what is still missing."""
     import r2
@@ -453,6 +463,7 @@ def main():
     ap.add_argument("--url", help="take the sound of this one post"); ap.add_argument("--name", default="", help="its name: used for the file and as a fallback search"); ap.add_argument("--list", help="a JSON list of {url, mood, name}")
     ap.add_argument("--cookies-from-browser", default="", help="only if a link needs a login, e.g. chrome")
     ap.add_argument("--safe", action="store_true", help="only music that may be used with a credit, from config/sound_sources.json")
+    ap.add_argument("--relist", action="store_true", help="writes licensed songs of the vault that are missing in config/sounds.json into it again")
     ap.add_argument("--cleared", action="store_true", help="only songs whose licence allows them in videos (the cloud job)")
     ap.add_argument("--process", action="store_true", help="apply the slowed+reverb+sub-bass DSP to your OWN tracks in assets/audio/trending/ (writes *_sr.mp3)")
     a = ap.parse_args()
@@ -460,6 +471,7 @@ def main():
         import dsp; return dsp._library(yes=True)
     if a.pull: pull(); return 0
     if a.push: push(); return 0
+    if a.relist: relist(); return 0
     if a.verify: return 1 if verify() else 0
     if not (a.yes or a.safe or a.url or a.list) and a.mood not in ("sfx_pack", *PRESETS): return auto(a.count or 6, not a.dry_run, a.mood, a.cleared)
     a.count = a.count or 10
