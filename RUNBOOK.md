@@ -24,6 +24,21 @@ Studio, then **Helpers**. Type their @username, then they press **Start** in the
 | Red run on GitHub | One is fine. The same one three days in a row needs fixing. |
 | The AI answers are used up | Nothing. They come back at 09:00. |
 
+## What happens by itself when something fails
+| Failure | What happens |
+|---|---|
+| Free AI used up for the day | No new clips until 09:00 next morning. Your links and stored footage are kept. |
+| GitHub's timer is late | Cloudflare starts the daily batch at 10:30. |
+| GitHub is down | No new clips. Approved ones still post, because Cloudflare does that. |
+| No approved clip at a posting time | That time is skipped. The next approved clip takes the next time. |
+| A posting time is missed | Posted within 60 minutes, otherwise at the next time. Never a burst of old ones. |
+| YouTube's daily upload limit | The clip waits and goes the next day. |
+| YouTube's free tunnel is down | No YouTube footage. Telegram, Mega, Drive and Reddit carry on. |
+| Telegram login expires | You get a message. Mega and Drive links still work. |
+
+## Check once
+Google Cloud, **OAuth consent screen**: it must say **In production**. In "Testing", YouTube uploads stop after 7 days.
+
 ## To pause
 - **No new clips:** GitHub, Actions, Daily Shorts, the "..." menu, **Disable workflow**.
 - **No posting:** just don't tap Approve. Reject takes an approved clip out of the queue.
