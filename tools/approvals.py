@@ -98,7 +98,8 @@ def youtube_lane(now=None):
         try:
             with tempfile.TemporaryDirectory() as d: yts.upload(r2.get(f"clips/{vid}.mp4", Path(d) / "video.mp4"), q["title"], q["description"], q["tags"], at=f"{youtube_room(channel, when[0]):%Y-%m-%dT%H:%M:%S}+00:00", niche=q["niche"], comment=q.get("comment"), extra={"file": vid, "channel": channel, "search": q.get("search"), **({"launch": when[1]} if when[1] else {})}, features=q.get("features"))
         except (RuntimeError, OSError) as x:
-            if re.search(r"\bsaid 4\d\d\b", str(x)): r2.put_json(key, {**q, "tries": q.get("tries", 0) + 1}); print("youtube: refused, it stays in line")      # a full quota or a login: nothing was uploaded
+            if re.search(r"quota|uploadLimit|rateLimit|dailyLimit|\bsaid 429\b", str(x), re.I): r2.put_json(key, q); print("youtube: the day's limit is reached, it waits for tomorrow")      # not one of its six tries
+            elif re.search(r"\bsaid 4\d\d\b", str(x)): r2.put_json(key, {**q, "tries": q.get("tries", 0) + 1}); print("youtube: refused, it stays in line")      # a full quota or a login: nothing was uploaded
             else: print(f"youtube: stopped in the middle ({type(x).__name__})")
             continue
         finally: yts.TOKEN = before
