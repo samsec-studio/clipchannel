@@ -1,18 +1,19 @@
-// The Mini App page "Add" (user, 2027-01-02): a streamer, a platform, then the link. It is /drop with buttons: the same read() decides what is supported, and the same place in the vault keeps the link (drop.js).
+// The Mini App page "Add" (user, 2027-01-02): a streamer, a platform, then the link; or a scene pack, its brand, where it lies, then the link. It is /drop with buttons: the same read() decides what is supported, and the same place in the vault keeps the link (drop.js).
 import { keep, read, started } from "./drop.js";
 import { NAV, NAV_CSS, NAV_JS } from "./shell.js";
 import LIST from "../../../config/streamers.json" with { type: "json" };
-const NAMES = LIST.streamers.map((q) => q.name), PLATFORMS = { youtube: "YouTube", twitch: "Twitch", reddit: "Reddit" };
-const OTHERS = [[/(^|\.)kick\.com$/, "Kick"], [/(^|\.)tiktok\.com$/, "TikTok"], [/(^|\.)instagram\.com$/, "Instagram"], [/(^|\.)(x|twitter)\.com$/, "X"], [/(^|\.)(facebook\.com|fb\.watch)$/, "Facebook"], [/(^|\.)rumble\.com$/, "Rumble"]];
+const NAMES = LIST.streamers.map((q) => q.name), PLATFORMS = { youtube: "YouTube", twitch: "Twitch", reddit: "Reddit" }, PACKS = { drive: "Google Drive", mega: "Mega", mediafire: "MediaFire", dropbox: "Dropbox", pixeldrain: "Pixeldrain" }, ALL = { ...PLATFORMS, ...PACKS }, BRANDS = ["lumacue", "nearr", "doomroast"];
+const HOSTS = [[/(^|\.)(youtube\.com|youtu\.be)$/, "youtube"], [/(^|\.)twitch\.tv$/, "twitch"], [/(^|\.)(reddit\.com|redd\.it)$/, "reddit"], [/(^|\.)google\.com$/, "drive"], [/(^|\.)mega(\.co)?\.nz$/, "mega"], [/(^|\.)mediafire\.com$/, "mediafire"], [/(^|\.)dropbox\.com$/, "dropbox"], [/(^|\.)pixeldrain\.com$/, "pixeldrain"]];
+const OTHERS = [[/(^|\.)kick\.com$/, "Kick"], [/(^|\.)tiktok\.com$/, "TikTok"], [/(^|\.)instagram\.com$/, "Instagram"], [/(^|\.)(x|twitter)\.com$/, "X"], [/(^|\.)(facebook\.com|fb\.watch)$/, "Facebook"], [/(^|\.)rumble\.com$/, "Rumble"], [/(^|\.)gofile\.io$/, "Gofile"], [/tera(box|share)/, "TeraBox"], [/(^|\.)(wetransfer\.com|we\.tl)$/, "WeTransfer"], [/(^|\.)(1drv\.ms|onedrive\.live\.com)$/, "OneDrive"], [/(^|\.)icloud\.com$/, "iCloud"]];
 const SAFE = { "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store" };
 
 /** The link as drop.js reads it, or { no } with what is wrong with it. */
 export function check(platform, text) {
   const url = String(text || "").trim(); if (!url) return { no: "Paste a link first." }; if (/\s/.test(url)) return { no: "Paste one link only, without other words." };
-  const q = read(url.slice(0, 2000)), want = PLATFORMS[platform];
-  if (!q) { let host = ""; try { host = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.toLowerCase(); } catch { /* no address at all */ } const name = OTHERS.find(([r]) => r.test(host))?.[1]; return { no: name ? `${name} is not supported. Use a YouTube, Twitch or Reddit link.` : `This is not a ${want} link.` }; }
-  const is = q.service || (/youtu/i.test(url) ? "youtube" : /twitch/i.test(url) ? "twitch" : /redd/i.test(url) ? "reddit" : "pack");
-  if (is === "pack") return { no: "That is a scene pack. Send it to the bot with /drop LINK." }; if (is !== platform) return { no: `This is a ${PLATFORMS[is]} link, but you picked ${want}.` };
+  const q = read(url.slice(0, 2000)), want = ALL[platform], ours = PACKS[platform] ? "Google Drive, Mega, MediaFire, Dropbox or Pixeldrain" : "YouTube, Twitch or Reddit";
+  let host = ""; try { host = new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname.toLowerCase(); } catch { /* no address at all */ }
+  if (!q) { const name = OTHERS.find(([r]) => r.test(host))?.[1]; return { no: name ? `${name} is not supported. Use a ${ours} link.` : `This is not a ${want} link.` }; }
+  const is = HOSTS.find(([r]) => r.test(host))?.[1]; if (is !== platform) return { no: `This is a ${ALL[is]} link, but you picked ${want}.${Boolean(PACKS[is]) === Boolean(PACKS[platform]) ? "" : PACKS[is] ? " Go back and choose Scene pack." : " Go back and choose Streamer video."}` };
   return q;
 }
 /** YouTube says for free whether a video is there and what it is called. null: no answer, which stops nothing. */
@@ -33,9 +34,9 @@ export async function add(request, env, enter, now) {
   try {
     if (request.method === "GET") { const [wait, done] = await Promise.all([env.VAULT.list({ prefix: "queue/drops/", limit: 1000 }), env.VAULT.get("state/drops_done.json")]), last = done ? (await done.json()).slice(-5).reverse() : []; return say(200, { waiting: wait.objects.length, last: last.map((q) => ({ who: q.who || "", service: PLATFORMS[q.service] || "Scene pack", said: q.said, at: q.at })) }); }
     let b; try { b = await request.json(); } catch { b = null; }
-    if (!b || !Object.hasOwn(PLATFORMS, b.platform) || b.who && !NAMES.includes(b.who)) return say(400, { error: "not understood" });
+    const pack = Boolean(b && Object.hasOwn(PACKS, b.platform)); if (!b || !pack && !Object.hasOwn(PLATFORMS, b.platform) || !pack && b.who && !NAMES.includes(b.who) || pack && !BRANDS.includes(b.brand)) return say(400, { error: "not understood" });
     const q = check(b.platform, b.url); if (q.no) return say(200, { no: q.no }); const seen = await look(q); if (seen?.gone) return say(200, { no: "YouTube does not show this video. It is private, deleted or the link is wrong." });
-    const { there } = await keep(env, { ...q, brand: "doomroast", channel: "channel_doomroast", now: b.now === true, ...(b.who ? { who: b.who } : {}) }, now), run = b.now === true ? await started(env) : null;
+    const { there } = await keep(env, { ...q, brand: pack ? b.brand : "doomroast", channel: `channel_${pack ? b.brand : "doomroast"}`, label: ALL[b.platform], now: b.now === true, ...(b.who && !pack ? { who: b.who } : {}) }, now), run = b.now === true ? await started(env) : null;
     return say(200, { ok: true, there, title: seen?.title || "", now: run ? run.ok : false, why: run && !run.ok ? run.why : "" });
   } catch (x) { console.log(`a link from the app was not kept (${x.name})`); return say(503, { error: "the vault did not answer" }); }
 }
@@ -65,7 +66,7 @@ ${NAV_CSS}
 </style>
 </head>
 <body>
-<header><div class="bar"><button id="up" type="button" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Add a video</h1></div></header>
+<header><div class="bar"><button id="up" type="button" aria-label="Back" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h1>Add a link</h1></div></header>
 <main>
   <h2 id="ask">Who is in it?</h2><p class="soft" id="hint"></p>
   <input id="search" type="search" placeholder="Search a streamer" aria-label="Search a streamer" autocomplete="off">
@@ -78,36 +79,40 @@ ${NAV}
 <script nonce="__NONCE__">
 (function () {
   "use strict";
-  var tg = window.Telegram && window.Telegram.WebApp, NAMES = ${JSON.stringify(NAMES)}, P = { youtube: ["YouTube", "One video or stream", "https://youtu.be/..."], twitch: ["Twitch", "A clip, not a whole stream", "https://clips.twitch.tv/..."], reddit: ["Reddit", "A post with a video in it", "https://www.reddit.com/r/.../comments/..."] }, step = 0, who = "", platform = "", info = null;
+  var tg = window.Telegram && window.Telegram.WebApp, NAMES = ${JSON.stringify(NAMES)}, P = { youtube: ["YouTube", "One video or stream", "https://youtu.be/..."], twitch: ["Twitch", "A clip, not a whole stream", "https://clips.twitch.tv/..."], reddit: ["Reddit", "A post with a video in it", "https://www.reddit.com/r/.../comments/..."] },
+    K = { drive: ["Google Drive", "A file or folder that anyone with the link can open", "https://drive.google.com/..."], mega: ["Mega", "The whole link, with everything behind the #", "https://mega.nz/folder/...#..."], mediafire: ["MediaFire", "A file or folder", "https://www.mediafire.com/folder/..."], dropbox: ["Dropbox", "One video file, no folder", "https://www.dropbox.com/scl/fi/..."], pixeldrain: ["Pixeldrain", "A file or list", "https://pixeldrain.com/u/..."] },
+    B = { lumacue: ["Lumacue", "Films, anime and sport"], nearr: ["NEARR", "K-drama and couples"], doomroast: ["Doomroast", "Action and funny scenes"] }, step = -1, pack = false, who = "", brand = "", platform = "", info = null;
   ${NAV_JS}
   function $(id) { return document.getElementById(id); } function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; for (var i = 3; i < arguments.length; i++) if (arguments[i]) e.appendChild(arguments[i]); return e; }
   function api(body) { return fetch("/add/api", { method: body ? "POST" : "GET", headers: { Authorization: "tma " + tg.initData, "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined, cache: "no-store" }).then(function (r) { if (!r.ok) throw r.status; return r.json(); }); }
   function row(mark, name, note, act) { var s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), p = document.createElementNS("http://www.w3.org/2000/svg", "path"); s.setAttribute("viewBox", "0 0 24 24"); s.setAttribute("aria-hidden", "true"); p.setAttribute("d", "M9 5l7 7-7 7"); s.appendChild(p); var b = el("button", "", null, el("div", "pic", mark), el("div", "", null, el("div", "name", name), note ? el("div", "soft", note) : null), s); b.type = "button"; b.onclick = act; return el("li", "", null, b); }
   function fill(L) { $("list").replaceChildren.apply($("list"), L); }
-  function names() { var w = $("search").value.trim().toLowerCase(), L = NAMES.filter(function (n) { return n.toLowerCase().indexOf(w) >= 0; }).map(function (n) { return row(n.charAt(0).toUpperCase(), n, "", function () { who = n; go(1); }); }); L.push(row("?", "Somebody else", "The name is taken from the video", function () { who = ""; go(1); })); fill(L); }
-  function news() { var on = step === 0 && info && (info.waiting || info.last.length); $("last").hidden = !on; if (!on) return; $("news").replaceChildren.apply($("news"), (info.waiting ? [el("p", "", info.waiting + (info.waiting === 1 ? " link waits" : " links wait") + " for the next harvest")] : []).concat(info.last.map(function (q) { return el("p", "soft", [q.who, q.service].filter(Boolean).join(", ") + ": " + q.said); }))); }
+  function links() { return pack ? K : P; } function names() { var w = $("search").value.trim().toLowerCase(), L = NAMES.filter(function (n) { return n.toLowerCase().indexOf(w) >= 0; }).map(function (n) { return row(n.charAt(0).toUpperCase(), n, "", function () { who = n; go(1); }); }); L.push(row("?", "Somebody else", "The name is taken from the video", function () { who = ""; go(1); })); fill(L); }
+  function news() { var on = step === -1 && info && (info.waiting || info.last.length); $("last").hidden = !on; if (!on) return; $("news").replaceChildren.apply($("news"), (info.waiting ? [el("p", "", info.waiting + (info.waiting === 1 ? " link waits" : " links wait") + " for the next harvest")] : []).concat(info.last.map(function (q) { return el("p", "soft", [q.who, q.service].filter(Boolean).join(", ") + ": " + q.said); }))); }
   function go(n) {
-    step = n; $("up").hidden = !n || n > 2; if (tg.BackButton && tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { if (n === 1 || n === 2) tg.BackButton.show(); else tg.BackButton.hide(); }
-    $("search").hidden = n !== 0; $("list").hidden = n > 1; $("form").hidden = n !== 2; $("more").hidden = n !== 3; var said = who || "Somebody else";
-    if (n === 0) { $("ask").textContent = "Who is in it?"; $("hint").textContent = "Pick the streamer first."; $("search").value = ""; names(); }
-    if (n === 1) { $("ask").textContent = "Where is the video?"; $("hint").textContent = said; fill(Object.keys(P).map(function (k) { return row(P[k][0].charAt(0), P[k][0], P[k][1], function () { platform = k; go(2); }); })); }
-    if (n === 2) { $("ask").textContent = "Paste the link"; $("hint").textContent = said + " on " + P[platform][0] + ". " + P[platform][1] + "."; $("url").value = ""; $("url").placeholder = P[platform][2]; $("say").textContent = ""; busy(false); $("url").focus(); }
+    step = n; var mid = n >= 0 && n < 3; $("up").hidden = !mid; if (tg.BackButton && tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { if (mid) tg.BackButton.show(); else tg.BackButton.hide(); }
+    $("search").hidden = n !== 0 || pack; $("list").hidden = n > 1; $("form").hidden = n !== 2; $("more").hidden = n !== 3; var said = pack ? n > 0 ? B[brand][0] : "" : who || "Somebody else";
+    if (n === -1) { $("ask").textContent = "What are you adding?"; $("hint").textContent = ""; fill([row("V", "Streamer video", "YouTube, Twitch or Reddit", function () { pack = false; go(0); }), row("S", "Scene pack", "Google Drive, Mega, MediaFire and more", function () { pack = true; go(0); })]); }
+    if (n === 0 && pack) { $("ask").textContent = "For which page?"; $("hint").textContent = "Raw scenes without a logo work best."; fill(Object.keys(B).map(function (k) { return row(B[k][0].charAt(0), B[k][0], B[k][1], function () { brand = k; go(1); }); })); }
+    if (n === 0 && !pack) { $("ask").textContent = "Who is in it?"; $("hint").textContent = "Pick the streamer first."; $("search").value = ""; names(); }
+    if (n === 1) { $("ask").textContent = pack ? "Where is the pack?" : "Where is the video?"; $("hint").textContent = said; var L = links(); fill(Object.keys(L).map(function (k) { return row(L[k][0].charAt(0), L[k][0], L[k][1], function () { platform = k; go(2); }); })); }
+    if (n === 2) { $("ask").textContent = "Paste the link"; $("hint").textContent = said + (pack ? ", " : " on ") + links()[platform][0] + ". " + links()[platform][1] + "."; $("url").value = ""; $("url").placeholder = links()[platform][2]; $("say").textContent = ""; busy(false); $("url").focus(); }
     news(); window.scrollTo(0, 0);
   }
   function busy(on) { $("keep").disabled = $("now").disabled = on; }
   function send(now) {
     busy(true); $("say").textContent = "Checking the link";
-    api({ who: who, platform: platform, url: $("url").value, now: now }).then(function (r) {
+    api({ who: pack ? "" : who, brand: pack ? brand : "", platform: platform, url: $("url").value, now: now }).then(function (r) {
       if (r.no) { busy(false); $("say").textContent = r.no; return; }
-      go(3); $("ask").textContent = r.now ? "Started" : r.there ? "This link waits already" : "Added"; $("hint").textContent = (r.title ? r.title + ". " : "") + (r.now ? "I am looking for the best moments now. Your bot sends you a message when it is done." : (r.why ? r.why + " " : "") + "It is taken first at the next harvest, 04:00 or 17:00."); load();
+      go(3); $("ask").textContent = r.now ? "Started" : r.there ? "This link waits already" : "Added"; $("hint").textContent = (r.title ? r.title + ". " : "") + (r.now ? (pack ? "I am reading the pack now. " : "I am looking for the best moments now. ") + "Your bot sends you a message when it is done." : (r.why ? r.why + " " : "") + "It is taken first at the next harvest, 04:00 or 17:00."); load();
     }).catch(function (why) { if (why === 403) return location.replace("/login" + location.hash); busy(false); $("say").textContent = why === 401 ? "This session has ended. Close this window and open it again from your bot." : "No clear answer came back. Try again: a link is never added twice."; });
   }
   function load() { return api().then(function (d) { info = d; news(); }, function (why) { if (why === 403) location.replace("/login" + location.hash); else if (why === 401) { $("ask").textContent = "This session has ended"; $("hint").textContent = "Close this window and open it again from your bot."; $("list").hidden = $("search").hidden = true; } }); }
-  function up() { if (step === 1 || step === 2) go(step - 1); }
-  document.querySelectorAll("#nav button").forEach(function (b) { b.onclick = function () { if (b.dataset.id === "add") go(0); else to(b.dataset.to); }; }); mark("add");
+  function up() { if (step >= 0 && step < 3) go(step - 1); }
+  document.querySelectorAll("#nav button").forEach(function (b) { b.onclick = function () { if (b.dataset.id === "add") go(-1); else to(b.dataset.to); }; }); mark("add");
   if (!tg || !tg.initData) { $("ask").textContent = "Open this in Telegram"; $("hint").textContent = "Send /studio to your bot, then tap Open Studio."; $("search").hidden = $("nav").hidden = true; return; }
-  $("search").oninput = names; $("up").onclick = up; $("more").onclick = function () { go(0); }; $("form").onsubmit = function (e) { e.preventDefault(); send(false); }; $("now").onclick = function () { send(true); };
-  tg.ready(); tg.expand(); if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { tg.setHeaderColor("#0b0b0b"); tg.setBackgroundColor("#0b0b0b"); tg.BackButton.onClick(up); } go(0); load();
+  $("search").oninput = names; $("up").onclick = up; $("more").onclick = function () { go(-1); }; $("form").onsubmit = function (e) { e.preventDefault(); send(false); }; $("now").onclick = function () { send(true); };
+  tg.ready(); tg.expand(); if (tg.isVersionAtLeast && tg.isVersionAtLeast("6.1")) { tg.setHeaderColor("#0b0b0b"); tg.setBackgroundColor("#0b0b0b"); tg.BackButton.onClick(up); } go(-1); load();
 })();
 </script>
 </body>

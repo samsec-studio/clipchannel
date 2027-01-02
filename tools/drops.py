@@ -1,6 +1,6 @@
 """Links the owner sent to the bot with /drop (user, 2027-01-01): queue/drops/ in the vault, written by the Worker (cloudflare/drip-publisher/src/drop.js). Every job of harvest_vault.yml takes its own kind before anything else.
    python tools/drops.py packs|twitch|reddit|youtube      on GitHub only
-  packs    Mega, MediaFire, Google Drive, Pixeldrain: directly, never through a proxy; the rest of a large folder stays on the list of links (state/mega_sources.json) for later runs
+  packs    Mega, MediaFire, Google Drive, Dropbox files, Pixeldrain: directly, never through a proxy; the rest of a large folder stays on the list of links (state/mega_sources.json) for later runs
   youtube  up to three moments of one video or stream, through the free tunnel; Doomroast only, like Twitch clips and Reddit posts
 A dropped link comes first, but it passes the same checks as everything else: size, marks, story, limits. An item is deleted when its footage lies in the vault or was refused for good; what only failed for the moment gets three tries.
 What became of it stands in state/drops_done.json (the bot's /drop without a link shows the last five). Lines that start with "drops:" hold numbers only: the links are keys and the log is public."""

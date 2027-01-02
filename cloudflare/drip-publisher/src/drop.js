@@ -27,6 +27,7 @@ export function read(url) {
   if (host === "mediafire.com" && /^\/(?:file|folder)\/\w+/.test(path)) return { service: "pack", url: u.href };
   if (host === "drive.google.com" && /^\/(?:file\/|drive\/|open|uc|folderview)/.test(path)) return { service: "pack", url: u.href };
   if (host === "pixeldrain.com" && /^\/[ul]\/\w+/.test(path)) return { service: "pack", url: u.href };
+  if (host === "dropbox.com") return /^\/(?:scl\/fi|s)\/[a-z0-9]{10,40}\/[^/]+$/.test(path) && (path.startsWith("/s/") || /^[a-z0-9]{10,60}$/.test(u.searchParams.get("rlkey") || "")) ? { service: "pack", url: u.href } : { no: "From Dropbox I can take the link of one video file, not of a folder. Copy the whole link." };
   return null;
 }
 
@@ -40,7 +41,7 @@ export function parse(text) {
     if (k === "now" && !url) now = true; else if (BRANDS[k] && !brand) brand = k; else if (!url) url = w; else return { no: "One link at a time, please." };
   }
   if (!url) return { no: "There is no link in it. Like this: /drop lumacue LINK" };
-  const q = read(url); if (!q) return { no: "I can take links from YouTube, Twitch clips, Reddit, Mega, MediaFire, Google Drive and Pixeldrain. If the brand is in it, write doomroast, lumacue or nearr." };
+  const q = read(url); if (!q) return { no: "I can take links from YouTube, Twitch clips, Reddit, Mega, MediaFire, Google Drive, Dropbox and Pixeldrain. If the brand is in it, write doomroast, lumacue or nearr." };
   if (q.no) return q;
   brand ||= q.service === "pack" ? "lumacue" : "doomroast";
   if (q.service !== "pack" && brand !== "doomroast") return { no: `${{ youtube: "YouTube", twitch: "Twitch", reddit: "Reddit" }[q.service]} links go to Doomroast only. ${q.service === "youtube" ? "The free tunnel gives 720p, and " : ""}${brand === "nearr" ? "NEARR" : "Lumacue"} needs scene packs in 1080p or more: send a Mega, MediaFire or Drive link.` };
@@ -74,7 +75,7 @@ async function list(env) {
 export async function keep(env, q, now) {
   const id = await mark(`${q.channel} ${q.url}`), L = (await env.VAULT.list({ prefix: "queue/drops/", limit: 1000 })).objects, there = L.some((o) => o.key.endsWith(`-${id}.json`));
   if (!there) await env.VAULT.put(`queue/drops/${new Date(now).toISOString().slice(0, 19).replace(/[-:]/g, "")}-${id}.json`, JSON.stringify({ id, channel: q.channel, brand: q.brand, service: q.service, url: q.url, ...(q.id ? { ref: q.id } : {}), ...(q.who ? { who: q.who } : {}), at: new Date(now).toISOString() }), { httpMetadata: { contentType: "application/json" } });
-  await env.VAULT.put(`${TELL}${id}.json`, JSON.stringify({ id, at: new Date(now).toISOString(), now: Boolean(q.now), service: q.service, brand: q.brand, ...(q.who ? { who: q.who } : {}), ...(q.reply ? { reply: q.reply } : {}) }));
+  await env.VAULT.put(`${TELL}${id}.json`, JSON.stringify({ id, at: new Date(now).toISOString(), now: Boolean(q.now), service: q.service, brand: q.brand, ...(q.label ? { label: q.label } : {}), ...(q.who ? { who: q.who } : {}), ...(q.reply ? { reply: q.reply } : {}) }));
   return { there };
 }
 /** What became of the links the owner sent, one message for each (user, 2027-01-02). Runs every five minutes; tools/drops.py writes the results. send(text, reply) says whether it arrived. */
@@ -82,7 +83,7 @@ export async function report(env, now, send) {
   const L = (await env.VAULT.list({ prefix: TELL, limit: 100 })).objects; if (!L.length) return; const json = async (k) => { const o = await env.VAULT.get(k); return o ? o.json() : null; };
   const [done, wait] = await Promise.all([json("state/drops_done.json"), env.VAULT.list({ prefix: "queue/drops/", limit: 1000 })]);
   for (const o of L) {
-    const t = await json(o.key); if (!t) continue; const since = Math.floor(Date.parse(t.at) / 1000) * 1000, d = (done || []).findLast((q) => q.id === t.id && Date.parse(q.at) >= since), name = [t.who, SERVICE[t.service]].filter(Boolean).join(", ");
+    const t = await json(o.key); if (!t) continue; const since = Math.floor(Date.parse(t.at) / 1000) * 1000, d = (done || []).findLast((q) => q.id === t.id && Date.parse(q.at) >= since), name = [t.who, t.label || SERVICE[t.service]].filter(Boolean).join(", ");
     if (d) {
       const good = /stored/.test(d.said) && !/^nothing/.test(d.said), why = String(d.said).replace(/^nothing stored: /, "");
       if (await send(good ? `✅ Harvest done (${name}): ${d.said}. The edit comes here with Approve and Reject when it is ready.` : `❌ Harvest done (${name}), but nothing was kept: ${why}.`, t.reply)) await env.VAULT.delete(o.key);

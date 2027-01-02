@@ -1,4 +1,4 @@
-"""Public files and folders on Pixeldrain, MediaFire and Google Drive, beside Mega (user, 2027-01-01). tools/tg_links.py asks here; there is nothing to start by hand.
+"""Public files and folders on Pixeldrain, MediaFire and Google Drive, and single files on Dropbox (user, 2027-01-02; its own dl=1 address, no folders: those come as one zip), beside Mega (user, 2027-01-01). tools/tg_links.py asks here; there is nothing to start by hand.
 Everything goes straight from this machine to the host, never through the paid proxy (the opener below knows no proxy at all), without a login and with none of our keys. Pixeldrain and MediaFire through their own public APIs, a MediaFire file by the address of the download button on its page.
 MediaFire gets an ordinary browser's User-Agent and 3 to 5 seconds of pause between two questions, as the user asked. A captcha, a limit or a locked file is an answer: this program stops there and never looks for a way round it.
 Not here, on purpose: TeraBox (wants an account's cookies) and Gofile (lets only its own web page or a paid account read a folder; a guest token with the page's secret would get past that check)."""
@@ -7,6 +7,7 @@ import tg_links as T
 BROWSER = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"
 PIXEL = re.compile(r"pixeldrain\.com/(?:(u|l)/|api/(file|list)/)([\w-]{8})(?![\w-])")
 FIRE = re.compile(r"mediafire\.com/(?:(file|file_premium|view|download|folder)/|\?)([a-z0-9]{11,15})(?![a-z0-9])")
+BOX = re.compile(r"dropbox\.com/(scl/fi|s)/([a-z0-9]{10,40})/([^/?#\s]+)(?:\?([^#\s]*))?")
 FIRE_API, PIXEL_API = "https://www.mediafire.com/api/1.5/", "https://pixeldrain.com/api/"
 BUTTON = re.compile(r"https://download\d*\.mediafire\.com/[^\s\"'<>]+")
 DEEP, FOLDERS, FILES = 5, 60, 3000                                         # levels, subfolders and files of one MediaFire folder
@@ -17,6 +18,8 @@ def one(url):
     """(service, id, "") of an address on one of these hosts, or None."""
     if q := PIXEL.search(url): return ("pixelfolder" if "l" in (q[1] or "")[:1] or q[2] == "list" else "pixel"), q[3], ""
     if q := FIRE.search(url): return ("mediafirefolder" if q[1] == "folder" else "mediafire"), q[2], ""
+    if q := BOX.search(url):
+        key = re.search(r"(?:^|&)rlkey=([a-z0-9]{10,60})(?:&|$)", q[4] or ""); return None if q[1] == "scl/fi" and not key else ("dropbox", f"{q[1]}/{q[2]}/{q[3]}", key[1] if key else "")
 
 def ask(url, service, extra=None):
     """An open answer, or None when the thing is gone or private. Raises Limit (captcha, too much) and Later (network)."""
@@ -65,6 +68,7 @@ def listing(q):
                     elif deep < DEEP: todo += [(f["folderkey"], f"{way} / {f.get('name')}" if way else str(f.get("name") or ""), deep + 1) for f in d.get("folders") or [] if re.fullmatch(r"[a-z0-9]{11,15}", str(f.get("folderkey")))]
                     if d.get("more_chunks") != "yes": break
         return out[:FILES]
+    if service == "dropbox": A = dropbox(q); return None if A is None else [{**item("dropbox", id_, A[2], A[1]), "link": tuple(q)}]
     if service == "drive": A = drive(id_); return None if A is None else [item("drive", id_, A[2], A[1])]
     if service == "drivefolder": L = T.inside(q); return None if L is None else [item("drive", k[1], n.rsplit("/", 1)[-1], 0, " / ".join(n.split("/")[:-1])) for k, n in L]
 
@@ -76,10 +80,18 @@ def drive(id_):
     if "text/html" in kind or not size.isdigit(): raise T.Later("private or over Google's limit")
     found = re.search(r"filename\*=UTF-8''([^;]+)", said) or re.search(r'filename="?([^";]+)', said); return url, int(size), urllib.parse.unquote(found[1]).strip() if found else ""
 
+def dropbox(q):
+    """(address, size, name) of a public file on Dropbox, or None: dl=1 gives the file itself, a page instead means it is gone or private."""
+    _, id_, key = q; url = f"https://www.dropbox.com/{urllib.parse.quote(id_, safe='/%')}?" + (f"rlkey={key}&" if key else "") + "dl=1"; r = ask(url, "dropbox")
+    if r is None: return None
+    with r: kind, size = r.headers.get("Content-Type", ""), r.headers.get("Content-Length") or ""
+    return None if "text/html" in kind or not size.isdigit() else (url, int(size), urllib.parse.unquote(id_.rsplit("/", 1)[-1]))
+
 def address(q):
     """(address of the bytes, size) of one file, or None when it is gone. MediaFire's address comes from the button on the file's page and works for a few hours only."""
     service, id_, _ = q
     if service == "drive": A = drive(id_); return A and A[:2]
+    if service == "dropbox": A = dropbox(q); return A and A[:2]
     L = listing(q)
     if not L: return None
     if service == "pixel": return f"{PIXEL_API}file/{id_}?download", L[0]["size"]
