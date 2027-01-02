@@ -50,12 +50,12 @@ export function parse(text) {
 
 const mark = async (s) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)))].slice(0, 5).map((b) => b.toString(16).padStart(2, "0")).join("");
 
-/** Starts harvest_vault.yml for the dropped links alone. GITHUB_DISPATCH_TOKEN: a fine-grained token for this one repository with "Actions: read and write" and nothing else. */
-async function start(env) {
+/** Starts youtube_links.yml when all links are of YouTube (tube), else harvest_vault.yml for the dropped links alone. GITHUB_DISPATCH_TOKEN: a fine-grained token for this one repository with "Actions: read and write" and nothing else. */
+async function start(env, tube) {
   if (!env.GITHUB_DISPATCH_TOKEN) return "none";
   const key = String(env.GITHUB_DISPATCH_TOKEN).match(/(?:github_pat|gh[a-z])_\w+/)?.[0]; if (!key) return "form";      // a paste can bring blanks or other characters along
   try {
-    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/harvest_vault.yml/dispatches`, { method: "POST", headers: { Authorization: `Bearer ${key}`, Accept: "application/vnd.github+json", "User-Agent": "clip-engine", "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main", inputs: { only: "drops" } }) });
+    const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/${tube ? "youtube_links" : "harvest_vault"}.yml/dispatches`, { method: "POST", headers: { Authorization: `Bearer ${key}`, Accept: "application/vnd.github+json", "User-Agent": "clip-engine", "Content-Type": "application/json" }, body: JSON.stringify({ ref: "main", ...(tube ? {} : { inputs: { only: "drops" } }) }) });
     if (!r.ok) console.log(`drop: GitHub said ${r.status}`); return r.ok ? "started" : String(r.status);
   } catch { console.log("drop: GitHub did not answer"); return "silent"; }
 }
@@ -74,16 +74,51 @@ async function list(env) {
 /** Keeps one link in the vault, once. q: { channel, brand, service, url, id?, who? }. */
 export async function keep(env, q, now) {
   const id = await mark(`${q.channel} ${q.url}`), L = (await env.VAULT.list({ prefix: "queue/drops/", limit: 1000 })).objects, there = L.some((o) => o.key.endsWith(`-${id}.json`));
-  if (!there) await env.VAULT.put(`queue/drops/${new Date(now).toISOString().slice(0, 19).replace(/[-:]/g, "")}-${id}.json`, JSON.stringify({ id, channel: q.channel, brand: q.brand, service: q.service, url: q.url, ...(q.id ? { ref: q.id } : {}), ...(q.who ? { who: q.who } : {}), at: new Date(now).toISOString() }), { httpMetadata: { contentType: "application/json" } });
-  await env.VAULT.put(`${TELL}${id}.json`, JSON.stringify({ id, at: new Date(now).toISOString(), now: Boolean(q.now), service: q.service, brand: q.brand, ...(q.label ? { label: q.label } : {}), ...(q.who ? { who: q.who } : {}), ...(q.reply ? { reply: q.reply } : {}) }));
+  if (!there || q.trend) await env.VAULT.put(there ? L.find((o) => o.key.endsWith(`-${id}.json`)).key : `queue/drops/${new Date(now).toISOString().slice(0, 19).replace(/[-:]/g, "")}-${id}.json`, JSON.stringify({ id, channel: q.channel, brand: q.brand, service: q.service, url: q.url, ...(q.id ? { ref: q.id } : {}), ...(q.who ? { who: q.who } : {}), ...(q.trend ? { trend: true } : {}), at: new Date(now).toISOString() }), { httpMetadata: { contentType: "application/json" } });
+  await env.VAULT.put(`${TELL}${id}.json`, JSON.stringify({ id, at: new Date(now).toISOString(), now: Boolean(q.now), ...(q.trend ? { trend: true } : {}), service: q.service, brand: q.brand, ...(q.label ? { label: q.label } : {}), ...(q.who ? { who: q.who } : {}), ...(q.reply ? { reply: q.reply } : {}), ...(q.batch ? { batch: q.batch } : {}) }));
   return { there };
 }
+/** Links that were sent together get one message, when each of them was finished or tried. Those that still wait speak for themselves later. */
+async function together(env, now, send, M, done, objects, json) {
+  let clips = 0, good = 0; const why = new Map(), wait = new Map(), late = [], add = (m, k) => m.set(k, (m.get(k) || 0) + 1), list = (m) => [...m].map(([k, n]) => (n > 1 ? `${k} (${n})` : k)).join(", ");
+  for (const { key, t } of M) {
+    const since = Math.floor(Date.parse(t.at) / 1000) * 1000, d = done.findLast((q) => q.id === t.id && Date.parse(q.at) >= since), k = objects.find((q) => q.key.endsWith(`-${t.id}.json`))?.key;
+    if (d) { const n = /stored/.test(d.said) && !/^nothing/.test(d.said); if (n) { good++; clips += parseInt(d.said, 10) || 1; } else add(why, d.said.replace(/^nothing stored: /, "")); continue; }
+    const q = k ? await json(k) : null; if (q?.tried && Date.parse(q.tried) >= since) add(wait, q.last); else if (t.now && now - since > SLOW) add(wait, "the harvest on GitHub did not finish"); else return; if (k) late.push([key, t]);
+  }
+  const bad = [...why.values()].reduce((a, b) => a + b, 0), rest = [...wait.values()].reduce((a, b) => a + b, 0), trend = M.some((q) => q.t.trend);
+  const text = [`${good ? "✅" : rest ? "⏳" : "❌"} ${M.length} links: ${clips} clip${clips === 1 ? "" : "s"} stored.`, good ? `• ${good} link${good > 1 ? "s" : ""} brought footage. ${trend ? "They are edited before all others and come here for your tap." : "The edits come here with Approve and Reject when they are ready."}` : "", bad ? `• ${bad} gave nothing: ${list(why)}` : "", rest ? `• ${rest} wait for the next harvest: ${list(wait)}` : ""].filter(Boolean).join("\n");
+  if (!(await send(text, M[0].t.reply))) return; const stay = new Set(late.map(([k]) => k));
+  for (const [key, { batch, ...t }] of late) await env.VAULT.put(key, JSON.stringify({ ...t, late: true })); for (const { key } of M) if (!stay.has(key)) await env.VAULT.delete(key);
+}
+
+export const MOST = 10;
+/** Links pasted without a command, or after /yt: { links, bad, trend } or null when the message is something else. Only YouTube, Twitch clips and Reddit posts; packs need their page, so they stay with /drop. */
+export function pasted(text) {
+  const t = String(text || "").trim(), yt = /^\/yt(?:@\w+)?(?:\s|$)/i.test(t); if (!yt && t.startsWith("/")) return null;
+  const words = t.replace(/^\/yt(?:@\w+)?/i, "").split(/[\s,]+/).filter(Boolean), links = [], bad = [], seen = new Set();
+  for (const w of words) { if (!/^(?:https?:\/\/)?(?:[\w-]+\.)+[a-z]{2,}\//i.test(w)) continue; const q = read(w); if (!q || q.no || q.service === "pack") bad.push(q?.no || (q ? "For a scene pack write /drop LINK, or use Add in Studio." : "One link is not from YouTube, Twitch or Reddit.")); else if (!seen.has(q.url)) { seen.add(q.url); links.push(q); } }
+  return yt || links.length ? { links, bad, trend: words.some((w) => /^#?trend(?:ing)?[:!]?$/i.test(w)) } : null;
+}
+/** Keeps several links and starts the harvest. more: { who, trend, now, reply }. Returns { kept, over, run }. */
+export async function many(env, links, now, more = {}) {
+  const L = links.slice(0, MOST), batch = L.length > 1 ? (await mark(L.map((q) => q.url).join(" ") + now)) : ""; for (const q of L) await keep(env, { ...q, ...more, brand: "doomroast", channel: "channel_doomroast", batch }, now);
+  return { kept: L.length, over: links.length - L.length, run: more.now ? await started(env, L.every((q) => q.service === "youtube")) : null };
+}
+export async function paste(env, p, now, reply) {
+  if (!p.links.length) return p.bad.length ? [...new Set(p.bad)].join("\n") : `Paste up to ${MOST} YouTube links in one message. Write trend in front when they have to be edited and posted first.`;
+  const r = await many(env, p.links, now, { trend: p.trend, now: true, reply }), n = `${r.kept} link${r.kept > 1 ? "s" : ""}`;
+  return [`📥 ${n} for DOOMROAST${p.trend ? ", as a trend" : ""}. ${r.run.ok ? "Harvesting now, I tell you here when it is done." : `They wait for the next harvest. ${r.run.why}`}`, r.over ? `Only ${MOST} at a time: ${r.over} left out.` : "", p.bad.length ? `${p.bad.length} not taken: ${[...new Set(p.bad)].join(" ")}` : ""].filter(Boolean).join("\n");
+}
+
 /** What became of the links the owner sent, one message for each (user, 2027-01-02). Runs every five minutes; tools/drops.py writes the results. send(text, reply) says whether it arrived. */
 export async function report(env, now, send) {
   const L = (await env.VAULT.list({ prefix: TELL, limit: 100 })).objects; if (!L.length) return; const json = async (k) => { const o = await env.VAULT.get(k); return o ? o.json() : null; };
   const [done, wait] = await Promise.all([json("state/drops_done.json"), env.VAULT.list({ prefix: "queue/drops/", limit: 1000 })]);
-  for (const o of L) {
-    const t = await json(o.key); if (!t) continue; const since = Math.floor(Date.parse(t.at) / 1000) * 1000, d = (done || []).findLast((q) => q.id === t.id && Date.parse(q.at) >= since), name = [t.who, t.label || SERVICE[t.service]].filter(Boolean).join(", ");
+  const T = (await Promise.all(L.map(async (o) => ({ key: o.key, t: await json(o.key) })))).filter((q) => q.t), many = Map.groupBy(T.filter((q) => q.t.batch), (q) => q.t.batch);
+  for (const M of many.values()) await together(env, now, send, M, done || [], wait.objects, json);
+  for (const { key, t } of T.filter((q) => !q.t.batch)) {
+    const o = { key }, since = Math.floor(Date.parse(t.at) / 1000) * 1000, d = (done || []).findLast((q) => q.id === t.id && Date.parse(q.at) >= since), name = [t.who, t.label || SERVICE[t.service]].filter(Boolean).join(", ");
     if (d) {
       const good = /stored/.test(d.said) && !/^nothing/.test(d.said), why = String(d.said).replace(/^nothing stored: /, "");
       if (await send(good ? `✅ Harvest done (${name}): ${d.said}. The edit comes here with Approve and Reject when it is ready.` : `❌ Harvest done (${name}), but nothing was kept: ${why}.`, t.reply)) await env.VAULT.delete(o.key);
@@ -94,12 +129,12 @@ export async function report(env, now, send) {
   }
 }
 /** Starts the harvest of the kept links: { ok, why }. */
-export async function started(env) { const said = await start(env); return { ok: said === "started", why: said === "started" ? "" : WHY[said] || `GitHub did not let me start it right now (code ${said}).` }; }
+export async function started(env, tube = false) { const said = await start(env, tube); return { ok: said === "started", why: said === "started" ? "" : WHY[said] || `GitHub did not let me start it right now (code ${said}).` }; }
 
 /** The answer to a /drop message, or null when it is none. */
 export async function drop(env, text, now, reply) {
   const q = parse(text); if (!q) return null; if (q.list) return list(env); if (q.no) return q.no;
   const BRAND = q.brand.toUpperCase(), { there } = await keep(env, { ...q, reply }, now);
   const queued = `${there ? "Already queued" : "Queued"} for ${BRAND} — ${NEXT}`; if (!q.now) return queued;
-  const run = await started(env); return run.ok ? `Harvesting now... (${BRAND}) I tell you here when it is done.` : `${queued}. ${run.why}`;
+  const run = await started(env, q.service === "youtube"); return run.ok ? `Harvesting now... (${BRAND}) I tell you here when it is done.` : `${queued}. ${run.why}`;
 }

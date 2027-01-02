@@ -179,7 +179,7 @@ def deliver(video, meta, about=None):
     rest = meta["caption"].split("\n\n", 1)[1:]; meta = {**meta, "caption": mixer.with_credit("\n\n".join([meta["instagram"], *(meta[k] for k in ("debate", "wave", "cta") if meta.get(k)), *rest]), video)}   # the song's credit goes with it
     with tempfile.TemporaryDirectory() as d:
         cover = cover_maker.lock(video); vid = meta["id"]; r2.put(f"clips/{vid}.mp4", insta.ready_copy(video, d))
-    record = {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series", "search", "receipt") if meta.get(k)}, "thumb_offset": cover, "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}; r2.put_json(f"clips/{vid}.json", record)
+    record = {**{k: meta[k] for k in ("id", "channel", "kind", "title", "caption", "credit")}, **{k: meta[k] for k in ("youtube_title", "tiktok", "comment", "series", "search", "receipt") if meta.get(k)}, "thumb_offset": cover, **({"trend": True} if vid in first() else {}), "features": about or {}, "made": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}; r2.put_json(f"clips/{vid}.json", record)
     import golden, patterns, remaster
     if meta.get("package"): remaster.keep(meta["package"], words, about.get("hook") or meta["title"])      # its footage stays, for a remaster of a winner
     f = meta.get("footage") or {}; patterns.remember(vid, {"channel": meta["channel"], "source": f.get("channel"), "query": f.get("query"), "video": f.get("video"), "title": f.get("from"), "line": meta.get("title"), "look": meta.get("kind"), "length": about.get("length") if isinstance(about, dict) else None, "golden": {k: v for k, v in golden.said(video).items() if k in ("score", *golden.MARKS)}})      # so that a tap on Reject knows what to blame
@@ -229,10 +229,18 @@ def waiting(channel):
     """The packages of an account. Its single shots (raw/<channel>/shots/, tools/shot_slicer.py) are footage, not packages."""
     return [q for q in r2.listing(f"raw/{channel}/") if q[0].endswith(".tar")]
 
+FIRST, HELD = "state/first.json", 4                                       # clips of a trend (tools/drops.py); hours for which a package that is being drawn belongs to that run alone
+def first(now=None):
+    """{id: {"at", "drawing"}} of the last two weeks."""
+    now = now or datetime.now(timezone.utc); return {k: v for k, v in (r2.get_json(FIRST) or {}).items() if datetime.fromisoformat(v["at"]) > now - timedelta(days=14)}
+def put_first(keys, drawing):
+    """These packages are drawn before all others. drawing: this very run draws them, so the daily batch leaves them alone meanwhile."""
+    r2.put_json(FIRST, {**first(), **{Path(k).stem: {"at": datetime.now(timezone.utc).isoformat(timespec="seconds"), "drawing": drawing} for k in keys}})
+
 def today():
-    """The packages for one run, oldest first: at most keep() for each account."""
-    out = []
-    for c in CHANNELS: out += [{"key": k, "channel": c} for k, _, _ in sorted(waiting(c), key=lambda q: q[2])[:keep(c)]]
+    """The packages for one run: those of a trend, then the oldest first, at most keep() for each account."""
+    out = []; T = first(); busy = {k for k, v in T.items() if v.get("drawing") and datetime.fromisoformat(v["at"]) > datetime.now(timezone.utc) - timedelta(hours=HELD)}
+    for c in CHANNELS: out += [{"key": k, "channel": c} for k, _, _ in sorted((q for q in waiting(c) if Path(q[0]).stem not in busy), key=lambda q: (Path(q[0]).stem not in T, q[2]))[:keep(c)]]
     return out
 
 def prune(now=None):

@@ -87,21 +87,35 @@ def tried(key, q, why):
     """The link waits on; the Worker tells the owner why it did not work this time (report() in drop.js)."""
     r2.put_json(key, {**q, "last": why[:120], "tried": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())})
 
+def trend(keys, drawn):
+    """New packages of a trend go before all others. In youtube_links.yml (TREND_DRAW) the first few are drawn at once: their keys go to the next job. Returns how many that are by now."""
+    import vault
+    now = keys[:max(0, int(os.environ.get("TREND_DRAW") or 0) - len(drawn))]; drawn += now
+    if now: vault.put_first(now, True)
+    if keys[len(now):]: vault.put_first(keys[len(now):], False)
+    if now and (f := os.environ.get("GITHUB_OUTPUT")):
+        with open(f, "a", encoding="utf-8") as o: o.write("first=" + json.dumps([{"key": k, "channel": k.split("/")[1]} for k in drawn]) + "\nany=true\n")      # the last line counts
+
 def run(what):
     import auto_director as brain, visual_director
-    L = waiting(SERVICE[what]); end = time.time() + 60 * MINUTES[what]; done = stored = 0
+    L = sorted(waiting(SERVICE[what]), key=lambda q: not q[1].get("trend")); end = time.time() + 60 * float(os.environ.get("DROPS_MINUTES") or MINUTES[what]); done = stored = 0; drawn = []
     if not L: print(f"drops: {what}: none waiting"); return 0
     if not brain.awake(): [tried(k, q, "the free AI answers of today are used up") for k, q in L]; print(f"drops: {what}: {len(L)} wait, {brain.ASLEEP}"); return 0
     visual_director.LOOKS = 1                                              # as in every harvest: the finished video is looked at three times
-    for k, q in L:
-        if time.time() > end: break
+    for i, (k, q) in enumerate(L):
+        if time.time() > end: [tried(k, q, "there was no time left in this run") for k, q in L[i:]]; break
+        sent = sys.modules["fetch_vault"].SENT if what in ("youtube", "twitch") and "fetch_vault" in sys.modules else []; had = len(sent)
         try: text = {"packs": packs, "twitch": twitch, "reddit": reddit, "youtube": youtube}[what](q)
-        except Wait as x: tried(k, q, str(x) or "a limit of the day is reached"); continue
+        except Wait as x:
+            tried(k, q, str(x) or "a limit of the day is reached")
+            if what != "youtube": continue
+            [tried(k, q, str(x)) for k, q in L[i + 1:]]; break             # each further question would only make YouTube's pause longer
         except Exception as x:                                             # one bad link never stops the others or the harvest after it
             q["tries"] = q.get("tries", 0) + 1; print(f"  a link failed ({type(x).__name__}), try {q['tries']}", flush=True)
             import outcome
             if q["tries"] < TRIES: tried(k, q, outcome.public(x)); continue
             text = "it failed three times: " + outcome.public(x)
+        if q.get("trend") and what in ("youtube", "twitch") and (new := sys.modules["fetch_vault"].SENT[had:]): trend(list(new), drawn)
         r2.put_json(DONE, [*(r2.get_json(DONE) or []), {"id": q.get("id"), "brand": q["channel"].removeprefix("channel_"), "service": q["service"], **({"who": q["who"]} if streamer(q) else {}), "said": text[:160], "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}][-200:])
         r2.delete(k); done += 1; stored += not text.startswith(("nothing", "it ", "this ", "the link")) and "stored" in text
     print(f"drops: {what}: {len(L)} waited, {stored} brought footage, {done - stored} gave nothing, {len(L) - done} stay for the next run", flush=True); return stored

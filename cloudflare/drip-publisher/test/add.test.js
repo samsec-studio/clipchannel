@@ -19,7 +19,7 @@ test("kept once, with the streamer, for Doomroast", async () => {
 });
 test("a dead video is refused, a silent YouTube stops nothing, start now says what happened", async () => {
   let w = world(404); const b = { who: "Speed", platform: "youtube", url: YT, now: true }; assert.match((await w.go(b)).no, /private, deleted/); assert.equal(w.f.size, 0); w = world(500); assert.equal((await w.go(b)).ok, true); assert.match((await w.go(b)).why, /not set yet/);
-  w = world(200, { GITHUB_DISPATCH_TOKEN: "github_pat_abc" }); assert.equal((await w.go(b)).now, true); assert.match(w.calls.at(-1).url, /harvest_vault\.yml\/dispatches$/); assert.equal((await world(200, { broken: true }).go(b)).status, 503);
+  w = world(200, { GITHUB_DISPATCH_TOKEN: "github_pat_abc" }); assert.equal((await w.go(b)).now, true); assert.match(w.calls.at(-1).url, /youtube_links\.yml\/dispatches$/); assert.equal((await world(200, { broken: true }).go(b)).status, 503);
 });
 test("only the owner, and a page without data", async () => {
   const w = world(); assert.equal((await w.go({ platform: "youtube", url: YT }, "stranger")).status, 403); assert.equal((await w.go(null, "")).status, 401); assert.equal(w.f.size, 0);
@@ -29,4 +29,9 @@ test("scene packs: every host, for the picked page", async () => {
   const key = "k".repeat(22), L = { drive: "https://drive.google.com/drive/folders/1aaaaaaaaaaaaaaaaaaaaaaa?usp=sharing", mega: `https://mega.nz/folder/abcdefgh#${key}`, mediafire: "https://www.mediafire.com/folder/abc123/x", dropbox: "https://www.dropbox.com/scl/fi/abcdefghijklmno/Scene%201.mp4?rlkey=abcdefghijklmno&dl=0", pixeldrain: "https://pixeldrain.com/l/abcdefgh" }, { f, go, calls } = world();
   for (const [platform, url] of Object.entries(L)) assert.equal((await go({ platform, brand: "nearr", url })).ok, true, platform); const q = [...f].filter(([k]) => k.startsWith("queue/")).map(([, v]) => JSON.parse(v)); assert.equal(q.length, 5); assert.ok(q.every((x) => x.channel === "channel_nearr" && x.service === "pack" && !x.who)); assert.equal(calls.length, 0);
   assert.ok([...f].some(([k, v]) => k.includes("drops_tell") && JSON.parse(v).label === "Dropbox")); for (const b of [{}, { brand: "x" }]) assert.equal((await go({ platform: "mega", url: L.mega, ...b })).status, 400);
+});
+test("ten links at once, as a trend; one wrong link stops them all", async () => {
+  const w = world(200, { GITHUB_DISPATCH_TOKEN: "github_pat_abc" }), L = Array.from({ length: 10 }, (_, i) => `https://youtu.be/abcdefghij${i}`), b = { who: "Speed", platform: "youtube", now: true, trend: true }, kept = () => [...w.f].filter(([k]) => k.startsWith("queue/")).map(([, v]) => JSON.parse(v));
+  assert.match((await w.go({ ...b, url: [...L, YT].join("\n") })).no, /^At most 10 .* 11\./); assert.match((await w.go({ ...b, url: `${L[0]}\n${TW}` })).no, /^Link 2: This is a Twitch link/); assert.equal(w.f.size, 0);
+  const r = await w.go({ ...b, url: L.join("\n") }); assert.deepEqual([r.ok, r.count, r.now], [true, 10, true]); assert.equal(kept().length, 10); assert.ok(kept().every((q) => q.trend && q.who === "Speed")); assert.equal(w.calls.filter((c) => c.url.includes("dispatches")).length, 1); assert.equal((await world(404).go({ ...b, url: L.join(" ") })).ok, undefined);
 });

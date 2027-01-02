@@ -99,3 +99,6 @@ test("the buttons in the app do what the buttons in the chat do", async () => {
   assert.deepEqual(lane(e, "inbox").map((k) => [read(e, k).note, read(e, k).reason]), [["like", undefined], ["reject", null], ["reject", no.reasons[0].id]]); assert.equal((await go({ do: "approve" }, NOW + 4)).said, "queued"); assert.deepEqual(lanes(), [1, 1, 1]);
   e.PREVIEW_ONLY = "true"; await go({ do: "reject" }, NOW + 5); assert.equal((await go({ do: "approve" }, NOW + 6)).said, "preview"); assert.deepEqual(lanes(), [0, 0, 0]); assert.equal((await go({ clip: "f".repeat(16), do: "reject" })).said, "gone"); assert.equal(calls.length, 0);
 });
+test("a clip of a trend goes before the others that wait", async () => {
+  net(); const B = { ...A, id: "b".repeat(16), title: "hot", trend: true }, e = ENV({ ...clip(A), ...clip(B) }); await approve(e, ID, NOW); await approve(e, B.id, NOW + 9e6); for (const l of ["tiktok", "youtube", "queue"]) { const L = lane(e, l).sort(); assert.ok(L[0].endsWith(`/20000110T123000_${B.id}.json`), L[0]); assert.equal(read(e, L[0]).approved, "2027-01-10T12:30:00Z"); }
+});

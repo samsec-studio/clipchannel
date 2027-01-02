@@ -1,5 +1,5 @@
 // The Mini App page "Add" (user, 2027-01-02): a streamer, a platform, then the link; or a scene pack, its brand, where it lies, then the link. It is /drop with buttons: the same read() decides what is supported, and the same place in the vault keeps the link (drop.js).
-import { keep, read, started } from "./drop.js";
+import { MOST, keep, many, read, started } from "./drop.js";
 import { NAV, NAV_CSS, NAV_JS } from "./shell.js";
 import LIST from "../../../config/streamers.json" with { type: "json" };
 const NAMES = LIST.streamers.map((q) => q.name), PLATFORMS = { youtube: "YouTube", twitch: "Twitch", reddit: "Reddit" }, PACKS = { drive: "Google Drive", mega: "Mega", mediafire: "MediaFire", dropbox: "Dropbox", pixeldrain: "Pixeldrain" }, ALL = { ...PLATFORMS, ...PACKS }, BRANDS = ["lumacue", "nearr", "doomroast"];
@@ -35,8 +35,15 @@ export async function add(request, env, enter, now) {
     if (request.method === "GET") { const [wait, done] = await Promise.all([env.VAULT.list({ prefix: "queue/drops/", limit: 1000 }), env.VAULT.get("state/drops_done.json")]), last = done ? (await done.json()).slice(-5).reverse() : []; return say(200, { waiting: wait.objects.length, last: last.map((q) => ({ who: q.who || "", service: PLATFORMS[q.service] || "Scene pack", said: q.said, at: q.at })) }); }
     let b; try { b = await request.json(); } catch { b = null; }
     const pack = Boolean(b && Object.hasOwn(PACKS, b.platform)); if (!b || !pack && !Object.hasOwn(PLATFORMS, b.platform) || !pack && b.who && !NAMES.includes(b.who) || pack && !BRANDS.includes(b.brand)) return say(400, { error: "not understood" });
+    const words = String(b.url || "").split(/\s+/).filter(Boolean);
+    if (!pack && words.length > 1) {                                       // several videos at once
+      if (words.length > MOST) return say(200, { no: `At most ${MOST} links at a time. These are ${words.length}.` });
+      const L = words.map((w) => check(b.platform, w)), wrong = L.findIndex((q) => q.no); if (wrong >= 0) return say(200, { no: `Link ${wrong + 1}: ${L[wrong].no}` });
+      const gone = (await Promise.all(L.map(look))).findIndex((s) => s?.gone); if (gone >= 0) return say(200, { no: `Link ${gone + 1}: YouTube does not show this video. It is private, deleted or the link is wrong.` });
+      const r = await many(env, [...new Map(L.map((q) => [q.url, q])).values()], now, { now: b.now === true, trend: b.trend === true, label: ALL[b.platform], ...(b.who ? { who: b.who } : {}) }); return say(200, { ok: true, count: r.kept, now: Boolean(r.run?.ok), why: r.run && !r.run.ok ? r.run.why : "" });
+    }
     const q = check(b.platform, b.url); if (q.no) return say(200, { no: q.no }); const seen = await look(q); if (seen?.gone) return say(200, { no: "YouTube does not show this video. It is private, deleted or the link is wrong." });
-    const { there } = await keep(env, { ...q, brand: pack ? b.brand : "doomroast", channel: `channel_${pack ? b.brand : "doomroast"}`, label: ALL[b.platform], now: b.now === true, ...(b.who && !pack ? { who: b.who } : {}) }, now), run = b.now === true ? await started(env) : null;
+    const { there } = await keep(env, { ...q, brand: pack ? b.brand : "doomroast", channel: `channel_${pack ? b.brand : "doomroast"}`, label: ALL[b.platform], now: b.now === true, trend: !pack && b.trend === true, ...(b.who && !pack ? { who: b.who } : {}) }, now), run = b.now === true ? await started(env, b.platform === "youtube") : null;
     return say(200, { ok: true, there, title: seen?.title || "", now: run ? run.ok : false, why: run && !run.ok ? run.why : "" });
   } catch (x) { console.log(`a link from the app was not kept (${x.name})`); return say(503, { error: "the vault did not answer" }); }
 }
@@ -58,6 +65,7 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.7; strok
 header { position: sticky; top: 0; z-index: 2; background: var(--page); padding: calc(8px + var(--top)) 12px 8px; border-bottom: 1px solid var(--line); } .bar { display: flex; align-items: center; gap: 4px; min-height: 44px; } .bar h1 { font-size: 18px; font-weight: 650; } #up { width: 44px; height: 44px; display: grid; place-content: center; } #up svg { width: 22px; height: 22px; }
 main { padding: 16px 12px 0; } h2 { font-size: 22px; line-height: 1.2; letter-spacing: -.01em; margin: 2px 4px 4px; } #hint { padding: 0 4px 14px; }
 input { width: 100%; height: 50px; border: 0; border-radius: 12px; background: var(--card); padding: 0 14px; font-size: 16px; } #search { margin-bottom: 8px; }
+textarea { display: block; width: 100%; min-height: 76px; max-height: 260px; resize: none; border: 0; border-radius: 12px; background: var(--card); color: inherit; padding: 14px; font: inherit; font-size: 16px; overflow-wrap: anywhere; } #hot { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 4px; } #hot input { width: 22px; height: 22px; accent-color: var(--ink); }
 ul { list-style: none; padding: 0; } li > button { display: grid; grid-template-columns: 44px minmax(0, 1fr) 20px; align-items: center; gap: 12px; width: 100%; min-height: 60px; text-align: left; padding: 8px 4px; border-radius: 12px; } li > button:active { background: var(--card); } li svg { width: 18px; height: 18px; color: #5c5c5c; }
 .pic { width: 44px; height: 44px; display: grid; place-content: center; border-radius: 50%; background: var(--card); color: var(--soft); font-weight: 600; } .name { font-weight: 550; }
 #say { padding: 12px 4px; min-height: 44px; overflow-wrap: anywhere; } .main, .plain { width: 100%; min-height: 50px; border-radius: 12px; font-weight: 600; } .main { background: var(--ink); color: var(--page); } .plain { background: var(--raised); margin-top: 10px; }
@@ -71,7 +79,7 @@ ${NAV_CSS}
   <h2 id="ask">Who is in it?</h2><p class="soft" id="hint"></p>
   <input id="search" type="search" placeholder="Search a streamer" aria-label="Search a streamer" autocomplete="off">
   <ul id="list"></ul>
-  <form id="form" hidden><input id="url" type="text" inputmode="url" aria-label="Link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="2000"><p id="say" role="status"></p><button class="main" id="keep" type="submit">Add</button><button class="plain" id="now" type="button">Add and start now</button></form>
+  <form id="form" hidden><textarea id="url" rows="2" inputmode="url" aria-label="Link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="4000"></textarea><label id="hot" hidden><input id="trend" type="checkbox"><span>It is a trend: edit and post it first</span></label><p id="say" role="status"></p><button class="main" id="keep" type="submit">Add</button><button class="plain" id="now" type="button">Add and start now</button></form>
   <button class="main" id="more" type="button" hidden>Add another</button>
   <section id="last" hidden><h3>Your last links</h3><div id="news"></div></section>
 </main>
@@ -96,15 +104,15 @@ ${NAV}
     if (n === 0 && pack) { $("ask").textContent = "For which page?"; $("hint").textContent = "Raw scenes without a logo work best."; fill(Object.keys(B).map(function (k) { return row(B[k][0].charAt(0), B[k][0], B[k][1], function () { brand = k; go(1); }); })); }
     if (n === 0 && !pack) { $("ask").textContent = "Who is in it?"; $("hint").textContent = "Pick the streamer first."; $("search").value = ""; names(); }
     if (n === 1) { $("ask").textContent = pack ? "Where is the pack?" : "Where is the video?"; $("hint").textContent = said; var L = links(); fill(Object.keys(L).map(function (k) { return row(L[k][0].charAt(0), L[k][0], L[k][1], function () { platform = k; go(2); }); })); }
-    if (n === 2) { $("ask").textContent = "Paste the link"; $("hint").textContent = said + (pack ? ", " : " on ") + links()[platform][0] + ". " + links()[platform][1] + "."; $("url").value = ""; $("url").placeholder = links()[platform][2]; $("say").textContent = ""; busy(false); $("url").focus(); }
+    if (n === 2) { $("ask").textContent = pack ? "Paste the link" : "Paste the links"; $("hint").textContent = said + (pack ? ", " : " on ") + links()[platform][0] + ". " + (pack ? links()[platform][1] + "." : "Up to 10 at once, one below the other."); $("url").value = ""; $("url").rows = pack ? 2 : 5; $("hot").hidden = pack || platform === "reddit"; $("trend").checked = false; $("url").placeholder = links()[platform][2]; $("say").textContent = ""; busy(false); $("url").focus(); }
     news(); window.scrollTo(0, 0);
   }
   function busy(on) { $("keep").disabled = $("now").disabled = on; }
   function send(now) {
     busy(true); $("say").textContent = "Checking the link";
-    api({ who: pack ? "" : who, brand: pack ? brand : "", platform: platform, url: $("url").value, now: now }).then(function (r) {
+    api({ who: pack ? "" : who, brand: pack ? brand : "", platform: platform, url: $("url").value, now: now, trend: $("trend").checked && !$("hot").hidden }).then(function (r) {
       if (r.no) { busy(false); $("say").textContent = r.no; return; }
-      go(3); $("ask").textContent = r.now ? "Started" : r.there ? "This link waits already" : "Added"; $("hint").textContent = (r.title ? r.title + ". " : "") + (r.now ? (pack ? "I am reading the pack now. " : "I am looking for the best moments now. ") + "Your bot sends you a message when it is done." : (r.why ? r.why + " " : "") + "It is taken first at the next harvest, 04:00 or 17:00."); load();
+      go(3); $("ask").textContent = r.now ? r.count ? "Started with " + r.count + " links" : "Started" : r.there ? "This link waits already" : r.count ? r.count + " links added" : "Added"; $("hint").textContent = (r.title ? r.title + ". " : "") + (r.now ? (pack ? "I am reading the pack now. " : "I am looking for the best moments now. ") + "Your bot sends you a message when it is done." : (r.why ? r.why + " " : "") + "It is taken first at the next harvest, 04:00 or 17:00."); load();
     }).catch(function (why) { if (why === 403) return location.replace("/login" + location.hash); busy(false); $("say").textContent = why === 401 ? "This session has ended. Close this window and open it again from your bot." : "No clear answer came back. Try again: a link is never added twice."; });
   }
   function load() { return api().then(function (d) { info = d; news(); }, function (why) { if (why === 403) location.replace("/login" + location.hash); else if (why === 401) { $("ask").textContent = "This session has ended"; $("hint").textContent = "Close this window and open it again from your bot."; $("list").hidden = $("search").hidden = true; } }); }

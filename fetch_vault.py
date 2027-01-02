@@ -66,8 +66,9 @@ def held(plan_file, video, post):
     plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); kind, title, caption, _ = words(plan)
     return notify.hold(video, post, {"title": title, "description": caption.split("\n\n", 1)[-1], "tags": [t.strip("#") for t in caption.split() if t.startswith("#")], "niche": kind, "channel": plan["channel"], "features": vault.features(video, {"kind": kind}, plan)})
 
+SENT = []                                                                  # the packages this program stored
 def send(plan_file):
-    plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); kind, title, caption, credit = words(plan); return vault.pack(plan_file, plan["channel"], caption, kind, title, credit)
+    plan = json.loads(Path(plan_file).read_text(encoding="utf-8")); kind, title, caption, credit = words(plan); key = vault.pack(plan_file, plan["channel"], caption, kind, title, credit); SENT.extend([key] if key else []); return key
 
 def fed(most=4):
     """The newest videos of the football channels listed in config/vault_sources.json, from their public feeds. Only the most replayed stretch of one is ever used."""

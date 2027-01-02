@@ -1,0 +1,114 @@
+name: YouTube links
+# The links the owner pasted into the bot or the Add page (user, 2027-01-02): up to ten videos at once, for Doomroast. The Worker starts it; nothing else does. What it cannot finish stays in queue/drops/ and comes first in the next harvest (harvest_vault.yml).
+# Clips of a trend (sent with the word "trend") are drawn right after it and wait for the owner's tap like every other clip: nothing is posted from here.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  PYTHONUTF8: "1"
+  PYTHONDONTWRITEBYTECODE: "1"
+  R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+  R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+  R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+  R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+  OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+jobs:
+  take:
+    name: Moments from the links
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    concurrency:                    # never beside the harvest's own questions to YouTube
+      group: harvest-youtube
+      cancel-in-progress: false
+    outputs:
+      first: ${{ steps.take.outputs.first }}
+      any: ${{ steps.take.outputs.any }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          youtube: "true"
+      - uses: ./.github/actions/warp
+        id: warp
+      - name: Write the logins
+        env:
+          YT_COOKIES_TXT: ${{ secrets.YT_COOKIES_TXT }}
+          YT_PROXY_URL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_URL || '' }}
+          YT_PROXY_POOL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_POOL || '' }}
+        run: python tools/ci_secrets.py
+      - name: Take the links that were sent
+        id: take
+        if: ${{ steps.warp.outputs.up || vars.PAID_PROXY_MB }}
+        env:
+          YT_PROXY_URL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_URL || '' }}
+          YT_PROXY_POOL: ${{ vars.PAID_PROXY_MB && secrets.YT_PROXY_POOL || '' }}
+          PAID_PROXY_MB: ${{ vars.PAID_PROXY_MB }}
+          DROPS_MINUTES: "150"
+          TREND_DRAW: "3"           # at most so many clips of a trend are drawn right after this
+        run: |
+          mkdir -p temp logs plans work state
+          python sound_harvester.py --verify > /dev/null 2>&1 || { echo "::error::sounds are missing in the vault"; exit 1; }
+          python tools/drops.py youtube > logs/drops.txt 2>&1 || python tools/outcome.py logs/drops.txt
+          grep -E "^drops: " logs/drops.txt | tee counts.txt || true      # numbers only: this log is public
+          { echo "## YouTube links"; sed 's/^/- /' counts.txt; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Wipe logins and temporary files
+        if: always()
+        run: docker rm -f bgutil-provider > /dev/null 2>&1; rm -rf credentials temp work output state logs source plans/*.json counts.txt .env
+  draw:
+    name: Trend clip ${{ strategy.job-index }}
+    needs: take
+    if: ${{ !cancelled() && needs.take.outputs.any == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150            # a whole scene can be 58 s, and a second of 2K takes about a minute to draw
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        package: ${{ fromJSON(needs.take.outputs.first) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - name: Draw, check and send one clip
+        env:
+          R2_ENDPOINT_URL: ${{ secrets.R2_ENDPOINT_URL }}
+          R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_BUCKET_NAME: ${{ vars.R2_BUCKET_NAME || 'clipchannel-vault' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          PACKAGE: ${{ matrix.package.key }}
+        run: python tools/vault.py render "$PACKAGE"
+      - name: Write it into the log when this job breaks
+        if: ${{ always() && job.status != 'success' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          WHO: ${{ matrix.package.channel }} vault clip
+        run: python -c "import os, sys; sys.path.insert(0, 'tools'); import notify; notify.message(os.environ['WHO'] + ' - this job broke before it could finish. Open the red job on GitHub to see the step.')" || true
+      - name: Wipe logins and temporary files
+        if: always()
+        run: rm -rf credentials temp work output state
+  count:
+    name: What lies in the vault
+    needs: [take, draw]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - run: python tools/stock.py
+      - run: python tools/dashboard.py --vault || echo "::warning::the Mini App keeps its older numbers"
